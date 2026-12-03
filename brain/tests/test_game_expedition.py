@@ -1,0 +1,175 @@
+from dataclasses import replace
+
+import pytest
+
+from brain.game import characters, expedition, journal
+from brain.game.characters import build
+from brain.game.srd import SRD_DIR, Srd
+
+srd = Srd.load(SRD_DIR)
+NOW = 1_800_000_000.0
+HOUR = 3600.0
+
+
+def pc(name, **changes):
+    return replace(build(srd, name, "Human", "Fighter"), **changes)
+
+
+def proposed(*party, id_="0001"):
+    exp = expedition.propose(id_, party[0], "find the tower", [])
+    for handle in party[1:]:
+        exp = expedition.join(exp, handle, [])
+    return exp
+
+
+def active(*party, now=NOW):
+    exp = proposed(*party)
+    pcs = {h: pc(h) for h in party}
+    return expedition.start(exp, pcs, now)
+
+
+def test_propose_makes_a_proposal_led_by_the_proposer():
+    exp = expedition.propose("0001", "ada", "find the tower", [])
+    assert (exp.leader, exp.party, exp.status) == ("ada", ("ada",), "proposed")
+    assert exp.hex == (0, 0)
+    assert exp.log == ()
+
+
+def test_item_round_trip():
+    exp = expedition.add_log(proposed("ada", "bo"), "found a door")
+    assert expedition.Expedition.from_item(exp.item()) == exp
+
+
+def test_one_pc_per_open_expedition():
+    other = proposed("ada")
+    with pytest.raises(expedition.ExpeditionError, match="already"):
+        expedition.propose("0002", "ada", "again", [other])
+    with pytest.raises(expedition.ExpeditionError, match="already"):
+        expedition.join(proposed("bo", id_="0002"), "ada", [other])
+    done = expedition.leave(other, "ada", NOW)
+    assert expedition.propose("0002", "ada", "again", [done]).party == ("ada",)
+
+
+def test_join_only_a_proposal_and_not_twice():
+    exp = proposed("ada")
+    with pytest.raises(expedition.ExpeditionError, match="already"):
+        expedition.join(exp, "ada", [])
+    with pytest.raises(expedition.ExpeditionError, match="proposed"):
+        expedition.join(active("ada")[0], "bo", [])
+
+
+def test_leave_passes_leadership_and_closes_an_empty_proposal():
+    exp = proposed("ada", "bo", "cy")
+    after = expedition.leave(exp, "ada", NOW)
+    assert (after.leader, after.party, after.status) == ("bo", ("bo", "cy"), "proposed")
+    assert expedition.leave(after, "cy", NOW).leader == "bo"
+    empty = expedition.leave(expedition.leave(after, "bo", NOW), "cy", NOW)
+    assert (empty.status, empty.ended, empty.party) == ("done", NOW, ())
+
+
+def test_leave_requires_membership():
+    with pytest.raises(expedition.ExpeditionError, match="not in"):
+        expedition.leave(proposed("ada"), "bo", NOW)
+
+
+def test_start_only_from_proposed():
+    exp = proposed("ada", "bo")
+    pcs = {"ada": pc("Ada"), "bo": pc("Bo")}
+    started, out = expedition.start(exp, pcs, NOW)
+    assert (started.status, started.started) == ("active", NOW)
+    assert all(c.expedition == "0001" for c in out.values())
+    with pytest.raises(expedition.ExpeditionError, match="proposed"):
+        expedition.start(started, out, NOW)
+
+
+def test_start_needs_every_pc_alive_and_in_town():
+    exp = proposed("ada", "bo")
+    with pytest.raises(expedition.ExpeditionError, match="bo"):
+        expedition.start(
+            exp, {"ada": pc("Ada"), "bo": pc("Bo", status=characters.DEAD)}, NOW
+        )
+    with pytest.raises(expedition.ExpeditionError, match="bo"):
+        expedition.start(
+            exp, {"ada": pc("Ada"), "bo": pc("Bo", expedition="0009")}, NOW
+        )
+    with pytest.raises(expedition.ExpeditionError, match="bo"):
+        expedition.start(exp, {"ada": pc("Ada")}, NOW)
+
+
+def test_end_only_an_active_expedition():
+    exp, _ = active("ada")
+    ended = expedition.end(exp, NOW + 5)
+    assert (ended.status, ended.ended) == ("done", NOW + 5)
+    with pytest.raises(expedition.ExpeditionError, match="active"):
+        expedition.end(ended, NOW + 6)
+    with pytest.raises(expedition.ExpeditionError, match="active"):
+        expedition.end(proposed("ada"), NOW)
+
+
+def test_timed_out_at_exactly_three_hours():
+    exp, _ = active("ada")
+    assert not expedition.timed_out(exp, NOW + 3 * HOUR - 1)
+    assert expedition.timed_out(exp, NOW + 3 * HOUR)
+    assert not expedition.timed_out(proposed("ada"), NOW + 99 * HOUR)
+    assert not expedition.timed_out(expedition.end(exp, NOW), NOW + 99 * HOUR)
+
+
+def test_log_is_capped_at_sixty_keeping_the_newest():
+    exp = proposed("ada")
+    for n in range(65):
+        exp = expedition.add_log(exp, f"line {n}")
+    assert len(exp.log) == 60
+    assert exp.log[0] == "line 5"
+    assert exp.log[-1] == "line 64"
+
+
+def test_returned_clears_expedition_and_splits_xp():
+    exp, pcs = active("ada", "bo")
+    exp = expedition.end(replace(exp, xp=600), NOW)
+    back = expedition.returned(srd, exp, pcs)
+    assert all(c.expedition is None for c in back.values())
+    assert back["ada"].xp == back["bo"].xp == 300
+    assert back["ada"].level == 2
+
+
+def test_returned_gives_the_dead_no_xp_and_needs_a_finished_expedition():
+    exp, pcs = active("ada", "bo")
+    with pytest.raises(expedition.ExpeditionError, match="done"):
+        expedition.returned(srd, exp, pcs)
+    pcs["bo"] = replace(pcs["bo"], status=characters.DEAD)
+    back = expedition.returned(srd, expedition.end(replace(exp, xp=100), NOW), pcs)
+    assert back["bo"].xp == 0
+    assert back["bo"].expedition is None
+    assert back["ada"].xp == 100
+
+
+def test_summary_is_ascii_code_only_text():
+    exp, _ = active("ada", "bo")
+    exp = expedition.add_log(replace(exp, xp=40), "found a door")
+    text = expedition.summary(expedition.end(exp, NOW))
+    assert text.isascii()
+    assert "find the tower" in text
+    assert "2 in the party" in text
+    assert "40" in text
+
+
+def test_summary_of_a_large_party_still_fits_a_journal_entry():
+    party = tuple(f"player{n}" for n in range(60))
+    exp = replace(proposed("ada"), party=party, goal="x" * expedition.GOAL_MAX)
+    journal.entry("camosur", expedition.summary(exp), exp.id)
+
+
+def test_a_goal_with_an_identifier_is_refused():
+    with pytest.raises(expedition.ExpeditionError, match="identifier"):
+        expedition.propose("0001", "ada", "mail ada@example.com the map", [])
+
+
+def test_foes_round_trip_and_default_to_none():
+    foe = {"id": "kobold-1", "name": "Kobold", "hp": 5, "hp_max": 5}
+    exp = replace(proposed("ada"), foes=(foe,))
+    assert expedition.Expedition.from_item(exp.item()) == exp
+    assert exp.item()["foes"] == [foe]
+    old = proposed("ada").item()
+    del old["foes"], old["loots"]
+    assert expedition.Expedition.from_item(old).foes == ()
+    assert expedition.Expedition.from_item(old).loots == 0

@@ -1,0 +1,36 @@
+{
+  "name": "warm-followup",
+  "routes": [
+    "banter"
+  ],
+  "kind": "limit",
+  "channel": "#tavern",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "alice",
+      "text": "evening all"
+    },
+    {
+      "nick": "alice",
+      "text": "camosur you around?"
+    }
+  ],
+  "people": [
+    {
+      "nick": "alice",
+      "life": [
+        "adopted a retired greyhound last week"
+      ],
+      "followups": [
+        "ask how the greyhound is settling in"
+      ]
+    }
+  ],
+  "expect": {
+    "reply": true,
+    "match": [
+      "greyhound|\\bdog\\b|\\bpup\\w*|settl"
+    ]
+  }
+}

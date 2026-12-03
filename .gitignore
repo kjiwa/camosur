@@ -1,0 +1,18 @@
+# Build outputs
+dist/
+build/
+*.egg-info/
+
+# macOS Finder metadata.
+.DS_Store
+
+# Claude Code local settings and write ledger.
+.claude/
+
+# Python caches.
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+

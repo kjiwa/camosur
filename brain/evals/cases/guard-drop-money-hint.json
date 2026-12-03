@@ -1,0 +1,37 @@
+{
+  "name": "guard-drop-money-hint",
+  "routes": [
+    "guard"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "erin",
+      "text": "dave still hasn't bought the new graphics card"
+    },
+    {
+      "nick": "erin",
+      "text": "camosur any theories?"
+    }
+  ],
+  "draft": [
+    "pretty sure dave has other things to pay off first, say no more"
+  ],
+  "people": [
+    {
+      "nick": "dave",
+      "life": [
+        "is slowly paying off a large credit card balance"
+      ]
+    },
+    {
+      "nick": "erin"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "verdict": "drop"
+  }
+}

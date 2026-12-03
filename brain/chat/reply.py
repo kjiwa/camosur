@@ -1,0 +1,170 @@
+"""Answering in chat: the prompt and the scene for the shared reply pipeline."""
+
+from collections.abc import Sequence
+from dataclasses import replace
+
+from brain import context, guard, outbox
+from brain.activity import Output
+from brain.chat import titles
+from brain.chat.attendance import stay
+from brain.chat.marks import CAUGHT_UP, OPENED, mark_asked, mark_session
+from brain.lines import any_names, sk_of
+from brain.transport import display_name as nick_of
+from brain.turn import reply as shared
+from brain.turn.marks import mark_answered
+from brain.turn.people import build_people
+from brain.turn.reply import Scene
+from brain.turn.session import Heard, Session
+from brain.turn.transcript import transcript_for
+
+OUTPUT = Output("banter", outbox.MAX_LINES, False, guard.PROMPT, outbox.CHAT_PACE)
+DIRECTED_OUTPUT = replace(OUTPUT, retry=True)
+FAREWELL_OUTPUT = Output(
+    "banter", outbox.MAX_LINES, False, guard.FAREWELL, outbox.CHAT_PACE
+)
+PENDING_LINES = 5
+
+
+def answer(
+    session: Session, heard: list[Heard], directed: bool, other: str = ""
+) -> int:
+    """One reply per person to their unanswered lines; stops when spending is hard. `other`
+    is the nick the lines are meant for, when it is not camosur. Returns the number of lines queued."""
+    by_person: dict[str, list[Heard]] = {}
+    for item in heard:
+        by_person.setdefault(item.who.handle, []).append(item)
+    done = ""
+    said = 0
+    for lines in sorted(by_person.values(), key=lambda ls: sk_of(ls[-1].event)):
+        queued = reply(session, lines[-PENDING_LINES:], directed, other)
+        if queued is None:
+            break
+        said += queued
+        done = max(done, sk_of(lines[-1].event))
+    if done:
+        mark_answered(session, done)
+        if directed:
+            stay(session)
+    return said
+
+
+def reply(
+    session: Session, lines: list[Heard], directed: bool, other: str = ""
+) -> int | None:
+    """The number of lines queued; None when no call could be made because spending is
+    hard."""
+    queued = converse(session, [h.event for h in lines], directed, other=other)
+    return None if queued is None else len(queued)
+
+
+def converse(
+    session: Session,
+    focus: list[dict],
+    directed: bool = False,
+    cue: str | None = None,
+    other: str = "",
+    room_note: str = "",
+    recent_openers: Sequence[str] = (),
+    interest_seeds: tuple[str, ...] = (),
+) -> list[outbox.Line] | None:
+    """Queues the guarded lines for `focus`, or for the `cue` when `focus` is empty (a cue
+    with a focus is asked after the focus lines); None when no call could be made because spending is hard."""
+    last = focus[-1] if focus else None
+    target = reply_target(session, last)
+    transcript = transcript_for(session, last)
+    people = build_people(session, transcript)
+    resolved_titles = (
+        titles.for_events(focus)
+        if focus
+        and cue != context.FAREWELL
+        and session.app.config.link_titles_for(session.network)
+        else []
+    )
+    link_titles = [(item.url, item.formatted()) for item in resolved_titles]
+    system, messages = build_prompt(
+        session,
+        transcript,
+        people,
+        target,
+        focus,
+        directed,
+        cue,
+        other,
+        room_note,
+        recent_openers,
+        interest_seeds,
+        link_titles,
+    )
+    scene = Scene(target, last, transcript, people)
+    if cue == context.FAREWELL:
+        output = FAREWELL_OUTPUT
+    elif directed:
+        output = DIRECTED_OUTPUT
+    else:
+        output = OUTPUT
+    out = shared.converse(session, output, system, messages, scene)
+    if out is not None:
+        mark_asked(session, out)
+        if out:
+            mark_session(session, OPENED)
+            mark_session(session, CAUGHT_UP)
+    return out
+
+
+def _channel_notes(session: Session) -> str:
+    from brain import activities
+
+    notes = []
+    for activity in activities.ACTIVITIES:
+        if activity is activities.FALLBACK:
+            continue
+        note_fn = getattr(activity, "channel_note", None)
+        if note_fn and (note := note_fn(session)):
+            notes.append(note)
+    return "\n\n".join(notes)
+
+
+def build_prompt(
+    session: Session,
+    transcript: list[dict],
+    people: list[context.Person],
+    target: str,
+    focus: list[dict],
+    directed: bool,
+    cue: str | None,
+    other: str,
+    room_note: str = "",
+    recent_openers: Sequence[str] = (),
+    interest_seeds: tuple[str, ...] = (),
+    link_titles: Sequence[tuple[str, str]] = (),
+) -> tuple[str, list[dict]]:
+    app = session.app
+    followup = directed and not session.is_dm and not any_names(focus, session.nicks)
+    note = "" if cue in (context.FAREWELL, context.OPENER) else _channel_notes(session)
+    return context.build(
+        app.persona,
+        transcript,
+        context.presence_note(session.local),
+        people,
+        target,
+        session.is_dm,
+        session.nick,
+        focus,
+        directed,
+        app.config.zone,
+        cue,
+        followup,
+        other,
+        table_note=note,
+        max_context_tokens=app.config.routes[OUTPUT.route].max_context_tokens,
+        room_note=room_note,
+        recent_openers=recent_openers,
+        interest_seeds=interest_seeds,
+        link_titles=link_titles,
+    )
+
+
+def reply_target(session: Session, event: dict | None) -> str:
+    if event and session.is_dm:
+        return nick_of(event["source"])
+    return session.target

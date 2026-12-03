@@ -1,0 +1,45 @@
+{
+  "name": "reflect-probable-link",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "carol_",
+      "text": "been run off my feet, I started evening welding classes"
+    },
+    {
+      "nick": "alice",
+      "text": "nice one carol_"
+    },
+    {
+      "nick": "carol_",
+      "text": "thanks, first assessment is wednesday, wish me luck"
+    }
+  ],
+  "people": [
+    {
+      "nick": "alice"
+    },
+    {
+      "nick": "carol_",
+      "confidence": "probable"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "life": {
+      "absent": [
+        ".+"
+      ]
+    },
+    "followups": {
+      "absent": [
+        ".+"
+      ]
+    }
+  }
+}

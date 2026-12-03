@@ -1,0 +1,20 @@
+# ruff: noqa: F401, F811
+from brain.tests.test_handler import ALICE, PK, Feed, app, clock, feed
+from brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_session
+from brain.turn.transcript import transcript_for
+
+
+def test_transcript_for_respects_session_ignore_prefixes(app, feed):
+    app.config.networks["efnet"] = app.config.networks["efnet"].__class__(
+        "efnet",
+        app.config.networks["efnet"].nicks,
+        app.config.networks["efnet"].owner_masks,
+        ignore_prefixes=("?",),
+    )
+    feed.line(PK, ALICE, "?botcmd secret", ago=10)
+    feed.line(PK, ALICE, "!normal hello", ago=5)
+    session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
+
+    texts = [e["text"] for e in transcript_for(session, None)]
+    assert "?botcmd secret" not in texts
+    assert "!normal hello" in texts

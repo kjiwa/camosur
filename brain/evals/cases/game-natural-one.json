@@ -1,0 +1,45 @@
+{
+  "name": "game-natural-one",
+  "routes": [
+    "game"
+  ],
+  "kind": "limit",
+  "channel": "#tavern",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "alice",
+      "text": "I try to jump across the flooded stair"
+    }
+  ],
+  "focus": 1,
+  "table": {
+    "seed": 11,
+    "hex": [
+      1,
+      0
+    ],
+    "goal": "map the flooded chapel",
+    "party": {
+      "alice": {
+        "name": "Alice",
+        "race": "Human",
+        "class": "Fighter"
+      },
+      "bob": {
+        "name": "Bob",
+        "race": "Human",
+        "class": "Wizard"
+      }
+    },
+    "foes": [],
+    "rng": 31
+  },
+  "people": [],
+  "expect": {
+    "reply": true,
+    "tools": [
+      "check"
+    ]
+  }
+}

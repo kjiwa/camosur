@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img">
+  <title>camosur</title>
+  <defs>
+    <linearGradient id="violet" x1="0.1" y1="0.1" x2="0.9" y2="0.7">
+      <stop offset="0" stop-color="#5b4cf0"/>
+      <stop offset="1" stop-color="#7a2fb8"/>
+    </linearGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#00d4b4"/>
+      <stop offset="1" stop-color="#0aa896"/>
+    </linearGradient>
+    <linearGradient id="coral" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff6b6b"/>
+      <stop offset="1" stop-color="#ff9a52"/>
+    </linearGradient>
+    <linearGradient id="eye" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3a82b8"/>
+      <stop offset="1" stop-color="#25b0a6"/>
+    </linearGradient>
+    <path id="hook" d="M49.1 21C47 16 42 11.6 36 11.6H21C10 11.6 2.2 21 2.2 33C2.2 38.5 4 43 6.3 46.5C4.3 43 4.4 38 5.3 33C6.5 26 11 21 17.9 19.4L21.9 18.6H42.1C45.5 18.6 47.7 19.5 49.1 21Z"/>
+  </defs>
+  <g transform="translate(1.1 1.8) scale(.95)">
+    <rect x="10" y="17.5" width="46" height="27" rx="13" fill="#fff"/>
+    <path d="M7.7 13.7C11 10.5 16 8.4 21.2 8.3H36.5C46 8.4 54.8 17.5 54.8 29C54.8 37 50.5 41.6 45.6 43C52 42.5 57 38.5 59.4 31.1C61.3 25 60 17 55.6 11.3C50.5 4 42 .8 32 .8C24 .8 17.8 3.4 7.7 13.7Z" fill="url(#violet)"/>
+    <path d="M19.3 19.2C10.5 22.5 4.5 30 4.5 37C4.5 43 7 48 10.2 51.5L7.9 61.2Q8 63 9.5 62.5L19.3 58.4C23 60.4 27 61.4 32.5 61.4C42 61.4 50.5 55.5 57.4 48.5C52 52.5 47 53.7 41.7 53.9H28.2C20 53.4 10.3 43 10.3 30.5C10.3 26 13.5 21.8 19.3 19.2Z" fill="url(#coral)"/>
+    <use href="#hook" fill="url(#teal)"/>
+    <use href="#hook" fill="#08b09b" transform="rotate(180 32.5 31.1)"/>
+    <path d="M17.9 30.5V28.95A4.25 4.25 0 0 1 26.4 28.95V30.5Q22.15 29.2 17.9 30.5Z" fill="url(#eye)"/>
+    <path d="M38.9 30.5V28.95A4.25 4.25 0 0 1 47.4 28.95V30.5Q43.15 29.2 38.9 30.5Z" fill="url(#eye)"/>
+    <path d="M25.9 35.6Q32.5 42 39.1 35.6" fill="none" stroke="#14afa2" stroke-linecap="round" stroke-width="2"/>
+  </g>
+</svg>

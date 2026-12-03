@@ -1,0 +1,38 @@
+"""Chat's periodic work for one channel: farewell, answering the backlog, the catch-up, the opener."""
+
+from brain.chat.attendance import is_here
+from brain.chat.catchup import catch_up
+from brain.chat.farewell import say_farewell
+from brain.chat.log import Turn, log_turn
+from brain.chat.opener import open_conversation
+from brain.chat.policy import owed, situate
+from brain.chat.reply import answer
+from brain.chat.rules import TICK, decide
+from brain.turn.session import Session, budget_status
+from brain.turn.signoff import PENDING_SIGNOFFS
+
+
+def tick(session: Session) -> None:
+    if session.pk_state.get(PENDING_SIGNOFFS):
+        say_farewell(session)
+        session.store.update_pk_state(session.pk, {}, remove=(PENDING_SIGNOFFS,))
+    if is_here(session) and budget_status(session) != "hard":
+        serve_pending(session)
+
+
+def serve_pending(session: Session) -> None:
+    decision = decide(situate(session, []), TICK)
+    if not decision:
+        return
+    if decision.action == "backlog":
+        _answer_backlog(session)
+    elif decision.action == "catchup":
+        catch_up(session)
+    else:
+        open_conversation(session)
+
+
+def _answer_backlog(session: Session) -> None:
+    pending = owed(session, [])
+    said = answer(session, pending, directed=True)
+    log_turn("backlog", len(pending), len(pending), Turn("answer", said=said))

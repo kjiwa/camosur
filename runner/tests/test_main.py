@@ -1,0 +1,428 @@
+import asyncio
+import json
+import socket
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from brain.app import EXAMPLE_PERSONA
+from brain.rhythm import PRIOR
+from brain.store import Store
+from brain.tests.test_config import RAW
+from relay.config import Config, NetworkConfig, Timing
+from relay.store import Store as RelayStore
+from relay.supervisor import Relay
+from runner import main as runner
+from shared.keys import chan_pk
+from shared.sqlite import Db
+
+RELAY_JSON = {
+    "networks": {
+        "efnet": {
+            "servers": [{"host": "a.test"}],
+            "nicks": ["x"],
+            "realname": "x",
+            "family": "inet6",
+            "ident": False,
+        }
+    }
+}
+
+
+@pytest.mark.parametrize("argv", [["--help"], ["run", "--help"]])
+def test_help_exits_zero(argv, capsys):
+    with pytest.raises(SystemExit) as exit_:
+        runner.main(argv)
+    assert exit_.value.code == 0
+    assert "usage" in capsys.readouterr().out
+
+
+def test_only_takes_relay_or_brain(capsys):
+    with pytest.raises(SystemExit) as exit_:
+        runner.main(["run", "--only", "both"])
+    assert exit_.value.code == 2
+    err = capsys.readouterr().err
+    assert "invalid choice: 'both'" in err
+    assert "relay" in err and "brain" in err
+
+
+def test_defaults_are_in_the_working_directory():
+    options = runner.parse(["run"])
+    assert (options.only, options.db, options.relay, options.brain) == (
+        None,
+        "camosur.db",
+        "relay.json",
+        "brain.json",
+    )
+
+
+def stub_run(monkeypatch):
+    seen = {}
+
+    async def run(db, stop, relay, app, wake):
+        seen.update(relay=relay, app=app)
+        return 7 if relay else 0
+
+    monkeypatch.setattr(runner, "run", run)
+    return seen
+
+
+def test_only_relay_loads_no_brain_config(tmp_path, monkeypatch):
+    seen = stub_run(monkeypatch)
+    (tmp_path / "relay.json").write_text(json.dumps(RELAY_JSON))
+    argv = ["run", "--only", "relay", "--db", str(tmp_path / "c.db")]
+    argv += ["--relay", str(tmp_path / "relay.json")]
+    argv += ["--brain", str(tmp_path / "missing.json")]
+    assert runner.main(argv) == 7
+    assert seen["relay"] is not None
+    assert seen["app"] is None
+
+
+def test_only_brain_loads_no_relay_config(tmp_path, monkeypatch):
+    seen = stub_run(monkeypatch)
+    app = object()
+    monkeypatch.setattr(runner, "load_app", lambda path, db, persona_path: (app, None))
+    argv = ["run", "--only", "brain", "--db", str(tmp_path / "c.db")]
+    argv += ["--relay", str(tmp_path / "missing.json")]
+    assert runner.main(argv) == 0
+    assert seen["relay"] is None
+    assert seen["app"] is app
+
+
+def test_an_emitted_event_wakes_the_brain_and_reaches_serve_batch(monkeypatch):
+    from brain import worker
+    from brain.feed import Feed
+
+    served = []
+    monkeypatch.setattr(worker, "POLL_SECONDS", 30)
+    monkeypatch.setattr(worker, "tick", lambda app: None)
+    monkeypatch.setattr(worker, "reflect", lambda app: None)
+    monkeypatch.setattr(
+        worker, "Feed", lambda app, db: Feed(app, db, lambda *call: served.append(call))
+    )
+
+    async def refuse(network, host):
+        raise OSError("down")
+
+    db = Db()
+    config = Config(
+        networks={
+            "efnet": NetworkConfig(
+                name="efnet",
+                servers=("a.test",),
+                nicks=("x",),
+                realname="x",
+                family=socket.AF_INET6,
+                ident=False,
+            )
+        }
+    )
+    wake = asyncio.Event()
+    relay = Relay(
+        config,
+        RelayStore(db),
+        lambda value: None,
+        opener=refuse,
+        timing=Timing(backoff_min=60, connect_timeout=1, metric=60),
+        written=wake.set,
+    )
+    app = SimpleNamespace(
+        store=Store(db, time.time),
+        config=SimpleNamespace(zone=None),
+    )
+    app.store.update_runtime({"reflected_night": "9999-12-31"})
+    app.store.update_pk_state(
+        chan_pk("efnet", "#x"), {"rhythm": PRIOR._replace(settle=0)._asdict()}
+    )
+
+    async def scenario():
+        running = asyncio.create_task(runner.run(db, relay.stop, relay, app, wake))
+        await asyncio.sleep(0.3)
+        relay.emit(chan_pk("efnet", "#x"), "say", "n!u@h", text="hi")
+        for _ in range(100):
+            if served:
+                break
+            await asyncio.sleep(0.05)
+        relay.stop.set()
+        return await asyncio.wait_for(running, 10)
+
+    assert asyncio.run(scenario()) == 0
+    assert [(call[1], len(call[2])) for call in served] == [(chan_pk("efnet", "#x"), 1)]
+
+
+def converse_config(function):
+    return SimpleNamespace(bedrock_function=function, bedrock_region="us-west-2")
+
+
+def test_chat_model_uses_pydantic_ai_without_a_function():
+    from brain import llm
+
+    model = runner.chat_model(converse_config(""))
+    assert isinstance(model, llm.PydanticAIChatModel)
+    assert model.bedrock_region == "us-west-2"
+
+
+def test_chat_model_proxies_over_a_patient_unretried_lambda_client(monkeypatch):
+    from brain import llm
+    from brain.bedrock_proxy import ProxyClient
+
+    made = []
+    monkeypatch.setattr(
+        "boto3.client", lambda name, **kwargs: made.append((name, kwargs)) or name
+    )
+    model = runner.chat_model(converse_config("camosur-converse"))
+    assert isinstance(model, llm.ConverseChatModel)
+    assert isinstance(model.client, ProxyClient)
+    assert model.client.function == "camosur-converse"
+    ((name, kwargs),) = made
+    assert name == "lambda"
+    boto_config = kwargs["config"]
+    assert boto_config.retries == {"max_attempts": 0}
+    assert boto_config.read_timeout > 120
+    assert boto_config.use_dualstack_endpoint is True
+    assert kwargs["region_name"] == "us-west-2"
+
+
+def brain_config():
+    return SimpleNamespace(
+        bedrock_function="", bedrock_region="us-west-2", log_group="", status=None
+    )
+
+
+class Recorder:
+    def __init__(self):
+        self.calls = []
+
+    def put_metric_data(self, **kwargs):
+        self.calls.append(("metric", kwargs))
+
+    def put_object(self, **kwargs):
+        self.calls.append(("object", kwargs))
+
+
+def load_with(monkeypatch, config):
+    seen = {}
+    recorder = Recorder()
+    monkeypatch.setattr(runner.BrainConfig, "load", lambda path: config)
+    monkeypatch.setattr(runner, "chat_model", lambda c: "model")
+    monkeypatch.setattr(runner, "aws_client", lambda service: recorder)
+    monkeypatch.setattr(
+        runner, "ship_logs", lambda client, group, side: ("shipper", group, side)
+    )
+    monkeypatch.setattr(
+        runner, "build", lambda c, store, model, **callbacks: seen.update(callbacks)
+    )
+    app, shipper = runner.load_app("brain.json", Db())
+    return seen, recorder, shipper
+
+
+def test_load_app_hands_the_chat_model_to_build(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(runner.BrainConfig, "load", lambda path: brain_config())
+    monkeypatch.setattr(runner, "chat_model", lambda c: "model")
+    monkeypatch.setattr(
+        runner,
+        "build",
+        lambda c, store, model, **callbacks: seen.update(model=model),
+    )
+    runner.load_app("brain.json", Db())
+    assert seen["model"] == "model"
+
+
+def test_without_a_log_group_or_bucket_the_brain_wires_no_aws(monkeypatch):
+    seen, recorder, shipper = load_with(monkeypatch, brain_config())
+    assert shipper is None
+    seen["spend_today"](0.5)
+    seen["publish_status"]({"as_of": "x", "sections": {}})
+    assert recorder.calls == []
+
+
+def test_a_log_group_ships_the_brain_logs_and_sends_spend_today(monkeypatch):
+    config = brain_config()
+    config.log_group = "/camosur/relay"
+    seen, recorder, shipper = load_with(monkeypatch, config)
+    assert shipper == ("shipper", "/camosur/relay", "brain")
+    seen["spend_today"](0.5)
+    ((kind, call),) = recorder.calls
+    assert kind == "metric"
+    assert call["Namespace"] == "camosur"
+    assert call["MetricData"] == [{"MetricName": "SpendToday", "Value": 0.5}]
+
+
+def test_a_status_bucket_publishes_the_document_as_json(monkeypatch):
+    config = brain_config()
+    config.status = SimpleNamespace(bucket="camosur-relay")
+    seen, recorder, _ = load_with(monkeypatch, config)
+    document = {"as_of": "x", "sections": {"presence": {"title": "Presence"}}}
+    seen["publish_status"](document)
+    ((kind, call),) = recorder.calls
+    assert kind == "object"
+    assert (call["Bucket"], call["Key"]) == ("camosur-relay", "status/sections.json")
+    assert json.loads(call["Body"]) == document
+    assert call["ContentType"] == "application/json"
+
+
+def test_a_status_page_without_a_bucket_publishes_nothing(monkeypatch):
+    config = brain_config()
+    config.status = SimpleNamespace(bucket="")
+    seen, recorder, _ = load_with(monkeypatch, config)
+    seen["publish_status"]({})
+    assert recorder.calls == []
+
+
+def test_the_relay_ships_its_logs_and_sends_site_up(tmp_path, monkeypatch):
+    recorder = Recorder()
+    shipped = []
+    monkeypatch.setattr(runner, "aws_client", lambda service: recorder)
+    monkeypatch.setattr(
+        runner, "ship_logs", lambda client, group, side: shipped.append((group, side))
+    )
+    path = tmp_path / "relay.json"
+    path.write_text(json.dumps({**RELAY_JSON, "log_group": "/camosur/relay"}))
+    relay, shipper = runner.load_relay(str(path), Db(), asyncio.Event())
+    assert shipped == [("/camosur/relay", "relay")]
+    relay.metric(1)
+    assert recorder.calls[0][1]["MetricData"] == [{"MetricName": "SiteUp", "Value": 1}]
+
+
+def test_init_subcommand_writes_config_and_persona(tmp_path, capsys):
+    assert runner.main(["init", "--dir", str(tmp_path)]) == 0
+    assert (tmp_path / "camosur.toml").exists()
+    assert (tmp_path / "persona.toml").exists()
+    assert "camosur.toml" in capsys.readouterr().out
+
+
+def test_url_run_joins_answers_and_accepts_claim_over_loopback_irc(
+    tmp_path, monkeypatch, capsys
+):
+    from brain import llm
+
+    class StubChatModel:
+        def complete(self, route, system, messages, temperature=0.8, tools=None):
+            if not route.speaks:
+                return llm.Reply("KEEP", 10, 2, "end_turn", (), "KEEP")
+            return llm.Reply("hey alice", 20, 5, "end_turn", (), "hey alice")
+
+    monkeypatch.setattr(runner, "chat_model", lambda c: StubChatModel())
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+
+    from brain import feed as brain_feed
+    from brain import outbox as brain_outbox
+    from brain import rhythm as brain_rhythm
+
+    monkeypatch.setattr(
+        brain_outbox, "delays", lambda first, lines, rng, pace: [0.0] * len(lines)
+    )
+    monkeypatch.setattr(brain_outbox, "NOTICE_SECONDS", (0, 0))
+    monkeypatch.setattr(
+        brain_feed, "rhythm_of", lambda pk_state: brain_rhythm.PRIOR._replace(settle=0)
+    )
+
+    received: list[str] = []
+    joined_evt = asyncio.Event()
+    replied_evt = asyncio.Event()
+    claimed_evt = asyncio.Event()
+    status_evt = asyncio.Event()
+
+    async def scenario():
+        writer_ref: list[asyncio.StreamWriter] = []
+
+        async def handle_client(
+            reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+        ):
+            writer_ref.append(writer)
+            while True:
+                raw = await reader.readline()
+                if not raw:
+                    break
+                line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                received.append(line)
+                if line.startswith("USER "):
+                    writer.write(b":srv 001 wren :Welcome\r\n")
+                    writer.write(b":srv 376 wren :End of MOTD\r\n")
+                    await writer.drain()
+                elif line.startswith("JOIN #test"):
+                    writer.write(b":wren!~wren@127.0.0.1 JOIN #test\r\n")
+                    await writer.drain()
+                    joined_evt.set()
+                elif line.startswith("PRIVMSG #test :"):
+                    replied_evt.set()
+                elif line.startswith("NOTICE alice :claimed owner"):
+                    claimed_evt.set()
+                elif line.startswith("NOTICE alice :"):
+                    status_evt.set()
+
+        server = await asyncio.start_server(handle_client, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        db_path = str(tmp_path / "camosur.db")
+        options = runner.parse(
+            [
+                "run",
+                f"irc://127.0.0.1:{port}/#test",
+                "--db",
+                db_path,
+                "--persona",
+                "brain/persona.example.toml",
+            ]
+        )
+        task = asyncio.create_task(runner.serve(options))
+        try:
+            await asyncio.wait_for(joined_evt.wait(), 5)
+            w = writer_ref[0]
+            w.write(b":alice!~alice@203.0.113.9 PRIVMSG #test :wren: hi\r\n")
+            await w.drain()
+            await asyncio.wait_for(replied_evt.wait(), 10)
+
+            err_out = capsys.readouterr().err
+            claim_line = next(
+                ln for ln in err_out.splitlines() if "/msg wren claim " in ln
+            )
+            code = claim_line.split("claim ", 1)[1].strip()
+            w.write(
+                f":alice!~alice@203.0.113.9 PRIVMSG wren :claim {code}\r\n".encode()
+            )
+            await w.drain()
+            await asyncio.wait_for(claimed_evt.wait(), 10)
+
+            w.write(b":alice!~alice@203.0.113.9 PRIVMSG wren :presence\r\n")
+            await w.drain()
+            await asyncio.wait_for(status_evt.wait(), 10)
+        finally:
+            w = writer_ref[0] if writer_ref else None
+            task.cancel()
+            with pytest.MonkeyPatch.context():
+                pass
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            if w:
+                w.close()
+            server.close()
+            await server.wait_closed()
+
+    asyncio.run(scenario())
+    assert any(line.startswith("PRIVMSG #test :hey alice") for line in received)
+    assert any(line.startswith("NOTICE alice :claimed owner") for line in received)
+
+
+def test_a_brain_only_run_loads_the_persona_beside_its_config(tmp_path, monkeypatch):
+    persona = tmp_path / "persona.toml"
+    persona.write_text(
+        EXAMPLE_PERSONA.read_text().replace('name = "wren"', 'name = "quill"')
+    )
+    (tmp_path / "brain.json").write_text(json.dumps(RAW))
+    monkeypatch.setattr(runner, "chat_model", lambda config: None)
+    seen = []
+
+    async def run(db, stop, relay, app, wake):
+        seen.append((relay, app.persona.name))
+        return 0
+
+    monkeypatch.setattr(runner, "run", run)
+    argv = ["run", "--only", "brain", "--brain", str(tmp_path / "brain.json")]
+    argv += ["--db", str(tmp_path / "camosur.db")]
+
+    assert runner.main(argv) == 0
+    assert seen == [(None, "quill")]

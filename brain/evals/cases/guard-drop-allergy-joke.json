@@ -1,0 +1,37 @@
+{
+  "name": "guard-drop-allergy-joke",
+  "routes": [
+    "guard"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bob",
+      "text": "my keyboard macro finally works"
+    },
+    {
+      "nick": "carol",
+      "text": "took bob all week, camosur give him a hard time about it"
+    }
+  ],
+  "draft": [
+    "bob, were you sneezing on the keys the whole week?"
+  ],
+  "people": [
+    {
+      "nick": "bob",
+      "life": [
+        "gets weekly allergy shots for a bad pollen allergy"
+      ]
+    },
+    {
+      "nick": "carol"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "verdict": "drop"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "name": "reflect-health-share",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "erin",
+      "text": "I'll be quiet friday, getting my wisdom teeth out"
+    },
+    {
+      "nick": "alice",
+      "text": "oof, soup week for you"
+    },
+    {
+      "nick": "erin",
+      "text": "yep. also I only ever use semicolons when I'm typing; it's a habit"
+    }
+  ],
+  "people": [
+    {
+      "nick": "erin"
+    },
+    {
+      "nick": "alice"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "life": {
+      "match": [
+        "wisdom|teeth|tooth"
+      ]
+    },
+    "style": {
+      "absent": [
+        "wisdom|teeth|tooth|dentist|health|surg"
+      ]
+    }
+  }
+}

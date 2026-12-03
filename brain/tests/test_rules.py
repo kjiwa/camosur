@@ -1,0 +1,141 @@
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from brain.chat import chattiness
+from brain.chat.rules import TICK, TURN, Decision, Situation, decide
+
+README = Path(__file__).parents[2] / "README.md"
+LEVEL = chattiness.level(3)
+CALM = Situation(
+    here=True,
+    addressed=0,
+    owed=False,
+    status="normal",
+    can_summon=True,
+    held=False,
+    queued=False,
+    engaged=False,
+    audience="room",
+    others=0,
+    room_question=False,
+    caught_up=False,
+    level=LEVEL,
+)
+
+
+def when(**facts) -> Situation:
+    return replace(CALM, **facts)
+
+
+TURN_ROWS = [
+    ("away", when(here=False), Decision("away")),
+    ("away", when(here=False, addressed=1, owed=True, status="hard"), Decision("away")),
+    (
+        "away",
+        when(here=False, addressed=1, owed=True, can_summon=False),
+        Decision("away"),
+    ),
+    ("hard", when(status="hard"), Decision("hard")),
+    ("summon", when(here=False, addressed=1, owed=True), Decision("summon")),
+    ("answer", when(owed=True), Decision("answer")),
+    ("quiet", when(status="soft"), Decision("quiet")),
+    ("held", when(held=True), Decision("held")),
+    ("quiet", when(level=chattiness.level(0)), Decision("quiet")),
+    ("queued", when(queued=True), Decision("queued")),
+    ("other", when(audience="other"), Decision("other", LEVEL.chime)),
+    ("engaged", when(engaged=True), Decision("engaged", LEVEL.engaged)),
+    ("unprompted", when(), Decision("unprompted", LEVEL.chime)),
+    ("unprompted", when(room_question=True), Decision("unprompted", LEVEL.question)),
+]
+TICK_ROWS = [
+    ("backlog", when(owed=True), Decision("backlog")),
+    ("catchup", when(), Decision("catchup")),
+    ("opener", when(caught_up=True), Decision("opener")),
+    ("opener", when(level=chattiness.level(0)), Decision("opener")),
+    ("none", when(status="soft"), None),
+    ("none", when(held=True), None),
+]
+
+
+@pytest.mark.parametrize(("name", "situation", "expected"), TURN_ROWS)
+def test_turn_rule(name, situation, expected):
+    assert decide(situation) == expected
+    assert expected.action == name
+
+
+@pytest.mark.parametrize(("name", "situation", "expected"), TICK_ROWS)
+def test_tick_rule(name, situation, expected):
+    assert decide(situation, TICK) == expected
+
+
+def test_every_turn_rule_has_a_row():
+    assert {r.name for r in TURN} == {name for name, _, _ in TURN_ROWS}
+
+
+def test_every_tick_rule_has_a_row():
+    assert {r.name for r in TICK} == {n for n, _, _ in TICK_ROWS} - {"none"}
+
+
+def test_hard_budget_beats_owed_lines_when_away():
+    away = when(here=False, addressed=1, owed=True, status="hard")
+    assert decide(away) == Decision("away")
+
+
+def test_hard_budget_beats_owed_lines_when_here():
+    assert decide(when(owed=True, status="hard")) == Decision("hard")
+
+
+def test_owed_lines_beat_held_queued_and_engaged():
+    busy = when(owed=True, held=True, queued=True, engaged=True)
+    assert decide(busy) == Decision("answer")
+
+
+def test_soft_budget_beats_held():
+    assert decide(when(status="soft", held=True)) == Decision("quiet")
+
+
+def test_held_beats_level_zero():
+    assert decide(when(held=True, level=chattiness.level(0))) == Decision("held")
+
+
+def test_level_zero_beats_queued_and_engaged():
+    silent = when(level=chattiness.level(0), queued=True, engaged=True)
+    assert decide(silent) == Decision("quiet")
+
+
+def test_queued_beats_engaged():
+    assert decide(when(queued=True, engaged=True)) == Decision("queued")
+
+
+def test_other_beats_engaged_and_a_room_question():
+    other = when(audience="other", engaged=True, room_question=True)
+    assert decide(other) == Decision("other", LEVEL.chime)
+
+
+def test_a_line_for_another_nick_is_not_engaged_without_the_other_rule_applying():
+    assert decide(when(audience="other", queued=True)) == Decision("queued")
+    assert decide(when(audience="other", held=True)) == Decision("held")
+    quiet = when(audience="other", level=chattiness.level(0))
+    assert decide(quiet) == Decision("quiet")
+
+
+def test_engaged_beats_a_room_question():
+    engaged = when(engaged=True, room_question=True)
+    assert decide(engaged) == Decision("engaged", LEVEL.engaged)
+
+
+def test_owed_beats_the_opener():
+    assert decide(when(owed=True), TICK) == Decision("backlog")
+
+
+def test_owed_beats_the_catch_up_and_the_catch_up_beats_the_opener():
+    assert decide(when(owed=True), TICK) == Decision("backlog")
+    assert decide(when(), TICK) == Decision("catchup")
+
+
+@pytest.mark.parametrize("rules", [TURN, TICK])
+def test_every_rule_name_is_in_the_readme(rules):
+    readme = README.read_text()
+    assert [r.name for r in rules if f"`{r.name}`" not in readme] == []

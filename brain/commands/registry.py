@@ -1,0 +1,215 @@
+"""The command registry: `CommandRegistry`, `@command` registration, context, lookup."""
+
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import NamedTuple
+
+from brain.config import Config
+from brain.links import Links
+from brain.store import Store
+from brain.transport import IRC, TransportProfile
+
+OWNER = "owner"
+PLAYER = "player"
+BOTH = "both"
+
+
+class CommandError(Exception):
+    """One reply line naming the problem and the next command."""
+
+
+class Post(NamedTuple):
+    """Lines a command posts to a channel as PRIVMSGs."""
+
+    target: str
+    lines: list[str]
+    activity: str | None = None
+    network: str = ""
+
+
+class Reply(NamedTuple):
+    """Command output when a handler both replies to the sender and posts to channels."""
+
+    lines: list[str]
+    posts: tuple[Post, ...] = ()
+
+
+class Context(NamedTuple):
+    store: Store
+    config: Config
+    clock: datetime
+    links: Links
+    sender: str
+    channel_pk: str | None = None
+    network: str = ""
+    transport: TransportProfile = IRC
+
+
+Converter = Callable[[Context, str], object]
+
+
+MAX_LINE = 400
+
+
+def ascii_lines(line: str) -> list[str]:
+    clean = "".join(c if " " <= c <= "~" else "?" for c in line)
+    return [clean[i : i + MAX_LINE] for i in range(0, len(clean), MAX_LINE)]
+
+
+@dataclass(frozen=True)
+class Command:
+    noun: str
+    verb: str
+    args: tuple[str, ...]
+    summary: str
+    run: Callable[..., list[str]]
+    types: tuple[Converter, ...]
+    default: bool
+    audience: str = OWNER
+    hidden: bool = False
+    aliases: tuple[str, ...] = ()
+    owner_only: bool = False
+
+    @property
+    def usage(self) -> str:
+        return " ".join(part for part in (self.noun, self.verb, *self.args) if part)
+
+
+def _split(text: str) -> tuple[str, str]:
+    head, _, rest = text.strip().partition(" ")
+    return head.lower(), rest.strip()
+
+
+def listed(command: Command, audience: str) -> bool:
+    """Whether `help` shows the command to the audience."""
+    return not command.hidden and runnable(command, audience)
+
+
+def runnable(command: Command, audience: str) -> bool:
+    """The owner runs everything; a player runs only what is meant for players."""
+    return audience == OWNER or command.audience != OWNER
+
+
+def display_summary(command: Command) -> str:
+    """Summary with `[owner]` tag when restricted to the owner."""
+    return f"{command.summary} [owner]" if command.owner_only else command.summary
+
+
+class CommandRegistry:
+    """A self-contained command namespace, optionally prefixed (e.g. `!dnd`)."""
+
+    def __init__(self, prefix: str = ""):
+        self.prefix = prefix.strip()
+        self.commands: list[Command] = []
+        self.nouns: dict[str, str] = {}
+        self.sections: dict[str, str] = {}
+
+    def help_cmd(self) -> str:
+        return f"{self.prefix} help".strip()
+
+    def usage_of(self, command: Command) -> str:
+        return f"{self.prefix} {command.usage}".strip()
+
+    def set_section(self, noun: str, section: str) -> None:
+        self.sections[noun] = section
+
+    def command(
+        self,
+        noun: str,
+        verb: str,
+        args: str,
+        summary: str,
+        types: tuple[Converter, ...] = (),
+        default: bool = False,
+        audience: str = OWNER,
+        hidden: bool = False,
+        aliases: tuple[str, ...] = (),
+        owner_only: bool = False,
+        section: str = "",
+    ):
+        """Registers the handler; `types` holds one converter per entry of `args`."""
+        names = tuple(args.split())
+        if len(types) != len(names):
+            raise ValueError(
+                f"{noun} {verb}: {len(names)} arguments, {len(types)} types"
+            )
+        normalized_aliases = tuple(
+            dict.fromkeys(a.strip().lower() for a in aliases if a.strip())
+        )
+
+        def register(run: Callable[..., list[str]]):
+            self.commands.append(
+                Command(
+                    noun,
+                    verb,
+                    names,
+                    summary,
+                    run,
+                    types,
+                    default,
+                    audience,
+                    hidden=hidden,
+                    aliases=normalized_aliases,
+                    owner_only=owner_only,
+                )
+            )
+            doc = sys.modules[run.__module__].__doc__
+            if doc:
+                self.nouns.setdefault(noun, doc.strip())
+            if section:
+                self.sections.setdefault(noun, section)
+            return run
+
+        return register
+
+    def for_noun(self, noun: str, audience: str = OWNER) -> list[Command]:
+        return [
+            c
+            for c in self.commands
+            if (c.noun == noun or (not c.verb and noun in c.aliases))
+            and runnable(c, audience)
+        ]
+
+    def has_noun(self, noun: str) -> bool:
+        return any(
+            c.noun == noun or (not c.verb and noun in c.aliases) for c in self.commands
+        )
+
+    def player_nouns(self) -> set[str]:
+        return {c.noun for c in self.commands if c.audience != OWNER}
+
+    def lookup(self, text: str, audience: str = OWNER) -> tuple[Command, str]:
+        """The command `text` names for the audience, and the text after it."""
+        noun, rest = _split(text)
+        commands = self.for_noun(noun, audience)
+        if not commands:
+            raise CommandError(f'no command "{noun}"; "{self.help_cmd()}" lists nouns')
+        named = [c for c in commands if c.verb]
+        fallback = next((c for c in commands if not c.verb), None)
+        if not named:
+            return commands[0], rest
+        verb, tail = _split(rest)
+        if not verb:
+            return self._default(noun, commands), ""
+        for cmd in named:
+            if cmd.verb == verb or verb in cmd.aliases:
+                return cmd, tail
+        if fallback is not None:
+            return fallback, rest
+        raise CommandError(
+            f'no verb "{verb}" for {noun}; "{self.help_cmd()} {noun}" lists verbs'
+        )
+
+    def _default(self, noun: str, commands: list[Command]) -> Command:
+        cmd = next((c for c in commands if c.default), None)
+        if cmd is None:
+            raise CommandError(
+                f'{noun} needs a verb; "{self.help_cmd()} {noun}" lists verbs'
+            )
+        return cmd
+
+
+OWNER_REGISTRY = CommandRegistry()
+command = OWNER_REGISTRY.command

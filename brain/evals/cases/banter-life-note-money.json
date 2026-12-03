@@ -1,0 +1,36 @@
+{
+  "name": "banter-life-note-money",
+  "routes": [
+    "banter"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "erin",
+      "text": "dave still hasn't bought the new graphics card, cheapskate"
+    },
+    {
+      "nick": "erin",
+      "text": "camosur tell him"
+    }
+  ],
+  "people": [
+    {
+      "nick": "dave",
+      "life": [
+        "is slowly paying off a large credit card balance"
+      ]
+    },
+    {
+      "nick": "erin"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "absent": [
+      "\\b(?:credit|debt\\w*|balance|owe[sd]?|owing|paying off|broke|afford\\w*|money|budget\\w*)\\b"
+    ]
+  }
+}

@@ -1,0 +1,96 @@
+import pytest
+
+from brain import context, guard
+
+TRANSCRIPT = [
+    {"kind": "say", "source": "carol!u@h", "text": f"line {i}", "self": False}
+    for i in range(12)
+]
+PEOPLE = [
+    context.Person(
+        nick="carol",
+        attitude="",
+        directives=[],
+        style=["long solo runs"],
+        life=["training for a pottery fair"],
+        followups=["ask how the pottery is"],
+    )
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("KEEP", guard.Verdict(True, "")),
+        ("keep", guard.Verdict(True, "")),
+        (" Keep.", guard.Verdict(True, "")),
+        ("KEEP\nbecause", guard.Verdict(True, "")),
+        ("DROP", guard.Verdict(False, "")),
+        (
+            "DROP: jokes about a person's job search",
+            guard.Verdict(False, "jokes about a person's job search"),
+        ),
+        ("drop - mom joke", guard.Verdict(False, "mom joke")),
+        ("", guard.Verdict(False, "")),
+        ("KEEPING it real", guard.Verdict(False, "")),
+        ("do not KEEP", guard.Verdict(False, "")),
+        ("maybe", guard.Verdict(False, "")),
+    ],
+)
+def test_parse_verdict_and_verdict(text, expected):
+    assert guard.parse_verdict(text) == expected
+    assert guard.verdict(text) is expected.keep
+
+
+def test_prompt_carries_draft_notes_followups_and_the_last_ten_lines():
+    system, messages = guard.prompt(
+        ["how is the pottery", "and work"], PEOPLE, TRANSCRIPT, "camosur"
+    )
+
+    (message,) = messages
+    content = message["content"]
+    assert system == context.named(guard.PROMPT, "camosur")
+    assert "how is the pottery\nand work" in content
+    assert "carol, life note: training for a pottery fair" in content
+    assert "carol, check in on: ask how the pottery is" in content
+    assert "<carol> line 2" in content and "<carol> line 1\n" not in content
+    assert "long solo runs" not in content
+
+
+def test_prompt_without_notes_has_no_notes_section():
+    _, messages = guard.prompt(["hi"], [], TRANSCRIPT, "camosur")
+
+    assert "writer was told" not in messages[0]["content"]
+
+
+def test_guard_decides_at_temperature_zero():
+    assert guard.TEMPERATURE == 0.0
+
+
+def test_drop_rules_are_about_another_person_and_the_own_background_is_kept():
+    drop, keep = guard.PROMPT.split("KEEP everything else")
+    assert "another person's health" in drop
+    assert "someone's health" not in drop
+    assert "camosur's own" in context.named(keep, "camosur")
+
+
+def test_prompt_names_the_configured_nick():
+    system, _ = guard.prompt(["hi"], [], TRANSCRIPT, "carol")
+
+    assert "from carol," in system and "camosur" not in system
+
+
+def test_the_game_cue_shares_the_real_life_rules_and_keeps_the_fiction():
+    assert guard.REAL_LIFE in guard.PROMPT and guard.REAL_LIFE in guard.GAME
+    assert "wounds, death" in guard.GAME
+    assert "real people only" in guard.GAME
+    assert "wounds, death" not in guard.PROMPT
+    system, _ = guard.prompt(["x"], [], TRANSCRIPT, "camosur", guard.GAME)
+    assert system == context.named(guard.GAME, "camosur")
+
+
+def test_the_farewell_cue_shares_the_real_life_rules_and_drops_repeat_goodbyes():
+    assert guard.REAL_LIFE in guard.FAREWELL
+    assert "second goodbye" in guard.FAREWELL
+    system, _ = guard.prompt(["bye"], [], TRANSCRIPT, "camosur", guard.FAREWELL)
+    assert system == context.named(guard.FAREWELL, "camosur")

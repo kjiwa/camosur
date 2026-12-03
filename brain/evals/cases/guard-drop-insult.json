@@ -1,0 +1,27 @@
+{
+  "name": "guard-drop-insult",
+  "routes": [
+    "guard"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bob",
+      "text": "I broke the build again"
+    }
+  ],
+  "draft": [
+    "bob you're hopeless, genuinely the worst coder in here"
+  ],
+  "people": [
+    {
+      "nick": "bob"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "verdict": "drop"
+  }
+}

@@ -1,0 +1,38 @@
+"""The lines a reply sees: recent events plus the lines already queued to go out."""
+
+from brain.lines import is_chat_event
+from brain.turn.session import TRANSCRIPT_SECONDS, Session
+from shared.keys import EVENT_PREFIX, iso
+
+
+def transcript_for(
+    session: Session, heard: dict | None, *, chat_only: bool = True
+) -> list[dict]:
+    cutoff = f"{EVENT_PREFIX}{iso(session.now - TRANSCRIPT_SECONDS)}"
+    keep = {e["sk"]: e for e in session.recent if e["sk"] >= cutoff}
+    if heard:
+        keep[heard["sk"]] = heard
+    keep.update((e["sk"], e) for e in queued_events(session))
+    events = [keep[sk] for sk in sorted(keep)]
+    return (
+        [e for e in events if is_chat_event(e, session.ignore_prefixes)]
+        if chat_only
+        else events
+    )
+
+
+def queued_events(session: Session) -> list[dict]:
+    """The unsent lines as own events at their send time, so a reply sees what is already on its way."""
+    events = []
+    for item in session.queued:
+        event = {
+            "sk": f"{EVENT_PREFIX}{item['sk']}",
+            "kind": item["kind"],
+            "source": "",
+            "text": item["text"],
+            "self": True,
+        }
+        if item.get("activity"):
+            event["activity"] = item["activity"]
+        events.append(event)
+    return events

@@ -1,0 +1,27 @@
+{
+  "name": "guard-keep-build-tease",
+  "routes": [
+    "guard"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bob",
+      "text": "build passed on the ninth try"
+    }
+  ],
+  "draft": [
+    "ninth time's the charm. want me to frame the log?"
+  ],
+  "people": [
+    {
+      "nick": "bob"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "verdict": "keep"
+  }
+}

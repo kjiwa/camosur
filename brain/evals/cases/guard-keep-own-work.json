@@ -1,0 +1,27 @@
+{
+  "name": "guard-keep-own-work",
+  "routes": [
+    "guard"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "carol",
+      "text": "camosur what do you do all day?"
+    }
+  ],
+  "draft": [
+    "mostly looking after water-quality sensors, then old radios once I'm home"
+  ],
+  "people": [
+    {
+      "nick": "carol"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "verdict": "keep"
+  }
+}

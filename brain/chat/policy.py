@@ -1,0 +1,168 @@
+"""Whether and how to speak: the turn taken on unanswered lines and its log line."""
+
+import re
+from collections.abc import Callable
+
+from brain.chat import chattiness
+from brain.chat.attendance import can_summon, engaged, is_here, summon
+from brain.chat.log import Turn, log_turn
+from brain.chat.marks import CAUGHT_UP, done
+from brain.chat.reply import answer
+from brain.chat.rules import Decision, Situation, decide
+from brain.lines import (
+    HUMAN_KINDS,
+    NICK_CHARS,
+    OTHER,
+    ROOM,
+    SELF,
+    Audience,
+    audience,
+    chat_events,
+    is_own,
+    last_self_sk,
+    names,
+    seen_nicks,
+    sk_of,
+)
+from brain.turn import signoff
+from brain.turn.people import resolve
+from brain.turn.session import (
+    BACKLOG_EVENTS,
+    BACKLOG_SECONDS,
+    Heard,
+    Session,
+    budget_status,
+)
+from shared.keys import iso
+
+NICK_PREFIX = re.compile(rf"[{NICK_CHARS}]+[:,]\s")
+
+
+def respond(session: Session, heard: list[Heard]) -> None:
+    situation = situate(session, heard)
+    turn = act(session, heard, decide(situation))
+    kind = "dm" if session.is_dm else "channel"
+    log_turn(kind, len(heard), situation.addressed, turn, situation.others)
+
+
+def situate(session: Session, heard: list[Heard]) -> Situation:
+    """The facts `decide` reads. Away, `owed` is read on the session's own lines: only a
+    line addressed to camosur summons it, and the widened window adds backlog alone."""
+    here = is_here(session)
+    addressed = len(_for_self(session, heard))
+    audiences = [_audience(session, h.event).kind for h in heard]
+    return Situation(
+        here=here,
+        addressed=addressed,
+        owed=bool(addressed or backlog(session)),
+        status=budget_status(session),
+        can_summon=here or can_summon(session),
+        held=session.held,
+        queued=session.queued,
+        engaged=engaged(session),
+        audience=audiences[-1] if audiences else ROOM,
+        others=audiences.count(OTHER),
+        room_question=bool(heard) and room_question(session, heard[-1].event),
+        caught_up=done(session, CAUGHT_UP),
+        level=chattiness.level(session.chattiness),
+    )
+
+
+def act(session: Session, heard: list[Heard], decision: Decision) -> Turn:
+    """Does what `decision` says and returns what happened, for the turn log."""
+    if decision.action == "hard":
+        signoff.queue_signoff(session)
+    if decision.action in ("answer", "summon"):
+        return _answer_owed(session, heard, decision.action)
+    if decision.chance is None:
+        return Turn(decision.action)
+    return _roll(session, heard[-1], decision)
+
+
+def _answer_owed(session: Session, heard: list[Heard], action: str) -> Turn:
+    if action == "summon":
+        summon(session)
+        if not session.is_dm:
+            widened(session)
+    said = answer(session, owed(session, heard), directed=True)
+    return Turn(action, said=said)
+
+
+def _roll(session: Session, newest: Heard, decision: Decision) -> Turn:
+    if session.app.rng.random() >= decision.chance:
+        return Turn("pass", decision.chance)
+    other = _audience(session, newest.event).nick if decision.action == OTHER else ""
+    said = answer(session, [newest], directed=False, other=other)
+    return Turn(decision.action, decision.chance, said)
+
+
+def owed(session: Session, heard: list[Heard]) -> list[Heard]:
+    """The lines camosur has yet to answer, by time: the backlog since it last spoke or
+    answered and the new lines for it."""
+    return _by_time(backlog(session) + _for_self(session, heard))
+
+
+def room_question(session: Session, newest: dict) -> bool:
+    """A question to the room: ends in `?`, has no `nick:` prefix and names no known nick."""
+    text = newest["text"].strip()
+    if not text.endswith("?") or NICK_PREFIX.match(text):
+        return False
+    return not names(
+        text, seen_nicks(chat_events(session.recent, session.ignore_prefixes))
+    )
+
+
+def widened(session: Session) -> Session:
+    """The session with the 12-hour window a tick reads, for lines missed while away."""
+    store = session.store
+    since = iso(session.now - BACKLOG_SECONDS)
+    session.recent = store.recent_events(session.pk, since, BACKLOG_EVENTS)
+    return session
+
+
+def backlog(session: Session) -> list[Heard]:
+    """Lines for camosur since it last spoke or answered, within the session's window."""
+    lines = _unanswered(session, lambda kind: kind == SELF)
+    return [Heard(e, resolve(session, e["source"])) for e in lines]
+
+
+def missed(session: Session) -> list[dict]:
+    """Lines for the room or another nick since camosur last spoke or answered, oldest first."""
+    return sorted(_unanswered(session, lambda kind: kind != SELF), key=sk_of)
+
+
+def _unanswered(session: Session, wanted: Callable[[str], bool]) -> list[dict]:
+    recent = chat_events(session.recent, session.ignore_prefixes)
+    floor = max(last_self_sk(recent), session.answered)
+    return [
+        e
+        for e in recent
+        if e["sk"] > floor
+        and e["kind"] in HUMAN_KINDS
+        and not is_own(
+            e, session.app.config, session.network, extra_nicks=session.nicks
+        )
+        and wanted(_audience(session, e).kind)
+    ]
+
+
+def _for_self(session: Session, heard: list[Heard]) -> list[Heard]:
+    return [h for h in heard if _audience(session, h.event).kind == SELF]
+
+
+def _audience(session: Session, event: dict) -> Audience:
+    """Every line of a private message is for camosur."""
+    if session.is_dm:
+        return Audience(SELF)
+    return audience(
+        event,
+        chat_events(session.recent, session.ignore_prefixes),
+        session.nicks,
+        session.rhythm,
+    )
+
+
+def _by_time(heard: list[Heard]) -> list[Heard]:
+    return sorted(
+        {sk_of(h.event): h for h in heard}.values(), key=lambda h: sk_of(h.event)
+    )

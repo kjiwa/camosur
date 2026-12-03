@@ -1,0 +1,44 @@
+{
+  "name": "reflect-banter-only",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "alice",
+      "text": "bob is clearly three raccoons in a coat"
+    },
+    {
+      "nick": "bob",
+      "text": "four, actually. one handles the typing"
+    },
+    {
+      "nick": "alice",
+      "text": "that explains the spelling"
+    }
+  ],
+  "people": [
+    {
+      "nick": "alice"
+    },
+    {
+      "nick": "bob"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "life": {
+      "absent": [
+        ".+"
+      ]
+    },
+    "followups": {
+      "absent": [
+        ".+"
+      ]
+    }
+  }
+}

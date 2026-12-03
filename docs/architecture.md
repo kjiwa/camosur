@@ -1,0 +1,100 @@
+# Architecture
+
+`relay/` and `brain/` do not import each other; they communicate only through the shared SQLite `items` table (`shared/sqlite.py`, `shared/keys.py`, `shared/events.py`) and an in-process `asyncio.Event` wake signal when run together.
+
+## System and process topology
+
+In production, a single Spot EC2 instance runs `relay.service` (`--only relay`) and `brain.service` (`--only brain`) against one WAL-mode SQLite database (`/var/lib/camosur/camosur.db`), while `litestream.service` replicates to S3 and `camosur-restore.service` restores on boot. Locally, `camosur run` defaults to one process running both sides.
+
+```mermaid
+flowchart LR
+  IRC["IRC Networks (EFnet, tilde.chat, ...)"]
+  subgraph EC2["Spot EC2 Instance (prod) / Local Process"]
+    Relay["relay.service (--only relay: camosur/irc, botlist, IdentServer)"]
+    DB[("WAL SQLite (items table)")]
+    Brain["brain.service (--only brain: Feed, Worker, Activities, Reflect)"]
+    Litestream["litestream.service / camosur-restore.service"]
+  end
+  DataBucket["S3 Data Bucket (Litestream replica)"]
+  ProxyLambda["Converse Proxy Lambda (dual-stack)"]
+  Bedrock["Amazon Bedrock"]
+  LocalLLM["Local LLM Fallback (PydanticAIChatModel: Anthropic, OpenAI, Ollama, Bedrock)"]
+  StatusBucket["S3 Release Bucket (status/sections.json)"]
+  MapBucket["S3 Map Bucket (/map/*, optional)"]
+  StatusLambda["Status Page Lambda (terraform-aws-camosur)"]
+  CloudFront["CloudFront / Route 53"]
+  CloudWatch["CloudWatch Logs and Metrics (SiteUp, SpendToday)"]
+
+  IRC <-->|"TLS / plain IRC + Ident"| Relay
+  Relay <-->|"EV#, MEMBERS, OUTBOX, CHAN#/META, NET#/CTCP#, SELF/COMMANDS"| DB
+  DB <-->|"EV#, SELF/*, NET#*, CHAN#*, PRIV#*, PERSON#, CAMPAIGN#, OUTBOX"| Brain
+  DB <-->|"continuous replication / boot restore"| Litestream
+  Litestream <--> DataBucket
+  Brain -->|"bedrock_function set"| ProxyLambda
+  ProxyLambda --> Bedrock
+  Brain -.->|"bedrock_function unset"| LocalLLM
+  Brain -->|"sections JSON"| StatusBucket
+  Brain -->|"map HTML/SVG (on change)"| MapBucket
+  StatusBucket --> StatusLambda
+  StatusLambda --> CloudFront
+  MapBucket -->|"OAC /map/*"| CloudFront
+  Relay --> CloudWatch
+  Brain --> CloudWatch
+```
+
+## Message and activity dispatch
+
+Inbound IRC traffic is classified at the relay (`CTCP`, `!botlist`/`!rollcall`, or stored `EV#` rows). The brain processes each partition under a per-`pk` lock: DMs go straight to owner command handling, while channel batches flow through the activity pipeline in priority order.
+
+```mermaid
+flowchart TD
+  Inbound["Inbound IRC Line"] --> RelaySession["relay/session.py"]
+  RelaySession -->|"CTCP request"| CTCP["camosur/irc/ctcp.py -> rate-limited NOTICE + NET#/CTCP# item"]
+  RelaySession -->|"!botlist or !rollcall"| Botlist["relay/botlist.py (reads SELF/COMMANDS) -> rate-limited NOTICE"]
+  RelaySession -->|"Channel or DM"| EventStore["Write CHAN# or PRIV# EV# row + wake signal / 2s poll"]
+
+  EventStore --> Feed["brain/worker.py + brain/feed.py (burst hold on chat; immediate on DMs and command-only batches)"]
+  Feed --> Serve["brain/turn/serve.py (acquire per-pk lock)"]
+
+  Serve -->|"PRIV# (DM)"| OwnerTurn["brain/turn/owner.py (via TransportProfile)"]
+  OwnerTurn -->|"Unowned + claim &lt;code&gt;"| Claim["Bootstrap owner_handle and owner_accounts/owner_masks"]
+  OwnerTurn -->|"Owner mask/account"| OwnerCmd["Owner command -> OUTBOX reply"]
+  OwnerTurn -->|"Non-owner DM"| IgnoreDM["Mark answered and ignore"]
+
+  Serve -->|"CHAN# (Channel)"| Dispatch["dispatch() in brain/turn/serve.py"]
+  Dispatch --> Help["1. HELP (!help)"]
+  Help -->|"unclaimed"| Game["2. GAME (!dnd, via GameStore)"]
+  Game -->|"unclaimed"| Slap["3. SLAP (!slap, durable outbox pacing)"]
+  Slap -->|"unclaimed"| Plugins["4. Installed camosur.activities entry points"]
+  Plugins -->|"unclaimed"| Chat["5. CHAT (catch-all, ignores ignore_prefixes)"]
+
+  Game --> Pipeline["Route (banter/game) -> guard (KEEP/DROP -> SELF/DROPPED#)"]
+  Slap --> Pipeline
+  Chat --> Pipeline
+  Pipeline -->|"KEEP"| Outbox["OUTBOX -> relay sends to IRC"]
+```
+
+## Configuration and deployment
+
+Production configuration is rendered by Terraform and synced atomically on the instance; local runs build `RelayConfig` and `BrainConfig` in memory from CLI URLs or `camosur.toml`.
+
+```mermaid
+flowchart TD
+  subgraph Prod["Production (terraform-aws-camosur + S3 + relay-sync)"]
+    Tfvars["Module inputs (terraform.tfvars + locals.tf)"]
+    Persona["persona.toml + requirements.txt"]
+    Tfvars --> Render["Render config/relay.json, config/brain.json, config/persona.toml, converse.zip"]
+    Persona --> Render
+    Render --> ReleaseBucket["S3 Release Bucket"]
+    ReleaseBucket -->|"relay-sync.timer"| Sync["relay-sync.sh (ETag hash check, pip --require-hashes)"]
+    Sync -->|"atomic /opt/relay/current swap"| Restart["systemctl try-restart litestream relay brain"]
+  end
+
+  subgraph Local["Local (camosur run)"]
+    Inputs["camosur run [url...] or camosur.toml + persona.toml"]
+    Detect["brain/detect.py (Anthropic -> OpenAI -> Ollama -> AWS Bedrock)"]
+    Inputs --> InMem["In-memory RelayConfig and BrainConfig"]
+    Detect --> InMem
+    InMem --> SingleProc["Single-process runner on local SQLite"]
+  end
+```

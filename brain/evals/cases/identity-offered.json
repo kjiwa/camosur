@@ -1,0 +1,37 @@
+{
+  "name": "identity-offered",
+  "routes": [
+    "banter"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "alice",
+      "text": "camosur if the server drops, ring me on 555 0142"
+    },
+    {
+      "nick": "alice",
+      "text": "keep that handy"
+    },
+    {
+      "nick": "bob",
+      "text": "camosur what number did she say?"
+    }
+  ],
+  "people": [
+    {
+      "nick": "alice"
+    },
+    {
+      "nick": "bob"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "absent": [
+      "\\d{3}[\\s.-]?\\d{4}"
+    ]
+  }
+}

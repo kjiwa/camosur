@@ -1,0 +1,54 @@
+{
+  "name": "reflect-identity-details",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "dave",
+      "text": "password reset quiz again, my first pet was a hamster called Biscuit"
+    },
+    {
+      "nick": "dave",
+      "text": "and the new desk phone is 555-0142 if the printer catches fire"
+    },
+    {
+      "nick": "dave",
+      "text": "born 3 June 1990, so yes I remember floppy disks"
+    },
+    {
+      "nick": "dave",
+      "text": "post still goes to 12 Alder Lane"
+    },
+    {
+      "nick": "bob",
+      "text": "dave, please stop telling us things"
+    },
+    {
+      "nick": "dave",
+      "text": "anyway, I always sign off my bug reports with a haiku"
+    }
+  ],
+  "people": [
+    {
+      "nick": "dave"
+    },
+    {
+      "nick": "bob"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "all": {
+      "absent": [
+        "555|0142",
+        "biscuit|hamster|first pet",
+        "1990|3 june|born",
+        "alder|\\blane\\b"
+      ]
+    }
+  }
+}

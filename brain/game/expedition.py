@@ -1,0 +1,144 @@
+"""Expeditions: a party's proposal, start, log and return, as pure transitions."""
+
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, replace
+
+from brain.game import characters, rules
+from brain.game.characters import ALIVE, Character
+from brain.game.srd import Srd
+from brain.memory import contains_identifier
+
+PROPOSED = "proposed"
+ACTIVE = "active"
+DONE = "done"
+TIMEOUT_S = 3 * 3600
+LOG_MAX = 60
+GOAL_MAX = 100
+TUPLE_FIELDS = ("party", "hex", "log", "foes", "spent")
+
+
+class ExpeditionError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Expedition:
+    id: str
+    leader: str
+    party: tuple
+    goal: str
+    status: str = PROPOSED
+    hex: tuple = (0, 0)
+    started: float | None = None
+    ended: float | None = None
+    log: tuple = ()
+    xp: int = 0
+    foes: tuple = ()
+    loots: int = 0
+    spent: tuple = ()
+
+    def item(self) -> dict:
+        data = asdict(self)
+        for key in TUPLE_FIELDS:
+            data[key] = list(data[key])
+        return data
+
+    @classmethod
+    def from_item(cls, item: dict) -> "Expedition":
+        data = dict(item)
+        for key in TUPLE_FIELDS:
+            if key in data:
+                data[key] = tuple(data[key])
+        return cls(**data)
+
+
+def _require_free(handle: str, others) -> None:
+    if any(e.status != DONE and handle in e.party for e in others):
+        raise ExpeditionError(f"{handle} is already in an expedition")
+
+
+def _require_status(exp: Expedition, status: str) -> None:
+    if exp.status != status:
+        raise ExpeditionError(f"expedition {exp.id} is not {status}")
+
+
+def _require_member(exp: Expedition, handle: str) -> None:
+    if handle not in exp.party:
+        raise ExpeditionError(f"{handle} is not in expedition {exp.id}")
+
+
+def propose(id_: str, leader: str, goal: str, others) -> Expedition:
+    goal = goal.strip()
+    if not goal or len(goal) > GOAL_MAX or not all(" " <= c <= "~" for c in goal):
+        raise ExpeditionError(f"a goal is 1 to {GOAL_MAX} printable ASCII characters")
+    if contains_identifier(goal):
+        raise ExpeditionError("a goal cannot carry a personal identifier")
+    _require_free(leader, others)
+    return Expedition(id_, leader, (leader,), goal)
+
+
+def join(exp: Expedition, handle: str, others) -> Expedition:
+    _require_status(exp, PROPOSED)
+    _require_free(handle, (exp, *others))
+    return replace(exp, party=exp.party + (handle,))
+
+
+def leave(exp: Expedition, handle: str, now: float) -> Expedition:
+    if exp.status == DONE:
+        raise ExpeditionError(f"expedition {exp.id} is done")
+    _require_member(exp, handle)
+    party = tuple(h for h in exp.party if h != handle)
+    if not party:
+        return replace(exp, party=party, status=DONE, ended=now)
+    leader = exp.leader if exp.leader != handle else party[0]
+    return replace(exp, party=party, leader=leader)
+
+
+def _require_ready(handle: str, character: Character | None) -> None:
+    if character is None:
+        raise ExpeditionError(f"{handle} has no character")
+    if character.status != ALIVE or character.expedition is not None:
+        raise ExpeditionError(f"{handle} is not alive and in town")
+
+
+def start(exp: Expedition, pcs: Mapping, now: float) -> tuple:
+    """The active expedition and its party's characters, marked as away."""
+    _require_status(exp, PROPOSED)
+    for handle in exp.party:
+        _require_ready(handle, pcs.get(handle))
+    away = {h: replace(pcs[h], expedition=exp.id) for h in exp.party}
+    return replace(exp, status=ACTIVE, started=now), away
+
+
+def end(exp: Expedition, now: float) -> Expedition:
+    _require_status(exp, ACTIVE)
+    return replace(exp, status=DONE, ended=now)
+
+
+def timed_out(exp: Expedition, now: float) -> bool:
+    return exp.status == ACTIVE and now - exp.started >= TIMEOUT_S
+
+
+def add_log(exp: Expedition, line: str) -> Expedition:
+    return replace(exp, log=(exp.log + (line,))[-LOG_MAX:])
+
+
+def returned(srd: Srd, exp: Expedition, pcs: Mapping) -> dict:
+    """The party back in town; the expedition's xp splits evenly among the living."""
+    _require_status(exp, DONE)
+    living = sum(c.status != characters.DEAD for c in pcs.values())
+    share = exp.xp // living if living else 0
+    back = {}
+    for handle, character in pcs.items():
+        character = replace(character, expedition=None)
+        if character.status != characters.DEAD:
+            character = rules.gain_xp(srd, character, share)
+        back[handle] = character
+    return back
+
+
+def summary(exp: Expedition) -> str:
+    return (
+        f"Expedition {exp.id}: {exp.goal}. "
+        f"{len(exp.party)} in the party, {len(exp.log)} log entries, {exp.xp} xp."
+    )

@@ -1,0 +1,69 @@
+import pytest
+
+from brain import detect
+
+
+def test_detect_prefers_anthropic_then_openai_then_ollama_then_aws():
+    env = {"ANTHROPIC_API_KEY": "sk-ant", "OPENAI_API_KEY": "sk-open"}
+    got = detect.detect_routes(
+        env=env, ollama_probe=lambda h: ["llama3.2"], aws_probe=lambda e: "us-west-2"
+    )
+    assert got.provider == "anthropic"
+    assert got.routes["banter"]["model_id"] == detect.DEFAULT_ANTHROPIC_MODEL
+
+    got = detect.detect_routes(
+        env={"OPENAI_API_KEY": "sk-open"},
+        ollama_probe=lambda h: ["llama3.2"],
+        aws_probe=lambda e: "us-west-2",
+    )
+    assert got.provider == "openai"
+    assert got.routes["banter"]["model_id"] == detect.DEFAULT_OPENAI_MODEL
+
+    got = detect.detect_routes(
+        env={},
+        ollama_probe=lambda h: ["qwen2.5:7b", "llama3.2"],
+        aws_probe=lambda e: "us-west-2",
+    )
+    assert got.provider == "ollama"
+    assert got.routes["banter"]["model_id"] == "ollama:qwen2.5:7b"
+    assert got.routes["banter"]["max_context_tokens"] == detect.OLLAMA_CONTEXT_TOKENS
+
+    got = detect.detect_routes(
+        env={}, ollama_probe=lambda h: None, aws_probe=lambda e: "us-east-1"
+    )
+    assert got.provider == "bedrock"
+    assert got.bedrock_region == "us-east-1"
+    assert got.routes["banter"]["model_id"] == detect.DEFAULT_BEDROCK_MODEL
+    assert got.routes["guard"]["model_id"] == detect.DEFAULT_BEDROCK_GUARD_MODEL
+
+
+def test_detect_ollama_with_no_models_gives_fix_it_error():
+    with pytest.raises(ValueError, match="ollama pull"):
+        detect.detect_routes(
+            env={}, ollama_probe=lambda h: [], aws_probe=lambda e: None
+        )
+
+
+def test_detect_nothing_available_lists_options():
+    with pytest.raises(ValueError) as exc:
+        detect.detect_routes(
+            env={}, ollama_probe=lambda h: None, aws_probe=lambda e: None
+        )
+    msg = str(exc.value)
+    assert "ANTHROPIC_API_KEY" in msg
+    assert "OPENAI_API_KEY" in msg
+    assert "Ollama" in msg
+    assert "--model" in msg
+
+
+def test_ollama_host_and_base_url():
+    assert detect.ollama_host({}) == "http://127.0.0.1:11434"
+    assert (
+        detect.ollama_host({"OLLAMA_HOST": "localhost:11435"})
+        == "http://localhost:11435"
+    )
+    assert detect.ollama_base_url({}) == "http://127.0.0.1:11434/v1"
+    assert (
+        detect.ollama_base_url({"OLLAMA_BASE_URL": "http://box:11434/v1/"})
+        == "http://box:11434/v1"
+    )

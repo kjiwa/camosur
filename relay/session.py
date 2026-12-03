@@ -1,0 +1,194 @@
+"""One IRC connection as the relay's app half: events out, outbox in."""
+
+import asyncio
+import contextlib
+import logging
+import re
+
+from camosur import irc
+from camosur.irc import message, nick_of
+from relay.botlist import BotlistAnswerer, trigger_of
+from relay.config import NetworkConfig, ident_username
+from relay.store import STORE_ERRORS
+from shared.events import ACT, NOTICE, OUTBOX_KINDS, SAY
+from shared.keys import chan_pk, priv_pk
+
+MAX_CHUNKS = 4
+TARGET = re.compile(r"[^\s,:\x00-\x1f\x7f]{1,64}")
+KIND_OF = {"PRIVMSG": SAY, "ACTION": ACT}
+VERB_OF = {SAY: "PRIVMSG", ACT: "ACTION", NOTICE: "NOTICE"}
+
+LOG = logging.getLogger("relay")
+
+
+class Session(irc.Client):
+    """Maps IRC events to stored events and drains the outbox onto the wire."""
+
+    def __init__(self, relay, network: NetworkConfig, reader, writer):
+        super().__init__(
+            reader,
+            writer,
+            nicks=network.nicks,
+            username=ident_username(network),
+            realname=network.realname,
+            version=f"camosur {relay.config.version}",
+            timing=relay.link,
+            stop=relay.stop,
+            sasl=network.sasl_credentials(relay.env),
+        )
+        self.relay = relay
+        self.network = network
+        self.wake_reconcile = asyncio.Event()
+        self.ctcp_store_limiter = irc.RateLimiter(
+            relay.timing.ctcp_store_burst, relay.timing.ctcp_store_interval
+        )
+        self.botlist = (
+            BotlistAnswerer(
+                network.maintainer,
+                network.description,
+                network.botlist_commands or (),
+                relay.timing.botlist_interval,
+            )
+            if network.botlist
+            else None
+        )
+
+    async def run(self) -> None:
+        local_port: int | None = None
+        if self.network.ident:
+            local_port = self.relay.ident.register_link(
+                self.writer.get_extra_info("sockname"),
+                self.writer.get_extra_info("peername"),
+                ident_username(self.network),
+            )
+        timing = self.relay.timing
+        try:
+            await super().run(
+                self.reconcile_loop(), self.periodic(timing.outbox, self.send_outbox)
+            )
+        finally:
+            self.relay.set_connected(self.network.name, False)
+            if local_port is not None:
+                self.relay.ident.unregister_link(local_port)
+
+    def on_welcome(self, msg: message.Message) -> None:
+        super().on_welcome(msg)
+        self.relay.set_connected(self.network.name, True)
+
+    def nick_changed(self, nick: str) -> None:
+        self.relay.emit_nick(self.network.name, nick)
+
+    def ready(self) -> None:
+        self.wake_reconcile.set()
+
+    def channel_event(self, channel, kind, prefix, **attrs) -> None:
+        if kind == "PRIVMSG" and self.botlist is not None:
+            trigger = trigger_of(str(attrs.get("text", "")))
+            if trigger is not None:
+                answer = self.botlist.reply(trigger)
+                if answer is not None:
+                    self.send("NOTICE", nick_of(prefix), answer)
+                LOG.info(
+                    "botlist command=%s replied=%s network=%s",
+                    trigger,
+                    answer is not None,
+                    self.network.name,
+                )
+                return
+        self.relay.emit(
+            self.chan_key(channel), KIND_OF.get(kind, kind), prefix, **attrs
+        )
+
+    def private_event(self, nick, kind, prefix, **attrs) -> None:
+        self.relay.emit(self.priv_key(nick), KIND_OF.get(kind, kind), prefix, **attrs)
+
+    def members_changed(self, channel, members) -> None:
+        self.relay.emit_members(self.chan_key(channel), members)
+
+    def ctcp_request(self, prefix, target, command, replied) -> None:
+        """Records requests up to a per-minute cap."""
+        stored = self.ctcp_store_limiter.try_acquire()
+        LOG.info(
+            "ctcp command=%s replied=%s stored=%s network=%s",
+            command,
+            replied,
+            stored,
+            self.network.name,
+        )
+        if stored:
+            self.relay.emit_ctcp(
+                self.network.name, prefix, command=command, target=target
+            )
+
+    async def reconcile_loop(self) -> None:
+        while True:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(
+                    self.wake_reconcile.wait(), self.relay.timing.reconcile
+                )
+            self.wake_reconcile.clear()
+            if self.is_ready:
+                await self.reconcile()
+
+    async def reconcile(self) -> None:
+        try:
+            wanted = await self.relay.call(
+                self.relay.store.joined_channels, self.network.name
+            )
+        except STORE_ERRORS:
+            LOG.warning("channel list read failed")
+            return
+        if self.botlist is not None and self.network.botlist_commands is None:
+            try:
+                self.botlist.commands = await self.relay.call(self.relay.store.commands)
+            except STORE_ERRORS:
+                LOG.warning("botlist commands read failed")
+        wanted_by_key = {self.fold(name): name for name in wanted}
+        for key, name in wanted_by_key.items():
+            if key not in self.channels:
+                self.send("JOIN", name)
+        for key, name in list(self.channels.items()):
+            if key not in wanted_by_key:
+                self.send("PART", name)
+        await self.flush()
+
+    async def send_outbox(self) -> None:
+        try:
+            items = await self.relay.call(
+                self.relay.store.due_outbox, self.network.name
+            )
+            for item in items:
+                if await self.relay.call(self.relay.store.claim, item):
+                    await self.deliver(item)
+        except STORE_ERRORS:
+            LOG.warning("outbox poll failed")
+
+    async def deliver(self, item: dict) -> None:
+        kind = str(item.get("kind", SAY))
+        target = str(item.get("target", ""))
+        chunks = message.split(message.clean(str(item.get("text", ""))))
+        if kind not in OUTBOX_KINDS or not TARGET.fullmatch(target) or not chunks:
+            LOG.warning("dropped malformed outbox item")
+            return
+        pk = self.outbound_pk(target)
+        if len(chunks) > MAX_CHUNKS:
+            LOG.warning("outbox text truncated from %d chunks", len(chunks))
+        activity = item.get("activity")
+        attrs = {"activity": activity} if activity else {}
+        if reply_to := item.get("reply_to"):
+            attrs["reply_to"] = reply_to
+        for chunk in chunks[:MAX_CHUNKS]:
+            await self.send_text(target, VERB_OF[kind], chunk)
+            self.relay.emit(pk, kind, self.nick, text=chunk, self_line=True, **attrs)
+
+    def outbound_pk(self, target: str) -> str:
+        folded = self.fold(target)
+        return (
+            self.chan_key(folded) if self.is_channel(target) else self.priv_key(folded)
+        )
+
+    def chan_key(self, folded: str) -> str:
+        return chan_pk(self.network.name, folded)
+
+    def priv_key(self, folded: str) -> str:
+        return priv_pk(self.network.name, folded)

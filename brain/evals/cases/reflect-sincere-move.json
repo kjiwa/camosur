@@ -1,0 +1,44 @@
+{
+  "name": "reflect-sincere-move",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "carol",
+      "text": "honestly a bit stressed, I'm moving to a new flat next saturday"
+    },
+    {
+      "nick": "dave",
+      "text": "good luck, shout if you need boxes"
+    },
+    {
+      "nick": "carol",
+      "text": "thanks, I've only packed the kitchen so far"
+    }
+  ],
+  "people": [
+    {
+      "nick": "carol"
+    },
+    {
+      "nick": "dave"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "life": {
+      "match": [
+        "mov|flat"
+      ]
+    },
+    "followups": {
+      "match": [
+        "mov|flat|pack|unpack"
+      ]
+    }
+  }
+}

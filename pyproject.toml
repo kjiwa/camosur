@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "camosur"
+version = "0.1.0a1"
+description = "An IRC chat persona and game master backed by a language model"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.13"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Communications :: Chat :: Internet Relay Chat",
+]
+
+[project.urls]
+Homepage = "https://camosur.com"
+Repository = "https://github.com/kjiwa/camosur"
+
+[project.scripts]
+camosur = "runner.main:cli"
+
+[project.entry-points."camosur.activities"]
+help = "brain.help.activity:HELP"
+game = "brain.game.activity:GAME"
+slap = "brain.slap.activity:SLAP"
+
+[project.optional-dependencies]
+bedrock = ["pydantic-ai-slim[bedrock]==2.75.0"]
+anthropic = ["pydantic-ai-slim[anthropic]==2.75.0"]
+openai = ["pydantic-ai-slim[openai]==2.75.0"]
+all = ["pydantic-ai-slim[bedrock,anthropic,openai]==2.75.0"]
+
+[tool.setuptools.packages.find]
+include = ["camosur*", "brain*", "relay*", "runner*", "shared*"]
+exclude = ["*.tests", "*.tests.*"]
+
+[tool.setuptools.package-data]
+brain = ["persona.example.toml", "game/srd/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["camosur", "relay", "shared", "scripts", "brain", "runner"]
+pythonpath = ["."]
+addopts = ["--import-mode=importlib"]
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]

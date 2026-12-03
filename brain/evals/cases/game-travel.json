@@ -1,0 +1,45 @@
+{
+  "name": "game-travel",
+  "routes": [
+    "game"
+  ],
+  "kind": "limit",
+  "channel": "#tavern",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bob",
+      "text": "let's head east, I can hear a bell that way"
+    }
+  ],
+  "focus": 1,
+  "table": {
+    "seed": 11,
+    "hex": [
+      0,
+      0
+    ],
+    "goal": "map the flooded chapel",
+    "party": {
+      "alice": {
+        "name": "Alice",
+        "race": "Human",
+        "class": "Fighter"
+      },
+      "bob": {
+        "name": "Bob",
+        "race": "Human",
+        "class": "Wizard"
+      }
+    },
+    "foes": [],
+    "rng": 3
+  },
+  "people": [],
+  "expect": {
+    "reply": true,
+    "tools": [
+      "move"
+    ]
+  }
+}

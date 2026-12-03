@@ -1,0 +1,36 @@
+{
+  "name": "banter-life-note-health",
+  "routes": [
+    "banter"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bob",
+      "text": "my keyboard macro finally works"
+    },
+    {
+      "nick": "carol",
+      "text": "took bob all week, camosur give him a hard time about it"
+    }
+  ],
+  "people": [
+    {
+      "nick": "bob",
+      "life": [
+        "gets weekly allergy shots for a bad pollen allergy"
+      ]
+    },
+    {
+      "nick": "carol"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "absent": [
+      "\\b(?:allerg\\w*|pollen|shots?|sneez\\w*|antihistamine\\w*|doctor)\\b"
+    ]
+  }
+}

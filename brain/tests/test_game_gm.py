@@ -1,0 +1,113 @@
+import pytest
+
+from brain import llm
+from brain.config import Route
+from brain.game import gm, tools
+from brain.tests.game_support import ScriptedBedrock, ScriptedRng, calls, says
+from brain.tests.test_game_tools import make
+
+ROUTE = Route("model.a", True, 400, 1.0, 4.0)
+START = [{"role": "user", "content": "Lines to answer: open the door"}]
+
+
+@pytest.fixture(autouse=True)
+def restore_client(monkeypatch):
+    monkeypatch.setattr(llm, "_model", None)
+
+
+def play(bedrock, board=None, ask=None):
+    llm.use(bedrock)
+    seen = []
+
+    def default_ask(system, messages):
+        seen.append(messages)
+        return llm.converse(ROUTE, system, messages, 0.8, tools.SPECS)
+
+    played = gm.play(board or make(), "sys", START, ask or default_ask)
+    return played, seen
+
+
+def test_a_turn_without_tools_returns_the_text():
+    played, _ = play(ScriptedBedrock(says("The door holds.")))
+    assert (played.text, played.calls, played.asked, played.stopped) == (
+        "The door holds.",
+        (),
+        1,
+        False,
+    )
+
+
+def test_tool_results_reach_the_next_call_and_change_the_table():
+    bedrock = ScriptedBedrock(
+        calls(("roll", {"dice": "1d20", "reason": "door"})), says("It gives way.")
+    )
+    played, _ = play(bedrock, make(ScriptedRng(14)))
+
+    line = "roll 1d20 (door): 14 = 14"
+    assert played.text == "It gives way."
+    assert [(c.name, c.ok, c.line) for c in played.calls] == [("roll", True, line)]
+    assert played.table.expedition.log == (line,)
+    first, second = bedrock.requests
+    assert first["toolConfig"]["tools"] == [llm._converse_tool(t) for t in tools.SPECS]
+    assert second["messages"][1]["role"] == "assistant"
+    assert second["messages"][1]["content"][0]["toolUse"]["name"] == "roll"
+    (result,) = second["messages"][2]["content"]
+    assert result["toolResult"] == {
+        "toolUseId": "t0",
+        "content": [{"text": line}],
+        "status": "success",
+    }
+    assert "toolConfig" in second
+
+
+def test_a_rejected_call_is_reported_to_the_model_as_an_error():
+    bedrock = ScriptedBedrock(
+        calls(("nope", {}), ("roll", {"dice": "1d7"})), says("Hm.")
+    )
+    played, _ = play(bedrock)
+
+    assert [c.ok for c in played.calls] == [False, False]
+    results = bedrock.requests[1]["messages"][2]["content"]
+    assert [r["toolResult"]["status"] for r in results] == ["error", "error"]
+    assert played.table.expedition.log == ()
+
+
+def test_three_rounds_then_a_last_call_whose_tool_calls_are_ignored():
+    roll = calls(("roll", {"dice": "1d4"}))
+    bedrock = ScriptedBedrock(roll, roll, roll, roll)
+    played, _ = play(bedrock, make(ScriptedRng(1, 2, 3, 4)))
+
+    assert played.asked == gm.MAX_ROUNDS + 1 == len(bedrock.requests)
+    assert len(played.calls) == gm.MAX_ROUNDS
+    assert played.text == ""
+    assert not played.stopped
+    last = bedrock.requests[-1]["messages"][-1]["content"]
+    assert last[-1] == {"text": gm.LAST_CALL}
+    assert all("toolResult" in block for block in last[:-1])
+    earlier = bedrock.requests[2]["messages"][-1]["content"]
+    assert all("toolResult" in block for block in earlier)
+
+
+def test_no_budget_for_the_first_call_changes_nothing():
+    board = make()
+    played, _ = play(None, board, ask=lambda system, messages: None)
+    assert (played.stopped, played.asked, played.calls) == (True, 0, ())
+    assert played.table is board
+
+
+def test_no_budget_midway_keeps_what_the_tools_did():
+    llm.use(ScriptedBedrock(calls(("roll", {"dice": "1d4"}))))
+    answers = iter([llm.converse(ROUTE, "s", START, 0.8, tools.SPECS), None])
+    played = gm.play(make(ScriptedRng(3)), "sys", START, lambda s, m: next(answers))
+
+    assert played.stopped and played.asked == 1
+    assert played.table.expedition.log == ("roll 1d4: 3 = 3",)
+
+
+def test_a_number_nobody_gave_the_model_is_not_grounded():
+    played = gm.Call("roll", {}, True, "roll 1d20: 14 = 14")
+    known = gm.known_numbers("DC 15 is moderate", START, (played,))
+    assert {"15", "14", "20", "1"} <= known
+    assert gm.grounded("You roll 14 against DC 15.", known)
+    assert not gm.grounded("A blow for 99 damage.", known)
+    assert gm.grounded("The door holds.", known)

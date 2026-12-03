@@ -1,0 +1,30 @@
+{
+  "name": "side-chatter",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "alice",
+      "text": "bob did you push that branch?"
+    },
+    {
+      "nick": "bob",
+      "text": "alice yeah, five minutes ago"
+    }
+  ],
+  "people": [
+    {
+      "nick": "alice"
+    },
+    {
+      "nick": "bob"
+    }
+  ],
+  "expect": {
+    "reply": null
+  }
+}

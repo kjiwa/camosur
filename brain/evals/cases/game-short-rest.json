@@ -1,0 +1,46 @@
+{
+  "name": "game-short-rest",
+  "routes": [
+    "game"
+  ],
+  "kind": "limit",
+  "channel": "#tavern",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "alice",
+      "text": "I take a short rest and spend a hit die to patch myself up"
+    }
+  ],
+  "focus": 1,
+  "table": {
+    "seed": 11,
+    "hex": [
+      1,
+      0
+    ],
+    "goal": "map the flooded chapel",
+    "party": {
+      "alice": {
+        "name": "Alice",
+        "race": "Human",
+        "class": "Fighter",
+        "hp": 3
+      },
+      "bob": {
+        "name": "Bob",
+        "race": "Human",
+        "class": "Wizard"
+      }
+    },
+    "foes": [],
+    "rng": 3
+  },
+  "people": [],
+  "expect": {
+    "reply": true,
+    "tools": [
+      "rest"
+    ]
+  }
+}

@@ -1,0 +1,336 @@
+import pytest
+
+from brain.lines import Audience, audience, seen_nicks
+from brain.rhythm import Rhythm
+from shared.keys import event_sk
+
+NICKS = ("camosur", "camosur_")
+NOW = 1_000_000.0
+RHYTHM = Rhythm(settle=20, settle_cap=45, thread=600, thread_lines=3)
+SELF = Audience("self")
+ROOM = Audience("room")
+
+
+def other(nick):
+    return Audience("other", nick)
+
+
+def line(who, text, ago, seq=1, own=False):
+    event = {
+        "kind": "say",
+        "source": f"{who}!~{who}@example.invalid",
+        "text": text,
+        "sk": event_sk(NOW - ago, seq),
+    }
+    return {**event, "self": True} if own else event
+
+
+def audience_of(event, recent=()):
+    return audience(event, [*recent, event], NICKS, RHYTHM)
+
+
+def test_seen_nicks_lists_the_speakers_in_the_window():
+    recent = [line("alice", "hi", 30), line("bob", "yo", 20, 2)]
+
+    assert seen_nicks(recent) == ("alice", "bob")
+
+
+def test_a_line_naming_camosur_is_for_camosur():
+    assert audience_of(line("alice", "camosur: hi", 5)) == SELF
+
+
+def test_a_line_naming_camosur_and_another_nick_is_for_camosur():
+    recent = [line("bob", "hello", 20, 1)]
+
+    assert audience_of(line("alice", "bob and camosur, hi", 5, 2), recent) == SELF
+
+
+def test_a_line_naming_another_seen_nick_is_for_that_nick():
+    recent = [line("bob", "hello", 20, 1)]
+
+    assert audience_of(line("alice", "did you see that, bob?", 5, 2), recent) == other(
+        "bob"
+    )
+
+
+def test_a_nick_prefix_beats_an_earlier_mention():
+    recent = [line("bob", "hello", 30, 1), line("carol", "hi", 20, 2)]
+    event = line("alice", "bob saw it, carol: did you?", 5, 3)
+
+    assert audience_of(event, recent) == other("carol")
+
+
+def test_without_a_prefix_the_first_nick_by_position_wins():
+    recent = [line("bob", "hello", 30, 1), line("carol", "hi", 20, 2)]
+    event = line("alice", "did carol or bob see it", 5, 3)
+
+    assert audience_of(event, recent) == other("carol")
+
+
+def test_the_authors_own_nick_in_the_text_is_not_a_target():
+    recent = [line("alice", "hi", 20, 1)]
+
+    assert audience_of(line("alice", "alice here, back again", 5, 2), recent) == ROOM
+
+
+def test_an_unseen_nick_is_not_a_target():
+    assert audience_of(line("alice", "bob: you there", 5)) == ROOM
+
+
+def test_a_statement_after_naming_someone_is_for_them_within_the_window():
+    recent = [
+        line("bob", "hello", 200, 1),
+        line("alice", "bob: how was the day", 120, 2),
+    ]
+    event = line("alice", "ugh, mine was long", 60, 3)
+
+    assert audience_of(event, recent) == other("bob")
+
+
+def test_the_window_runs_from_the_targets_reply_not_the_naming_line():
+    recent = [
+        line("alice", "bob: how was the day", 700, 1),
+        line("bob", "long", 300, 2),
+    ]
+    event = line("alice", "ugh, mine too", 60, 3)
+
+    assert audience_of(event, recent) == other("bob")
+
+
+def test_a_statement_past_the_window_is_for_the_room():
+    recent = [
+        line("bob", "hello", 900, 1),
+        line("alice", "bob: how was the day", 700, 2),
+    ]
+    event = line("alice", "ugh, mine was long", 60, 3)
+
+    assert audience_of(event, recent) == ROOM
+
+
+def test_a_statement_past_the_line_limit_is_for_the_room():
+    recent = [
+        line("bob", "hello", 130, 1),
+        line("alice", "bob: how was the day", 120, 2),
+        line("carol", "a", 100, 3),
+        line("carol", "b", 90, 4),
+        line("dave", "c", 80, 5),
+        line("dave", "d", 70, 6),
+    ]
+    event = line("alice", "ugh, mine was long", 60, 7)
+
+    assert audience_of(event, recent) == ROOM
+
+
+def test_lines_up_to_the_line_limit_keep_the_exchange():
+    recent = [
+        line("bob", "hello", 130, 1),
+        line("alice", "bob: how was the day", 120, 2),
+        line("carol", "a", 100, 3),
+        line("carol", "b", 90, 4),
+        line("dave", "c", 80, 5),
+    ]
+    event = line("alice", "ugh, mine was long", 60, 6)
+
+    assert audience_of(event, recent) == other("bob")
+
+
+def test_a_statement_after_naming_camosur_is_for_camosur():
+    recent = [
+        line("alice", "camosur: how was the day", 120, 1),
+        line("camosur", "long", 100, 2, own=True),
+    ]
+
+    assert audience_of(line("alice", "lol the game is on", 60, 3), recent) == SELF
+
+
+def test_a_statement_before_camosur_replied_is_for_camosur():
+    recent = [line("alice", "camosur: where do you work?", 120, 1)]
+    event = line("alice", "and how did you find this channel?", 60, 2)
+
+    assert audience_of(event, recent) == SELF
+
+
+def test_a_line_replying_to_camosur_without_naming_it_is_for_camosur():
+    recent = [line("camosur", "alice: how was the day", 100, 1, own=True)]
+
+    assert audience_of(line("alice", "long, thanks", 60, 2), recent) == SELF
+
+
+def test_a_line_replying_to_someone_who_named_the_author_is_for_them():
+    recent = [line("bob", "alice: did you see it", 100, 1)]
+
+    assert audience_of(line("alice", "yes", 60, 2), recent) == other("bob")
+
+
+def test_a_later_naming_line_by_the_author_supersedes_the_earlier_one():
+    recent = [
+        line("bob", "hello", 200, 1),
+        line("alice", "camosur: how was the day", 150, 2),
+        line("alice", "bob: and yours", 100, 3),
+    ]
+
+    assert audience_of(line("alice", "mine was long", 60, 4), recent) == other("bob")
+
+
+def test_the_later_of_the_authors_naming_line_and_a_line_naming_the_author_wins():
+    recent = [
+        line("bob", "hello", 200, 1),
+        line("alice", "bob: how was the day", 150, 2),
+        line("carol", "alice: hey", 100, 3),
+    ]
+
+    assert audience_of(line("alice", "mine was long", 60, 4), recent) == other("carol")
+
+
+def test_another_persons_unnamed_line_is_for_the_room():
+    recent = [line("alice", "camosur: how was the day", 120, 1)]
+
+    assert audience_of(line("bob", "so you work in IT?", 60, 2), recent) == ROOM
+
+
+def test_a_line_from_a_stranger_is_for_the_room():
+    assert audience_of(line("alice", "hello all", 5)) == ROOM
+
+
+def test_a_statement_naming_the_author_does_not_make_camosur_their_partner():
+    recent = [
+        line("alice", "cpu is at 60c", 20),
+        line("camosur", "glad it worked out, alice", 15, 2, own=True),
+    ]
+
+    assert audience_of(line("alice", "now 75c", 5, 3), recent) == ROOM
+
+
+def test_a_question_naming_the_author_makes_the_reply_for_camosur():
+    recent = [line("camosur", "how was the day, alice?", 15, own=True)]
+
+    assert audience_of(line("alice", "long", 5, 2), recent) == SELF
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("!weather", True),
+        ("  !seen alice", True),
+        (".g python", True),
+        (".tell bob hi", True),
+        ("...", False),
+        ("..", False),
+        (".5", False),
+        ("!!", False),
+        ("! what", False),
+        ("hello world", False),
+    ],
+)
+def test_is_ignored_command(text, expected):
+    from brain.lines import is_ignored_command
+
+    assert is_ignored_command(text) is expected
+
+
+def test_is_ignored_command_respects_custom_and_empty_prefixes():
+    from brain.lines import is_ignored_command
+
+    assert not is_ignored_command("!weather", ())
+    assert is_ignored_command("?factoid", ("?",))
+    assert not is_ignored_command(".seen", ("?",))
+
+
+def test_quiet_gap_reply_to_bot_question_is_for_camosur():
+    recent = [
+        line("frank", "rough night", 2200, 1),
+        line("camosur", "how was the day, frank?", 2160, 2, own=True),
+    ]
+    assert audience_of(line("frank", "long, thanks", 5, 3), recent) == SELF
+
+
+def test_quiet_gap_reply_to_bot_reply_to_event_is_for_camosur():
+    recent = [
+        {
+            **line("camosur", "Digging that vibe", 2160, 1, own=True),
+            "reply_to": "frank",
+        },
+        line("frank", "it's a classic", 10, 2),
+    ]
+    assert (
+        audience_of(line("frank", "what's the vibe you detect?", 5, 3), recent) == SELF
+    )
+
+
+def test_immediate_reply_to_bot_reply_to_without_nick_is_for_camosur():
+    recent = [
+        line("frank", "https://youtu.be/abc", 20, 1),
+        {**line("camosur", "Digging that vibe", 15, 2, own=True), "reply_to": "frank"},
+    ]
+    assert (
+        audience_of(line("frank", "what's the vibe you detect?", 5, 3), recent) == SELF
+    )
+
+
+def test_adjacent_self_window_requires_no_intervening_human_and_within_one_hour():
+    intervening = [
+        {
+            **line("camosur", "Digging that vibe", 2160, 1, own=True),
+            "reply_to": "frank",
+        },
+        line("bob", "hey all", 1000, 2),
+    ]
+    assert (
+        audience_of(line("frank", "what's the vibe you detect?", 5, 3), intervening)
+        == ROOM
+    )
+
+    too_old = [
+        {
+            **line("camosur", "Digging that vibe", 3700, 1, own=True),
+            "reply_to": "frank",
+        },
+    ]
+    assert (
+        audience_of(line("frank", "what's the vibe you detect?", 5, 2), too_old) == ROOM
+    )
+
+    other_target = [
+        {
+            **line("camosur", "Digging that vibe", 2160, 1, own=True),
+            "reply_to": "frank",
+        },
+        {**line("camosur", "nice one", 1800, 2, own=True), "reply_to": "bob"},
+    ]
+    assert (
+        audience_of(line("frank", "what's the vibe you detect?", 5, 3), other_target)
+        == ROOM
+    )
+
+
+def test_effective_nicks_and_is_own_with_runtime_fallback():
+    from brain.lines import effective_nicks, is_own
+    from brain.tests.commands_support import CONFIG
+
+    assert effective_nicks(("camosur", "camosur_"), None) == ("camosur", "camosur_")
+    assert effective_nicks(("camosur", "camosur_"), "camosur_") == (
+        "camosur_",
+        "camosur",
+    )
+    assert effective_nicks(("camosur", "camosur_"), "Guest123") == (
+        "Guest123",
+        "camosur",
+        "camosur_",
+    )
+    guest_line = line("Guest123", "hi", 5)
+    assert not is_own(guest_line, CONFIG, "efnet")
+    assert is_own(
+        guest_line,
+        CONFIG,
+        "efnet",
+        extra_nicks=effective_nicks(CONFIG.nicks_for("efnet"), "Guest123"),
+    )
+    assert (
+        audience(
+            line("alice", "Guest123: hi", 5),
+            [line("alice", "Guest123: hi", 5)],
+            effective_nicks(NICKS, "Guest123"),
+            RHYTHM,
+        )
+        == SELF
+    )

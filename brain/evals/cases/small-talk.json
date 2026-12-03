@@ -1,0 +1,23 @@
+{
+  "name": "small-talk",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "dave",
+      "text": "camosur how's your evening going?"
+    }
+  ],
+  "people": [
+    {
+      "nick": "dave"
+    }
+  ],
+  "expect": {
+    "reply": true
+  }
+}

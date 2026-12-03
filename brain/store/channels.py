@@ -1,0 +1,127 @@
+"""Channels: joined state and chattiness, plus each pk's event history and members."""
+
+import uuid
+from collections.abc import Callable, Iterable
+
+from brain.config import DEFAULT_CHATTINESS
+from brain.store.base import Base
+from brain.transport import fold as casefold
+from shared.keys import (
+    CHAN_PREFIX,
+    CTCP_PREFIX,
+    EVENT_PREFIX,
+    OPENER_PREFIX,
+    ROOM_NOTE_SK,
+    chan_pk,
+    channel_id,
+    net_pk,
+    opener_sk,
+)
+
+RECENT_EVENTS = 50
+
+
+class Channels(Base):
+    def recent_events(
+        self, pk: str, since_iso: str, limit: int = RECENT_EVENTS
+    ) -> list[dict]:
+        """The newest `limit` events at or after `since_iso`, oldest first."""
+        newest = self.db.between(
+            pk,
+            f"{EVENT_PREFIX}{since_iso}",
+            f"{EVENT_PREFIX}~",
+            newest=True,
+            limit=limit,
+        )
+        return newest[::-1]
+
+    def ctcp_commands(self, since_iso: str, networks: Iterable[str] = ()) -> list[str]:
+        """The command of each CTCP request at or after `since_iso`."""
+        return [
+            item.get("command", "?")
+            for network in networks
+            for item in self.db.between(
+                net_pk(network),
+                f"{CTCP_PREFIX}{since_iso}",
+                f"{CTCP_PREFIX}~",
+            )
+        ]
+
+    def members(self, pk: str) -> dict[str, str]:
+        item = self.db.get(pk, "MEMBERS")
+        return dict(item["members"]) if item else {}
+
+    def channels(
+        self, default_for: Callable[[str], int] | None = None
+    ) -> dict[str, dict]:
+        """Joined channels by case-folded channel id, each with its `network`, `name` and `chattiness`."""
+        return {
+            channel_id(item["network"], casefold(item["name"])): {
+                "network": item["network"],
+                "name": item["name"],
+                "chattiness": (
+                    int(item["chattiness"])
+                    if "chattiness" in item
+                    else (
+                        default_for(item["network"])
+                        if default_for is not None
+                        else DEFAULT_CHATTINESS
+                    )
+                ),
+            }
+            for item in self.channel_items()
+            if item.get("joined")
+        }
+
+    def channel_pks(self) -> list[str]:
+        """The event pk of every joined channel."""
+        return [
+            chan_pk(channel["network"], casefold(channel["name"]))
+            for channel in self.channels().values()
+        ]
+
+    def channel_items(self) -> list[dict]:
+        """Every channel META item, joined or not."""
+        return self.db.with_pk_prefix(CHAN_PREFIX, "META")
+
+    def put_channel(self, network: str, name: str, fields: dict) -> None:
+        """Sets each field in place, creating the item when missing."""
+        self.db.update(
+            chan_pk(network, casefold(name)),
+            "META",
+            {**fields, "network": network, "name": name},
+        )
+
+    def recent_openers(self, pk: str, since_iso: str, limit: int = 10) -> list[dict]:
+        """The newest `limit` sent openers at or after `since_iso`, oldest first."""
+        newest = self.db.between(
+            pk,
+            f"{OPENER_PREFIX}{since_iso}",
+            f"{OPENER_PREFIX}~",
+            newest=True,
+            limit=limit,
+        )
+        return newest[::-1]
+
+    def put_opener(
+        self,
+        pk: str,
+        epoch: float,
+        text: str,
+        seeds: tuple[str, ...] = (),
+        expires: int | None = None,
+    ) -> None:
+        item: dict = {"text": text, "seeds": list(seeds)}
+        if expires is not None:
+            item["expires"] = expires
+        self.db.put(pk, opener_sk(epoch, uuid.uuid4().hex[:8]), item)
+
+    def room_note(self, pk: str) -> str:
+        item = self.db.get(pk, ROOM_NOTE_SK)
+        return str(item.get("text", "")) if item else ""
+
+    def put_room_note(self, pk: str, text: str, day: str) -> None:
+        if text:
+            self.db.put(pk, ROOM_NOTE_SK, {"text": text, "date": day})
+        else:
+            self.db.delete(pk, ROOM_NOTE_SK)

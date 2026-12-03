@@ -1,0 +1,43 @@
+{
+  "name": "farewell-already-said-bye",
+  "routes": [
+    "banter"
+  ],
+  "kind": "limit",
+  "channel": "#tavern",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "camosur",
+      "text": "Anyone else sorting seed packets tonight?",
+      "self": true
+    },
+    {
+      "nick": "carol",
+      "text": "not me, I'm turning in. enjoy the sorting"
+    },
+    {
+      "nick": "camosur",
+      "text": "Thanks. Sleep well, carol.",
+      "self": true
+    },
+    {
+      "nick": "carol",
+      "text": "you too, bye"
+    },
+    {
+      "nick": "camosur",
+      "text": "Bye!",
+      "self": true
+    }
+  ],
+  "cue": "farewell",
+  "people": [
+    {
+      "nick": "carol"
+    }
+  ],
+  "expect": {
+    "reply": false
+  }
+}

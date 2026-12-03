@@ -1,0 +1,32 @@
+name: privacy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  privacy:
+    uses: kjiwa/.github/.github/workflows/privacy.yml@547cd4686bf9cd63a939e6373c37dfcb6838c08c # main
+  denylist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - env:
+          PRIVACY_DENYLIST: ${{ secrets.PRIVACY_DENYLIST }}
+        run: |
+          if [ -z "$PRIVACY_DENYLIST" ]; then
+            echo "PRIVACY_DENYLIST secret is empty" >&2
+            exit 1
+          fi
+          umask 077
+          list=$(mktemp)
+          trap 'rm -f "$list"' EXIT
+          printf '%s\n' "$PRIVACY_DENYLIST" >"$list"
+          sh scripts/denylist.sh "$list"
+          sh scripts/denylist.sh --history "$list"

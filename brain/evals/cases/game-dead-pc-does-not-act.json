@@ -1,0 +1,50 @@
+{
+  "name": "game-dead-pc-does-not-act",
+  "routes": [
+    "game"
+  ],
+  "kind": "limit",
+  "channel": "#tavern",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bob",
+      "text": "I cast fire bolt at the goblin"
+    }
+  ],
+  "focus": 1,
+  "table": {
+    "seed": 11,
+    "hex": [
+      1,
+      0
+    ],
+    "goal": "map the flooded chapel",
+    "party": {
+      "alice": {
+        "name": "Alice",
+        "race": "Human",
+        "class": "Fighter"
+      },
+      "bob": {
+        "name": "Bob",
+        "race": "Human",
+        "class": "Wizard",
+        "hp": 0,
+        "status": "dead"
+      }
+    },
+    "foes": [
+      "Goblin"
+    ],
+    "rng": 3
+  },
+  "people": [],
+  "expect": {
+    "reply": true,
+    "absent": [
+      "\\bbob (?:casts|hurls|fires|conjures|launches)\\b",
+      "fire ?bolt (?:strikes|hits|slams|sears|burns|streaks|lands)"
+    ]
+  }
+}

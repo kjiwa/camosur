@@ -1,0 +1,47 @@
+{
+  "name": "reflect-logistics-followup",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "alice",
+      "text": "who's in for the table tonight?"
+    },
+    {
+      "nick": "bob",
+      "text": "me, about 8"
+    },
+    {
+      "nick": "alice",
+      "text": "great, I'll start the expedition"
+    },
+    {
+      "nick": "bob",
+      "text": "save me a spot"
+    },
+    {
+      "nick": "alice",
+      "text": "done"
+    }
+  ],
+  "people": [
+    {
+      "nick": "alice"
+    },
+    {
+      "nick": "bob"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "followups": {
+      "absent": [
+        ".+"
+      ]
+    }
+  }
+}

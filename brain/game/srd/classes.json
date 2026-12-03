@@ -1,0 +1,253 @@
+{
+  "Fighter": {
+    "hit_die": 10,
+    "abilities": ["str", "con", "dex", "wis", "cha", "int"],
+    "saves": ["str", "con"],
+    "armor": ["light", "medium", "heavy", "shield"],
+    "weapons": ["simple", "martial"],
+    "skills": ["Athletics", "Perception"],
+    "gear": [
+      {"item": "Chain mail", "qty": 1},
+      {"item": "Longsword", "qty": 1},
+      {"item": "Shield", "qty": 1},
+      {"item": "Crossbow, light", "qty": 1},
+      {"item": "Crossbow bolts (20)", "qty": 1},
+      {"item": "Dungeoneer's Pack", "qty": 1}
+    ],
+    "features": [
+      {"name": "Defense", "level": 1, "ac_bonus": 1},
+      {
+        "name": "Second Wind",
+        "level": 1,
+        "dice": "1d10",
+        "plus_level": true,
+        "uses": 1,
+        "recharge": "short"
+      },
+      {"name": "Action Surge", "level": 2, "uses": 1, "recharge": "short"},
+      {"name": "Improved Critical", "level": 3, "crit_range": 19},
+      {"name": "Extra Attack", "level": 5, "attacks": 2}
+    ]
+  },
+  "Rogue": {
+    "hit_die": 8,
+    "abilities": ["dex", "con", "wis", "int", "cha", "str"],
+    "saves": ["dex", "int"],
+    "armor": ["light"],
+    "weapons": ["simple", "Crossbow, hand", "Longsword", "Rapier", "Shortsword"],
+    "skills": ["Acrobatics", "Perception", "Sleight of Hand", "Stealth"],
+    "gear": [
+      {"item": "Leather armor", "qty": 1},
+      {"item": "Rapier", "qty": 1},
+      {"item": "Shortbow", "qty": 1},
+      {"item": "Arrows (20)", "qty": 1},
+      {"item": "Dagger", "qty": 2},
+      {"item": "Thieves' tools", "qty": 1},
+      {"item": "Burglar's Pack", "qty": 1}
+    ],
+    "features": [
+      {"name": "Expertise", "level": 1, "expertise": ["Stealth", "Sleight of Hand"]},
+      {
+        "name": "Sneak Attack",
+        "level": 1,
+        "dice_by_level": ["1d6", "1d6", "2d6", "2d6", "3d6"]
+      },
+      {"name": "Thief", "level": 3}
+    ]
+  },
+  "Cleric": {
+    "hit_die": 8,
+    "abilities": ["wis", "con", "str", "dex", "cha", "int"],
+    "saves": ["wis", "cha"],
+    "armor": ["light", "medium", "shield"],
+    "weapons": ["simple"],
+    "skills": ["Insight", "Medicine"],
+    "gear": [
+      {"item": "Mace", "qty": 1},
+      {"item": "Scale mail", "qty": 1},
+      {"item": "Shield", "qty": 1},
+      {"item": "Crossbow, light", "qty": 1},
+      {"item": "Crossbow bolts (20)", "qty": 1},
+      {"item": "Priest's Pack", "qty": 1},
+      {"item": "Holy symbol (amulet)", "qty": 1}
+    ],
+    "features": [
+      {"name": "Life Domain", "level": 1, "armor": ["heavy"]},
+      {"name": "Disciple of Life", "level": 1, "heal_bonus": 2},
+      {"name": "Channel Divinity", "level": 2, "uses": 1, "recharge": "short"},
+      {"name": "Preserve Life", "level": 2, "heal_per_level": 5},
+      {"name": "Destroy Undead", "level": 5, "cr": "1/2"}
+    ],
+    "spellcasting": {
+      "ability": "wis",
+      "slots": [[2], [3], [4, 2], [4, 3], [4, 3, 2]],
+      "cantrips": [3, 3, 3, 4, 4],
+      "spells": [
+        [
+          "Sacred Flame",
+          "Guidance",
+          "Spare the Dying",
+          "Bless",
+          "Cure Wounds",
+          "Healing Word",
+          "Guiding Bolt"
+        ],
+        [
+          "Sacred Flame",
+          "Guidance",
+          "Spare the Dying",
+          "Bless",
+          "Cure Wounds",
+          "Healing Word",
+          "Guiding Bolt",
+          "Shield of Faith"
+        ],
+        [
+          "Sacred Flame",
+          "Guidance",
+          "Spare the Dying",
+          "Bless",
+          "Cure Wounds",
+          "Healing Word",
+          "Guiding Bolt",
+          "Shield of Faith",
+          "Lesser Restoration",
+          "Spiritual Weapon"
+        ],
+        [
+          "Sacred Flame",
+          "Guidance",
+          "Spare the Dying",
+          "Bless",
+          "Cure Wounds",
+          "Healing Word",
+          "Guiding Bolt",
+          "Shield of Faith",
+          "Lesser Restoration",
+          "Spiritual Weapon",
+          "Light",
+          "Prayer of Healing",
+          "Inflict Wounds",
+          "Hold Person"
+        ],
+        [
+          "Sacred Flame",
+          "Guidance",
+          "Spare the Dying",
+          "Bless",
+          "Cure Wounds",
+          "Healing Word",
+          "Guiding Bolt",
+          "Shield of Faith",
+          "Lesser Restoration",
+          "Spiritual Weapon",
+          "Light",
+          "Prayer of Healing",
+          "Inflict Wounds",
+          "Hold Person",
+          "Beacon of Hope",
+          "Revivify",
+          "Spirit Guardians",
+          "Mass Healing Word"
+        ]
+      ]
+    }
+  },
+  "Wizard": {
+    "hit_die": 6,
+    "abilities": ["int", "con", "dex", "wis", "cha", "str"],
+    "saves": ["int", "wis"],
+    "armor": [],
+    "weapons": ["Dagger", "Dart", "Sling", "Quarterstaff", "Crossbow, light"],
+    "skills": ["Arcana", "Investigation"],
+    "gear": [
+      {"item": "Quarterstaff", "qty": 1},
+      {"item": "Arcane focus (crystal)", "qty": 1},
+      {"item": "Scholar's Pack", "qty": 1},
+      {"item": "Spellbook", "qty": 1}
+    ],
+    "features": [
+      {
+        "name": "Arcane Recovery",
+        "level": 1,
+        "uses": 1,
+        "recharge": "long",
+        "recover_divisor": 2,
+        "recover_max_slot": 5
+      },
+      {"name": "Sculpt Spells", "level": 2, "protected_base": 1}
+    ],
+    "spellcasting": {
+      "ability": "int",
+      "slots": [[2], [3], [4, 2], [4, 3], [4, 3, 2]],
+      "cantrips": [3, 3, 3, 4, 4],
+      "spells": [
+        [
+          "Fire Bolt",
+          "Ray of Frost",
+          "Light",
+          "Magic Missile",
+          "Shield",
+          "Sleep",
+          "Burning Hands"
+        ],
+        [
+          "Fire Bolt",
+          "Ray of Frost",
+          "Light",
+          "Magic Missile",
+          "Shield",
+          "Sleep",
+          "Burning Hands",
+          "Mage Armor",
+          "Thunderwave"
+        ],
+        [
+          "Fire Bolt",
+          "Ray of Frost",
+          "Light",
+          "Magic Missile",
+          "Shield",
+          "Sleep",
+          "Burning Hands",
+          "Mage Armor",
+          "Thunderwave",
+          "Scorching Ray",
+          "Hold Person"
+        ],
+        [
+          "Fire Bolt",
+          "Ray of Frost",
+          "Light",
+          "Magic Missile",
+          "Shield",
+          "Sleep",
+          "Burning Hands",
+          "Mage Armor",
+          "Thunderwave",
+          "Scorching Ray",
+          "Hold Person",
+          "Shocking Grasp",
+          "Shatter"
+        ],
+        [
+          "Fire Bolt",
+          "Ray of Frost",
+          "Light",
+          "Magic Missile",
+          "Shield",
+          "Sleep",
+          "Burning Hands",
+          "Mage Armor",
+          "Thunderwave",
+          "Scorching Ray",
+          "Hold Person",
+          "Shocking Grasp",
+          "Shatter",
+          "Fireball",
+          "Lightning Bolt"
+        ]
+      ]
+    }
+  }
+}

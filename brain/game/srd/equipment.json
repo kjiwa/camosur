@@ -1,0 +1,400 @@
+{
+  "weapons": {
+    "Club": {
+      "category": "simple",
+      "kind": "melee",
+      "price_cp": 10,
+      "dice": "1d4",
+      "damage_type": "bludgeoning",
+      "properties": ["light"]
+    },
+    "Dagger": {
+      "category": "simple",
+      "kind": "melee",
+      "price_cp": 200,
+      "dice": "1d4",
+      "damage_type": "piercing",
+      "properties": ["finesse", "light", "thrown"],
+      "range": [20, 60]
+    },
+    "Greatclub": {
+      "category": "simple",
+      "kind": "melee",
+      "price_cp": 20,
+      "dice": "1d8",
+      "damage_type": "bludgeoning",
+      "properties": ["two-handed"]
+    },
+    "Handaxe": {
+      "category": "simple",
+      "kind": "melee",
+      "price_cp": 500,
+      "dice": "1d6",
+      "damage_type": "slashing",
+      "properties": ["light", "thrown"],
+      "range": [20, 60]
+    },
+    "Javelin": {
+      "category": "simple",
+      "kind": "melee",
+      "price_cp": 50,
+      "dice": "1d6",
+      "damage_type": "piercing",
+      "properties": ["thrown"],
+      "range": [30, 120]
+    },
+    "Light hammer": {
+      "category": "simple",
+      "kind": "melee",
+      "price_cp": 200,
+      "dice": "1d4",
+      "damage_type": "bludgeoning",
+      "properties": ["light", "thrown"],
+      "range": [20, 60]
+    },
+    "Mace": {
+      "category": "simple",
+      "kind": "melee",
+      "price_cp": 500,
+      "dice": "1d6",
+      "damage_type": "bludgeoning",
+      "properties": []
+    },
+    "Quarterstaff": {
+      "category": "simple",
+      "kind": "melee",
+      "price_cp": 20,
+      "dice": "1d6",
+      "damage_type": "bludgeoning",
+      "properties": ["versatile"],
+      "versatile": "1d8"
+    },
+    "Sickle": {
+      "category": "simple",
+      "kind": "melee",
+      "price_cp": 100,
+      "dice": "1d4",
+      "damage_type": "slashing",
+      "properties": ["light"]
+    },
+    "Spear": {
+      "category": "simple",
+      "kind": "melee",
+      "price_cp": 100,
+      "dice": "1d6",
+      "damage_type": "piercing",
+      "properties": ["thrown", "versatile"],
+      "versatile": "1d8",
+      "range": [20, 60]
+    },
+    "Crossbow, light": {
+      "category": "simple",
+      "kind": "ranged",
+      "price_cp": 2500,
+      "dice": "1d8",
+      "damage_type": "piercing",
+      "properties": ["ammunition", "loading", "two-handed"],
+      "range": [80, 320]
+    },
+    "Dart": {
+      "category": "simple",
+      "kind": "ranged",
+      "price_cp": 5,
+      "dice": "1d4",
+      "damage_type": "piercing",
+      "properties": ["finesse", "thrown"],
+      "range": [20, 60]
+    },
+    "Shortbow": {
+      "category": "simple",
+      "kind": "ranged",
+      "price_cp": 2500,
+      "dice": "1d6",
+      "damage_type": "piercing",
+      "properties": ["ammunition", "two-handed"],
+      "range": [80, 320]
+    },
+    "Sling": {
+      "category": "simple",
+      "kind": "ranged",
+      "price_cp": 10,
+      "dice": "1d4",
+      "damage_type": "bludgeoning",
+      "properties": ["ammunition"],
+      "range": [30, 120]
+    },
+    "Battleaxe": {
+      "category": "martial",
+      "kind": "melee",
+      "price_cp": 1000,
+      "dice": "1d8",
+      "damage_type": "slashing",
+      "properties": ["versatile"],
+      "versatile": "1d10"
+    },
+    "Flail": {
+      "category": "martial",
+      "kind": "melee",
+      "price_cp": 1000,
+      "dice": "1d8",
+      "damage_type": "bludgeoning",
+      "properties": []
+    },
+    "Glaive": {
+      "category": "martial",
+      "kind": "melee",
+      "price_cp": 2000,
+      "dice": "1d10",
+      "damage_type": "slashing",
+      "properties": ["heavy", "reach", "two-handed"]
+    },
+    "Greataxe": {
+      "category": "martial",
+      "kind": "melee",
+      "price_cp": 3000,
+      "dice": "1d12",
+      "damage_type": "slashing",
+      "properties": ["heavy", "two-handed"]
+    },
+    "Greatsword": {
+      "category": "martial",
+      "kind": "melee",
+      "price_cp": 5000,
+      "dice": "2d6",
+      "damage_type": "slashing",
+      "properties": ["heavy", "two-handed"]
+    },
+    "Halberd": {
+      "category": "martial",
+      "kind": "melee",
+      "price_cp": 2000,
+      "dice": "1d10",
+      "damage_type": "slashing",
+      "properties": ["heavy", "reach", "two-handed"]
+    },
+    "Longsword": {
+      "category": "martial",
+      "kind": "melee",
+      "price_cp": 1500,
+      "dice": "1d8",
+      "damage_type": "slashing",
+      "properties": ["versatile"],
+      "versatile": "1d10"
+    },
+    "Maul": {
+      "category": "martial",
+      "kind": "melee",
+      "price_cp": 1000,
+      "dice": "2d6",
+      "damage_type": "bludgeoning",
+      "properties": ["heavy", "two-handed"]
+    },
+    "Morningstar": {
+      "category": "martial",
+      "kind": "melee",
+      "price_cp": 1500,
+      "dice": "1d8",
+      "damage_type": "piercing",
+      "properties": []
+    },
+    "Rapier": {
+      "category": "martial",
+      "kind": "melee",
+      "price_cp": 2500,
+      "dice": "1d8",
+      "damage_type": "piercing",
+      "properties": ["finesse"]
+    },
+    "Scimitar": {
+      "category": "martial",
+      "kind": "melee",
+      "price_cp": 2500,
+      "dice": "1d6",
+      "damage_type": "slashing",
+      "properties": ["finesse", "light"]
+    },
+    "Shortsword": {
+      "category": "martial",
+      "kind": "melee",
+      "price_cp": 1000,
+      "dice": "1d6",
+      "damage_type": "piercing",
+      "properties": ["finesse", "light"]
+    },
+    "Warhammer": {
+      "category": "martial",
+      "kind": "melee",
+      "price_cp": 1500,
+      "dice": "1d8",
+      "damage_type": "bludgeoning",
+      "properties": ["versatile"],
+      "versatile": "1d10"
+    },
+    "Crossbow, hand": {
+      "category": "martial",
+      "kind": "ranged",
+      "price_cp": 7500,
+      "dice": "1d6",
+      "damage_type": "piercing",
+      "properties": ["ammunition", "light", "loading"],
+      "range": [30, 120]
+    },
+    "Crossbow, heavy": {
+      "category": "martial",
+      "kind": "ranged",
+      "price_cp": 5000,
+      "dice": "1d10",
+      "damage_type": "piercing",
+      "properties": ["ammunition", "heavy", "loading", "two-handed"],
+      "range": [100, 400]
+    },
+    "Longbow": {
+      "category": "martial",
+      "kind": "ranged",
+      "price_cp": 5000,
+      "dice": "1d8",
+      "damage_type": "piercing",
+      "properties": ["ammunition", "heavy", "two-handed"],
+      "range": [150, 600]
+    }
+  },
+  "armor": {
+    "Padded armor": {
+      "category": "light",
+      "price_cp": 500,
+      "ac": 11,
+      "dex": true,
+      "dex_cap": null,
+      "strength": null,
+      "stealth_disadvantage": true
+    },
+    "Leather armor": {
+      "category": "light",
+      "price_cp": 1000,
+      "ac": 11,
+      "dex": true,
+      "dex_cap": null,
+      "strength": null,
+      "stealth_disadvantage": false
+    },
+    "Studded leather armor": {
+      "category": "light",
+      "price_cp": 4500,
+      "ac": 12,
+      "dex": true,
+      "dex_cap": null,
+      "strength": null,
+      "stealth_disadvantage": false
+    },
+    "Hide armor": {
+      "category": "medium",
+      "price_cp": 1000,
+      "ac": 12,
+      "dex": true,
+      "dex_cap": 2,
+      "strength": null,
+      "stealth_disadvantage": false
+    },
+    "Chain shirt": {
+      "category": "medium",
+      "price_cp": 5000,
+      "ac": 13,
+      "dex": true,
+      "dex_cap": 2,
+      "strength": null,
+      "stealth_disadvantage": false
+    },
+    "Scale mail": {
+      "category": "medium",
+      "price_cp": 5000,
+      "ac": 14,
+      "dex": true,
+      "dex_cap": 2,
+      "strength": null,
+      "stealth_disadvantage": true
+    },
+    "Breastplate": {
+      "category": "medium",
+      "price_cp": 40000,
+      "ac": 14,
+      "dex": true,
+      "dex_cap": 2,
+      "strength": null,
+      "stealth_disadvantage": false
+    },
+    "Half plate": {
+      "category": "medium",
+      "price_cp": 75000,
+      "ac": 15,
+      "dex": true,
+      "dex_cap": 2,
+      "strength": null,
+      "stealth_disadvantage": true
+    },
+    "Ring mail": {
+      "category": "heavy",
+      "price_cp": 3000,
+      "ac": 14,
+      "dex": false,
+      "dex_cap": null,
+      "strength": null,
+      "stealth_disadvantage": true
+    },
+    "Chain mail": {
+      "category": "heavy",
+      "price_cp": 7500,
+      "ac": 16,
+      "dex": false,
+      "dex_cap": null,
+      "strength": 13,
+      "stealth_disadvantage": true
+    },
+    "Splint armor": {
+      "category": "heavy",
+      "price_cp": 20000,
+      "ac": 17,
+      "dex": false,
+      "dex_cap": null,
+      "strength": 15,
+      "stealth_disadvantage": true
+    },
+    "Plate armor": {
+      "category": "heavy",
+      "price_cp": 150000,
+      "ac": 18,
+      "dex": false,
+      "dex_cap": null,
+      "strength": 15,
+      "stealth_disadvantage": true
+    },
+    "Shield": {"category": "shield", "price_cp": 1000, "ac_bonus": 2}
+  },
+  "gear": {
+    "Arrows (20)": {"price_cp": 100},
+    "Crossbow bolts (20)": {"price_cp": 100},
+    "Sling bullets (20)": {"price_cp": 4},
+    "Arcane focus (crystal)": {"price_cp": 1000},
+    "Backpack": {"price_cp": 200},
+    "Bedroll": {"price_cp": 100},
+    "Blanket": {"price_cp": 50},
+    "Candle": {"price_cp": 1},
+    "Crowbar": {"price_cp": 200},
+    "Healer's kit": {"price_cp": 500},
+    "Holy symbol (amulet)": {"price_cp": 500},
+    "Lantern, hooded": {"price_cp": 500},
+    "Oil (flask)": {"price_cp": 10},
+    "Potion of healing": {"price_cp": 5000, "heal": "2d4+2"},
+    "Rations (1 day)": {"price_cp": 50},
+    "Rope, hempen (50 feet)": {"price_cp": 100},
+    "Spellbook": {"price_cp": 5000},
+    "Thieves' tools": {"price_cp": 2500},
+    "Tinderbox": {"price_cp": 50},
+    "Torch": {"price_cp": 1},
+    "Waterskin": {"price_cp": 20},
+    "Burglar's Pack": {"price_cp": 1600},
+    "Dungeoneer's Pack": {"price_cp": 1200},
+    "Explorer's Pack": {"price_cp": 1000},
+    "Priest's Pack": {"price_cp": 1900},
+    "Scholar's Pack": {"price_cp": 4000}
+  }
+}

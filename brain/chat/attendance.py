@@ -1,0 +1,107 @@
+"""Whether camosur is here: summoning, staying, advancing presence, and the log line for a change."""
+
+from zoneinfo import ZoneInfo
+
+from brain import LOG, outbox
+from brain.app import App
+from brain.chat import presence
+from brain.chat.presence import PresenceState
+from brain.chat.store import chat_store
+from brain.lines import chat_events, last_self_epoch, local_time
+from brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, Session, open_session
+from brain.turn.signoff import PENDING_SIGNOFFS
+from shared.keys import split_pk
+
+LEAVES = ("leave", "announce")
+
+
+def is_here(session: Session) -> bool:
+    return presence.is_here(session.store.presence(session.network), session.local)
+
+
+def presence_fields(state: dict, zone: ZoneInfo) -> dict:
+    """The presence fields of `state`, as stored."""
+    return PresenceState.from_item(state, zone).to_item(zone)
+
+
+def spoke_this_session(session: Session) -> bool:
+    """True when camosur has a line at or after this session's start."""
+    since = PresenceState.from_item(
+        session.store.presence(session.network), session.app.config.zone
+    ).since
+    return (
+        since is not None
+        and last_self_epoch(chat_events(session.recent, session.ignore_prefixes))
+        >= since.timestamp()
+    )
+
+
+def engaged(session: Session) -> bool:
+    """True when camosur spoke in this session within the room's thread window."""
+    spoke = last_self_epoch(chat_events(session.recent, session.ignore_prefixes))
+    return session.now - spoke <= session.rhythm.thread and spoke_this_session(session)
+
+
+def can_summon(session: Session) -> bool:
+    """True when an addressed line would bring camosur here: in a window, not resting."""
+    week = chat_store(session.store).week(session.app.config.zone, session.network)
+    return (
+        presence.summon(session.store.presence(session.network), session.local, week)
+        is not None
+    )
+
+
+def summon(session: Session) -> bool:
+    """An addressed line in an open window brings camosur here, after a notice delay."""
+    app = session.app
+    week = chat_store(session.store).week(app.config.zone, session.network)
+    arrived = presence.summon(
+        session.store.presence(session.network), session.local, week
+    )
+    if arrived is None:
+        return False
+    fields = presence_fields(arrived, app.config.zone)
+    session.store.update_presence(session.network, fields)
+    log_presence("summon", fields, app.config.zone)
+    session.notice = app.rng.uniform(*outbox.NOTICE_SECONDS)
+    return True
+
+
+def stay(session: Session) -> None:
+    """Answering a line addressed to camosur keeps it here, so it does not leave unheard."""
+    current = session.store.presence(session.network)
+    state = presence.extend(current, session.local)
+    if state is not current:
+        session.store.update_presence(session.network, {"until": state["until"]})
+        log_presence("extend", state, session.app.config.zone)
+
+
+def log_presence(change: str, state: dict, zone: ZoneInfo) -> None:
+    until = PresenceState.from_item(state, zone).until
+    LOG.info("presence change=%s until=%s", change, f"{until:%H:%M}")
+
+
+def advance_presence(app: App, pks: list[str], holds_chat) -> None:
+    """Steps each network's schedule for the current tick."""
+    store, config = app.store, app.config
+    cs = chat_store(store)
+    local = local_time(config, store.clock())
+    for network in config.networks:
+        net_pks = [pk for pk in pks if split_pk(pk)[0] == network]
+        state = store.presence(network)
+        week = cs.week(config.zone, network)
+        new, transition = presence.step(state, local, week, app.rng)
+        if transition in LEAVES and any(
+            holds_chat(open_session(app, pk, BACKLOG_SECONDS, BACKLOG_EVENTS))
+            for pk in net_pks
+        ):
+            new, transition = presence.extend(state, local), None
+            store.update_presence(network, {"until": new["until"]})
+            log_presence("extend", new, config.zone)
+        if transition:
+            fields = presence_fields(new, config.zone)
+            store.update_presence(network, fields)
+            if transition == "announce":
+                for pk in net_pks:
+                    store.update_pk_state(pk, {PENDING_SIGNOFFS: True})
+            log_presence(transition, new, config.zone)

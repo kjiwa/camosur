@@ -1,0 +1,536 @@
+{
+  "Kobold": {
+    "size": "Small",
+    "type": "humanoid",
+    "ac": 12,
+    "hp": 5,
+    "hp_dice": "2d6-2",
+    "speed": 30,
+    "abilities": {"str": 7, "dex": 15, "con": 9, "int": 8, "wis": 7, "cha": 8},
+    "attacks": [
+      {
+        "name": "Dagger",
+        "kind": "melee",
+        "to_hit": 4,
+        "dice": "1d4+2",
+        "damage_type": "piercing"
+      },
+      {
+        "name": "Sling",
+        "kind": "ranged",
+        "to_hit": 4,
+        "dice": "1d4+2",
+        "damage_type": "bludgeoning"
+      }
+    ],
+    "cr": "1/8",
+    "xp": 25
+  },
+  "Goblin": {
+    "size": "Small",
+    "type": "humanoid",
+    "ac": 15,
+    "hp": 7,
+    "hp_dice": "2d6",
+    "speed": 30,
+    "abilities": {"str": 8, "dex": 14, "con": 10, "int": 10, "wis": 8, "cha": 8},
+    "attacks": [
+      {
+        "name": "Scimitar",
+        "kind": "melee",
+        "to_hit": 4,
+        "dice": "1d6+2",
+        "damage_type": "slashing"
+      },
+      {
+        "name": "Shortbow",
+        "kind": "ranged",
+        "to_hit": 4,
+        "dice": "1d6+2",
+        "damage_type": "piercing"
+      }
+    ],
+    "cr": "1/4",
+    "xp": 50
+  },
+  "Giant Rat": {
+    "size": "Small",
+    "type": "beast",
+    "ac": 12,
+    "hp": 7,
+    "hp_dice": "2d6",
+    "speed": 30,
+    "abilities": {"str": 7, "dex": 15, "con": 11, "int": 2, "wis": 10, "cha": 4},
+    "attacks": [
+      {
+        "name": "Bite",
+        "kind": "melee",
+        "to_hit": 4,
+        "dice": "1d4+2",
+        "damage_type": "piercing"
+      }
+    ],
+    "cr": "1/8",
+    "xp": 25
+  },
+  "Jackal": {
+    "size": "Small",
+    "type": "beast",
+    "ac": 12,
+    "hp": 3,
+    "hp_dice": "1d6",
+    "speed": 40,
+    "abilities": {"str": 8, "dex": 15, "con": 11, "int": 3, "wis": 12, "cha": 6},
+    "attacks": [
+      {
+        "name": "Bite",
+        "kind": "melee",
+        "to_hit": 1,
+        "dice": "1d4-1",
+        "damage_type": "piercing"
+      }
+    ],
+    "cr": "0",
+    "xp": 10
+  },
+  "Wolf": {
+    "size": "Medium",
+    "type": "beast",
+    "ac": 13,
+    "hp": 11,
+    "hp_dice": "2d8+2",
+    "speed": 40,
+    "abilities": {"str": 12, "dex": 15, "con": 12, "int": 3, "wis": 12, "cha": 6},
+    "attacks": [
+      {
+        "name": "Bite",
+        "kind": "melee",
+        "to_hit": 4,
+        "dice": "2d4+2",
+        "damage_type": "piercing"
+      }
+    ],
+    "cr": "1/4",
+    "xp": 50
+  },
+  "Skeleton": {
+    "size": "Medium",
+    "type": "undead",
+    "ac": 13,
+    "hp": 13,
+    "hp_dice": "2d8+4",
+    "speed": 30,
+    "abilities": {"str": 10, "dex": 14, "con": 15, "int": 6, "wis": 8, "cha": 5},
+    "attacks": [
+      {
+        "name": "Shortsword",
+        "kind": "melee",
+        "to_hit": 4,
+        "dice": "1d6+2",
+        "damage_type": "piercing"
+      },
+      {
+        "name": "Shortbow",
+        "kind": "ranged",
+        "to_hit": 4,
+        "dice": "1d6+2",
+        "damage_type": "piercing"
+      }
+    ],
+    "cr": "1/4",
+    "xp": 50,
+    "vulnerabilities": ["bludgeoning"],
+    "immunities": ["poison"]
+  },
+  "Zombie": {
+    "size": "Medium",
+    "type": "undead",
+    "ac": 8,
+    "hp": 22,
+    "hp_dice": "3d8+9",
+    "speed": 20,
+    "abilities": {"str": 13, "dex": 6, "con": 16, "int": 3, "wis": 6, "cha": 5},
+    "attacks": [
+      {
+        "name": "Slam",
+        "kind": "melee",
+        "to_hit": 3,
+        "dice": "1d6+1",
+        "damage_type": "bludgeoning"
+      }
+    ],
+    "cr": "1/4",
+    "xp": 50,
+    "immunities": ["poison"]
+  },
+  "Bandit": {
+    "size": "Medium",
+    "type": "humanoid",
+    "ac": 12,
+    "hp": 11,
+    "hp_dice": "2d8+2",
+    "speed": 30,
+    "abilities": {"str": 11, "dex": 12, "con": 12, "int": 10, "wis": 10, "cha": 10},
+    "attacks": [
+      {
+        "name": "Scimitar",
+        "kind": "melee",
+        "to_hit": 3,
+        "dice": "1d6+1",
+        "damage_type": "slashing"
+      },
+      {
+        "name": "Light Crossbow",
+        "kind": "ranged",
+        "to_hit": 3,
+        "dice": "1d8+1",
+        "damage_type": "piercing"
+      }
+    ],
+    "cr": "1/8",
+    "xp": 25
+  },
+  "Cultist": {
+    "size": "Medium",
+    "type": "humanoid",
+    "ac": 12,
+    "hp": 9,
+    "hp_dice": "2d8",
+    "speed": 30,
+    "abilities": {"str": 11, "dex": 12, "con": 10, "int": 10, "wis": 11, "cha": 10},
+    "attacks": [
+      {
+        "name": "Scimitar",
+        "kind": "melee",
+        "to_hit": 3,
+        "dice": "1d6+1",
+        "damage_type": "slashing"
+      }
+    ],
+    "cr": "1/8",
+    "xp": 25
+  },
+  "Giant Spider": {
+    "size": "Large",
+    "type": "beast",
+    "ac": 14,
+    "hp": 26,
+    "hp_dice": "4d10+4",
+    "speed": 30,
+    "abilities": {"str": 14, "dex": 16, "con": 12, "int": 2, "wis": 11, "cha": 4},
+    "attacks": [
+      {
+        "name": "Bite",
+        "kind": "melee",
+        "to_hit": 5,
+        "dice": "1d8+3",
+        "damage_type": "piercing",
+        "extra": {"dice": "2d8", "damage_type": "poison", "save": "con", "dc": 11}
+      }
+    ],
+    "cr": "1",
+    "xp": 200
+  },
+  "Hobgoblin": {
+    "size": "Medium",
+    "type": "humanoid",
+    "ac": 18,
+    "hp": 11,
+    "hp_dice": "2d8+2",
+    "speed": 30,
+    "abilities": {"str": 13, "dex": 12, "con": 12, "int": 10, "wis": 10, "cha": 9},
+    "attacks": [
+      {
+        "name": "Longsword",
+        "kind": "melee",
+        "to_hit": 3,
+        "dice": "1d8+1",
+        "damage_type": "slashing"
+      },
+      {
+        "name": "Longbow",
+        "kind": "ranged",
+        "to_hit": 3,
+        "dice": "1d8+1",
+        "damage_type": "piercing"
+      }
+    ],
+    "cr": "1/2",
+    "xp": 100
+  },
+  "Black Bear": {
+    "size": "Medium",
+    "type": "beast",
+    "ac": 11,
+    "hp": 19,
+    "hp_dice": "3d8+6",
+    "speed": 40,
+    "abilities": {"str": 15, "dex": 10, "con": 14, "int": 2, "wis": 12, "cha": 7},
+    "attacks": [
+      {
+        "name": "Bite",
+        "kind": "melee",
+        "to_hit": 3,
+        "dice": "1d6+2",
+        "damage_type": "piercing"
+      },
+      {
+        "name": "Claws",
+        "kind": "melee",
+        "to_hit": 3,
+        "dice": "2d4+2",
+        "damage_type": "slashing"
+      }
+    ],
+    "cr": "1/2",
+    "xp": 100,
+    "multiattack": ["Bite", "Claws"]
+  },
+  "Brown Bear": {
+    "size": "Large",
+    "type": "beast",
+    "ac": 11,
+    "hp": 34,
+    "hp_dice": "4d10+12",
+    "speed": 40,
+    "abilities": {"str": 19, "dex": 10, "con": 16, "int": 2, "wis": 13, "cha": 7},
+    "attacks": [
+      {
+        "name": "Bite",
+        "kind": "melee",
+        "to_hit": 5,
+        "dice": "1d8+4",
+        "damage_type": "piercing"
+      },
+      {
+        "name": "Claws",
+        "kind": "melee",
+        "to_hit": 5,
+        "dice": "2d6+4",
+        "damage_type": "slashing"
+      }
+    ],
+    "cr": "1",
+    "xp": 200,
+    "multiattack": ["Bite", "Claws"]
+  },
+  "Orc": {
+    "size": "Medium",
+    "type": "humanoid",
+    "ac": 13,
+    "hp": 15,
+    "hp_dice": "2d8+6",
+    "speed": 30,
+    "abilities": {"str": 16, "dex": 12, "con": 16, "int": 7, "wis": 11, "cha": 10},
+    "attacks": [
+      {
+        "name": "Greataxe",
+        "kind": "melee",
+        "to_hit": 5,
+        "dice": "1d12+3",
+        "damage_type": "slashing"
+      },
+      {
+        "name": "Javelin",
+        "kind": "melee",
+        "to_hit": 5,
+        "dice": "1d6+3",
+        "damage_type": "piercing"
+      },
+      {
+        "name": "Javelin (thrown)",
+        "kind": "ranged",
+        "to_hit": 5,
+        "dice": "1d6+3",
+        "damage_type": "piercing"
+      }
+    ],
+    "cr": "1/2",
+    "xp": 100
+  },
+  "Gnoll": {
+    "size": "Medium",
+    "type": "humanoid",
+    "ac": 15,
+    "hp": 22,
+    "hp_dice": "5d8",
+    "speed": 30,
+    "abilities": {"str": 14, "dex": 12, "con": 11, "int": 6, "wis": 10, "cha": 7},
+    "attacks": [
+      {
+        "name": "Bite",
+        "kind": "melee",
+        "to_hit": 4,
+        "dice": "1d4+2",
+        "damage_type": "piercing"
+      },
+      {
+        "name": "Spear",
+        "kind": "melee",
+        "to_hit": 4,
+        "dice": "1d6+2",
+        "damage_type": "piercing"
+      },
+      {
+        "name": "Spear (thrown)",
+        "kind": "ranged",
+        "to_hit": 4,
+        "dice": "1d6+2",
+        "damage_type": "piercing"
+      },
+      {
+        "name": "Longbow",
+        "kind": "ranged",
+        "to_hit": 3,
+        "dice": "1d8+1",
+        "damage_type": "piercing"
+      }
+    ],
+    "cr": "1/2",
+    "xp": 100
+  },
+  "Bugbear": {
+    "size": "Medium",
+    "type": "humanoid",
+    "ac": 16,
+    "hp": 27,
+    "hp_dice": "5d8+5",
+    "speed": 30,
+    "abilities": {"str": 15, "dex": 14, "con": 13, "int": 8, "wis": 11, "cha": 9},
+    "attacks": [
+      {
+        "name": "Morningstar",
+        "kind": "melee",
+        "to_hit": 4,
+        "dice": "2d8+2",
+        "damage_type": "piercing"
+      },
+      {
+        "name": "Javelin",
+        "kind": "melee",
+        "to_hit": 4,
+        "dice": "2d6+2",
+        "damage_type": "piercing"
+      },
+      {
+        "name": "Javelin (thrown)",
+        "kind": "ranged",
+        "to_hit": 4,
+        "dice": "1d6+2",
+        "damage_type": "piercing"
+      }
+    ],
+    "cr": "1",
+    "xp": 200
+  },
+  "Ghoul": {
+    "size": "Medium",
+    "type": "undead",
+    "ac": 12,
+    "hp": 22,
+    "hp_dice": "5d8",
+    "speed": 30,
+    "abilities": {"str": 13, "dex": 15, "con": 10, "int": 7, "wis": 10, "cha": 6},
+    "attacks": [
+      {
+        "name": "Bite",
+        "kind": "melee",
+        "to_hit": 2,
+        "dice": "2d6+2",
+        "damage_type": "piercing"
+      },
+      {
+        "name": "Claws",
+        "kind": "melee",
+        "to_hit": 4,
+        "dice": "2d4+2",
+        "damage_type": "slashing"
+      }
+    ],
+    "cr": "1",
+    "xp": 200,
+    "immunities": ["poison"]
+  },
+  "Dire Wolf": {
+    "size": "Large",
+    "type": "beast",
+    "ac": 14,
+    "hp": 37,
+    "hp_dice": "5d10+10",
+    "speed": 50,
+    "abilities": {"str": 17, "dex": 15, "con": 15, "int": 3, "wis": 12, "cha": 7},
+    "attacks": [
+      {
+        "name": "Bite",
+        "kind": "melee",
+        "to_hit": 5,
+        "dice": "2d6+3",
+        "damage_type": "piercing"
+      }
+    ],
+    "cr": "1",
+    "xp": 200
+  },
+  "Ogre": {
+    "size": "Large",
+    "type": "giant",
+    "ac": 11,
+    "hp": 59,
+    "hp_dice": "7d10+21",
+    "speed": 40,
+    "abilities": {"str": 19, "dex": 8, "con": 16, "int": 5, "wis": 7, "cha": 7},
+    "attacks": [
+      {
+        "name": "Greatclub",
+        "kind": "melee",
+        "to_hit": 6,
+        "dice": "2d8+4",
+        "damage_type": "bludgeoning"
+      },
+      {
+        "name": "Javelin",
+        "kind": "melee",
+        "to_hit": 6,
+        "dice": "2d6+4",
+        "damage_type": "piercing"
+      },
+      {
+        "name": "Javelin (thrown)",
+        "kind": "ranged",
+        "to_hit": 6,
+        "dice": "2d6+4",
+        "damage_type": "piercing"
+      }
+    ],
+    "cr": "2",
+    "xp": 450
+  },
+  "Owlbear": {
+    "size": "Large",
+    "type": "monstrosity",
+    "ac": 13,
+    "hp": 59,
+    "hp_dice": "7d10+21",
+    "speed": 40,
+    "abilities": {"str": 20, "dex": 12, "con": 17, "int": 3, "wis": 12, "cha": 7},
+    "attacks": [
+      {
+        "name": "Beak",
+        "kind": "melee",
+        "to_hit": 7,
+        "dice": "1d10+5",
+        "damage_type": "piercing"
+      },
+      {
+        "name": "Claws",
+        "kind": "melee",
+        "to_hit": 7,
+        "dice": "2d8+5",
+        "damage_type": "slashing"
+      }
+    ],
+    "cr": "3",
+    "xp": 700,
+    "multiattack": ["Beak", "Claws"]
+  }
+}

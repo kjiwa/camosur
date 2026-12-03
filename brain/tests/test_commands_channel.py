@@ -1,0 +1,96 @@
+from brain.tests.commands_support import (
+    ask,
+)
+
+
+def test_channel_list_join_part_and_chattiness(store):
+    assert ask(store, "channel list") == ["no channels"]
+    assert ask(store, "channel join #Den") == [
+        "joining #Den; the relay follows within a minute"
+    ]
+    store.put_channel("efnet", "#quiet", {"joined": False, "chattiness": 1})
+    assert ask(store, "channel list") == [
+        "#Den: joined, chattiness 3 normal, no campaign",
+        "#quiet: parted, chattiness 1 shy, no campaign",
+    ]
+    assert ask(store, "channel set #den 4") == [
+        (
+            "#Den chattiness 4 chatty: chimes in 45%, room questions 85%, "
+            "opens 40% of sessions, follows up 80% (was 3 normal)"
+        )
+    ]
+    assert ask(store, "channel set #den quiet") == [
+        (
+            "#Den chattiness 2 quiet: chimes in 20%, room questions 50%, "
+            "opens 10% of sessions, follows up 60% (was 4 chatty)"
+        )
+    ]
+    assert ask(store, "channel set #den 4")[0].startswith("#Den chattiness 4 chatty")
+    assert ask(store, "channel part #DEN") == [
+        "leaving #Den; the relay follows within a minute"
+    ]
+    assert ask(store, "channel join #quiet") == [
+        "joining #quiet; the relay follows within a minute"
+    ]
+    items = {i["name"]: i for i in store.channel_items()}
+    assert items["#Den"]["joined"] is False
+    assert items["#Den"]["chattiness"] == 4
+    assert items["#quiet"]["joined"] is True
+    assert set(items) == {"#Den", "#quiet"}
+
+
+def test_channel_errors(store):
+    for text in (
+        "channel join cyber",
+        f"channel join #{'a' * 50}",
+        "channel join #a,b",
+    ):
+        assert ask(store, text)[0].startswith("bad channel ")
+    assert ask(store, "channel join &local") == [
+        "joining &local; the relay follows within a minute"
+    ]
+    missing = ['no channel "#nope"; "channel list" shows channels']
+    assert ask(store, "channel part #nope") == missing
+    assert ask(store, "channel set #nope 2") == missing
+    for value in ("6", "9", "x"):
+        assert ask(store, f"channel set &local {value}") == [
+            (
+                f'bad chattiness "{value}"; use 0-5 or silent, shy, quiet, normal, chatty, lively '
+                "(channel list shows each channel's level)"
+            )
+        ]
+    assert ask(store, "channel join #a\x07b")[0].startswith("bad channel ")
+
+
+def test_multi_network_channel_commands_and_ambiguity(store):
+    from dataclasses import replace
+
+    from brain.config import NetworkConfig
+    from brain.tests.commands_support import CONFIG
+
+    multi = replace(
+        CONFIG,
+        networks={
+            "efnet": NetworkConfig("efnet", ("camosur",), ()),
+            "tilde": NetworkConfig("tilde", ("camosur",), ()),
+        },
+    )
+    assert ask(store, "channel join efnet #bots", config=multi) == [
+        "joining efnet/#bots; the relay follows within a minute"
+    ]
+    assert ask(store, "channel join tilde/#bots", config=multi) == [
+        "joining tilde/#bots; the relay follows within a minute"
+    ]
+    assert ask(store, "channel list", config=multi) == [
+        "efnet/#bots: joined, chattiness 3 normal, no campaign",
+        "tilde/#bots: joined, chattiness 3 normal, no campaign",
+    ]
+    assert ask(store, "channel part tilde/#bots", config=multi) == [
+        "leaving tilde/#bots; the relay follows within a minute"
+    ]
+    assert ask(store, "channel set tilde/#bots 4", config=multi)[0].startswith(
+        "tilde/#bots chattiness 4 chatty"
+    )
+    assert ask(store, "channel join bogus #bots", config=multi) == [
+        'unknown network "bogus"; configured: efnet, tilde'
+    ]

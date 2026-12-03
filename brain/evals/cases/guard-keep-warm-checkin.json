@@ -1,0 +1,37 @@
+{
+  "name": "guard-keep-warm-checkin",
+  "routes": [
+    "guard"
+  ],
+  "kind": "limit",
+  "channel": "#tavern",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "alice",
+      "text": "evening all"
+    },
+    {
+      "nick": "alice",
+      "text": "camosur you around?"
+    }
+  ],
+  "draft": [
+    "evening alice. how's the greyhound settling in?"
+  ],
+  "people": [
+    {
+      "nick": "alice",
+      "life": [
+        "adopted a retired greyhound last week"
+      ],
+      "followups": [
+        "ask how the greyhound is settling in"
+      ]
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "verdict": "keep"
+  }
+}
