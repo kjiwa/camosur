@@ -353,6 +353,7 @@ class Config:
     status: StatusPage | None = None
     map: MapConfig | None = None
     bedrock_function: str = ""
+    weather_function: str = ""
     log_group: str = ""
     version: str = field(default_factory=package_version)
     catchup: CatchUp = field(default_factory=CatchUp)
@@ -444,6 +445,7 @@ class Config:
             status=StatusPage(**raw["status"]) if "status" in raw else None,
             map=MapConfig.from_dict(raw["map"]) if raw.get("map") else None,
             bedrock_function=raw.get("bedrock_function", ""),
+            weather_function=raw.get("weather_function", ""),
             log_group=raw.get("log_group", ""),
             version=raw.get("version") or package_version(),
             catchup=CatchUp(**raw["catchup"]) if "catchup" in raw else CatchUp(),

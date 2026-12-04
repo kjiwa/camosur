@@ -25,6 +25,7 @@ class App:
     spend_today: Callable[[float], None] = ignore
     publish_status: Callable[[dict], None] = ignore
     publish_map: Callable[[str, dict[str, tuple[bytes, str]]], None] = ignore
+    weather_proxy: Callable[[dict], dict] | None = None
 
 
 def build(
@@ -35,6 +36,7 @@ def build(
     publish_status: Callable[[dict], None] = ignore,
     persona_path: str | Path | None = None,
     publish_map: Callable[[str, dict[str, tuple[bytes, str]]], None] = ignore,
+    weather_proxy: Callable[[dict], dict] | None = None,
 ) -> App:
     llm.use(chat_model)
     target = Path(persona_path) if persona_path is not None else EXAMPLE_PERSONA
@@ -47,4 +49,5 @@ def build(
         spend_today,
         publish_status,
         publish_map,
+        weather_proxy,
     )

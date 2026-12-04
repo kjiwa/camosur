@@ -111,6 +111,55 @@ def chat_model(config: BrainConfig) -> llm.ChatModel:
     return llm.ConverseChatModel(ProxyClient(lambda_client, config.bedrock_function))
 
 
+def weather_proxy(config: BrainConfig) -> Callable[[dict], dict] | None:
+    """Returns a Lambda-backed Open-Meteo proxy callable when configured."""
+    if not config.weather_function:
+        return None
+    import boto3
+    from botocore.config import Config as BotoConfig
+    from botocore.exceptions import ClientError
+
+    boto_config = BotoConfig(
+        connect_timeout=4,
+        read_timeout=10,
+        retries={"max_attempts": 0},
+        use_dualstack_endpoint=True,
+    )
+    lambda_client = boto3.client(
+        "lambda", region_name=config.bedrock_region, config=boto_config
+    )
+    function_name = config.weather_function
+
+    def invoke(request: dict) -> dict:
+        try:
+            result = lambda_client.invoke(
+                FunctionName=function_name,
+                InvocationType="RequestResponse",
+                Payload=json.dumps(request).encode(),
+            )
+        except ClientError as err:
+            code = err.response["Error"].get("Code", "")
+            raise RuntimeError(f"weather proxy invoke failed: {code}") from err
+        if "FunctionError" in result:
+            raise RuntimeError(
+                f"weather proxy function error: {result['FunctionError']}"
+            )
+        body = json.loads(result["Payload"].read())
+        if not isinstance(body, dict):
+            raise RuntimeError("weather proxy returned non-object payload")
+        if "error" in body:
+            err = body["error"]
+            msg = (
+                err.get("Message", "unknown error")
+                if isinstance(err, dict)
+                else str(err)
+            )
+            raise RuntimeError(f"weather proxy error: {msg}")
+        return body
+
+    return invoke
+
+
 def log_shipper(group: str, side: str) -> CloudWatchHandler | None:
     return ship_logs(aws_client("logs"), group, side) if group else None
 
@@ -153,6 +202,7 @@ def load_app(
         publish_status=status_publisher(config),
         persona_path=persona_path,
         publish_map=map_publisher(config),
+        weather_proxy=weather_proxy(config),
     )
     return app, shipper
 

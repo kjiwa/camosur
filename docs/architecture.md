@@ -66,12 +66,14 @@ flowchart TD
   Help -->|"unclaimed"| Game["2. GAME (!dnd, via GameStore)"]
   Game -->|"unclaimed"| Slap["3. SLAP (!slap, durable outbox pacing)"]
   Slap -->|"unclaimed"| Seen["4. SEEN (!seen, per-channel index)"]
-  Seen -->|"unclaimed"| Plugins["5. Installed camosur.activities entry points"]
-  Plugins -->|"unclaimed"| Chat["6. CHAT (catch-all, ignores ignore_prefixes)"]
+  Seen -->|"unclaimed"| Weather["5. WEATHER (!weather, Open-Meteo)"]
+  Weather -->|"unclaimed"| Plugins["6. Installed camosur.activities entry points"]
+  Plugins -->|"unclaimed"| Chat["7. CHAT (catch-all, ignores ignore_prefixes)"]
 
   Game --> Pipeline["Route (banter/game) -> guard (KEEP/DROP -> SELF/DROPPED#)"]
   Slap --> Pipeline
   Seen --> Pipeline
+  Weather --> Pipeline
   Chat --> Pipeline
   Pipeline -->|"KEEP"| Outbox["OUTBOX -> relay sends to IRC"]
 ```

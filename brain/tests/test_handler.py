@@ -1862,7 +1862,7 @@ def test_chat_reply_unwraps_inline_nick_brackets(app, here, feed, bedrock, db):
 def test_unregistered_bang_command_is_ignored_by_banter_and_marked_answered(
     app, here, feed, bedrock, db, store
 ):
-    line = feed.line(PK, ALICE, "!weather 90210")
+    line = feed.line(PK, ALICE, "!stocks AAPL")
     deliver(app, line)
 
     assert outbox(db) == []

@@ -160,8 +160,19 @@ def test_bedrock_function_is_optional(tmp_path):
     path = tmp_path / "brain.json"
     path.write_text(json.dumps(RAW))
     assert Config.load(path).bedrock_function == ""
-    path.write_text(json.dumps({**RAW, "bedrock_function": "camosur-converse"}))
-    assert Config.load(path).bedrock_function == "camosur-converse"
+    assert Config.load(path).weather_function == ""
+    path.write_text(
+        json.dumps(
+            {
+                **RAW,
+                "bedrock_function": "camosur-converse",
+                "weather_function": "camosur-weather",
+            }
+        )
+    )
+    loaded = Config.load(path)
+    assert loaded.bedrock_function == "camosur-converse"
+    assert loaded.weather_function == "camosur-weather"
 
 
 def test_log_group_and_status_bucket_are_optional(tmp_path):
