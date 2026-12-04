@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0
+
+First public release of `camosur`:
+
+- Constructed three-lune `logo.svg` mark with flat fills.
+- Updated `pydantic-ai-slim` to `2.77.0` and removed unused `relay/requirements.txt`.
+
 ## 0.1.0a1
 
 Initial alpha pre-release of `camosur`:
