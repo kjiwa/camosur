@@ -2,9 +2,11 @@
 
 import uuid
 from collections.abc import Callable, Iterable
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from brain.config import DEFAULT_CHATTINESS
 from brain.store.base import Base
+from brain.store.common import strip
 from brain.transport import fold as casefold
 from shared.keys import (
     CHAN_PREFIX,
@@ -14,6 +16,7 @@ from shared.keys import (
     ROOM_NOTE_SK,
     chan_pk,
     channel_id,
+    channel_seen_sk,
     net_pk,
     opener_sk,
 )
@@ -83,6 +86,24 @@ class Channels(Base):
     def channel_meta(self, pk: str) -> dict:
         """The channel META item for `pk`, or empty dict when missing."""
         return self.db.get(pk, "META") or {}
+
+    def channel_zone(self, pk: str, default: ZoneInfo) -> ZoneInfo:
+        """Per-channel timezone from META, falling back to `default`."""
+        tz_name = self.channel_meta(pk).get("timezone")
+        if not tz_name:
+            return default
+        try:
+            return ZoneInfo(tz_name)
+        except (ZoneInfoNotFoundError, ValueError, KeyError):
+            return default
+
+    def channel_seen(self, pk: str, nick: str) -> dict:
+        """Per-channel last-seen record for `nick`, or empty dict when missing."""
+        return strip(self.db.get(pk, channel_seen_sk(casefold(nick))))
+
+    def put_channel_seen(self, pk: str, nick: str, record: dict) -> None:
+        """Stores a per-channel last-seen record without TTL."""
+        self.db.put(pk, channel_seen_sk(casefold(nick)), record)
 
     def channel_items(self) -> list[dict]:
         """Every channel META item, joined or not."""

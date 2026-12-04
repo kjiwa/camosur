@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Added `!seen <nick>` channel activity (`brain/seen/`) backed by a dedicated per-channel last-seen index (`CHAN#<net>#<chan>/SEEN#<nick>`) with strict channel-only privacy isolation, 1-hop `NICK` tracking, per-channel timezone formatting, guarded LLM replies, and deterministic fallback.
+
 ## 0.2.0
 
 - Added pure-stdlib cultural observance calendars (`US`, `CA`, `GB`, `AU`, `INTL`) with a 3-day window (`Yesterday`, `Today`, `Tomorrow`) and full local calendar date in chat prompts (`brain/calendar.py`, `brain/context.py`).

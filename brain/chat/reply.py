@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from brain import context, guard, outbox
 from brain.activity import Output
@@ -134,12 +134,8 @@ def _channel_time_and_observances(
     zone = config.zone
     calendars = config.calendars_for(session.network)
     if not session.is_dm:
+        zone = session.store.channel_zone(session.pk, config.zone)
         meta = session.store.channel_meta(session.pk)
-        if tz_name := meta.get("timezone"):
-            try:
-                zone = ZoneInfo(tz_name)
-            except (ZoneInfoNotFoundError, ValueError, KeyError):
-                zone = config.zone
         if "calendars" in meta:
             calendars = tuple(meta["calendars"])
     local = (

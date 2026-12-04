@@ -284,6 +284,7 @@ def test_load_activities_orders_entry_points_before_chat_and_skips_broken(
 
     from brain.activity import CommandSpec
     from brain.game.activity import GAME
+    from brain.seen import SEEN
     from brain.slap import SLAP
 
     class Extra:
@@ -334,8 +335,14 @@ def test_load_activities_orders_entry_points_before_chat_and_skips_broken(
 
     with caplog.at_level("ERROR", logger="brain"):
         loaded = activities.load_activities()
-    assert loaded == (HELP, GAME, SLAP, extra, CHAT)
-    assert activities.public_commands(loaded) == ("!help", "!dnd", "!slap", "!extra")
+    assert loaded == (HELP, GAME, SLAP, SEEN, extra, CHAT)
+    assert activities.public_commands(loaded) == (
+        "!help",
+        "!dnd",
+        "!slap",
+        "!seen",
+        "!extra",
+    )
     assert "broken" in caplog.text
 
 
