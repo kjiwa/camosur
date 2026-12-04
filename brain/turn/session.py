@@ -97,7 +97,8 @@ class Session:
         if self.is_dm:
             return 0
         channel = self.store.channels(
-            default_for=self.app.config.default_chattiness_for
+            self.app.config.networks,
+            default_for=self.app.config.default_chattiness_for,
         ).get(self.channel)
         return channel["chattiness"] if channel else 0
 

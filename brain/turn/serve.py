@@ -85,7 +85,7 @@ def run_isolated(steps: list[Callable[[], None]]) -> None:
 
 
 def tick(app: App) -> None:
-    pks = app.store.channel_pks()
+    pks = app.store.channel_pks(app.config.networks)
     for activity in activities.ACTIVITIES:
         hook = getattr(activity, "pre_tick", None)
         if hook:

@@ -10,15 +10,15 @@ def transcript_for(
 ) -> list[dict]:
     cutoff = f"{EVENT_PREFIX}{iso(session.now - TRANSCRIPT_SECONDS)}"
     keep = {e["sk"]: e for e in session.recent if e["sk"] >= cutoff}
+    keep.update((e["sk"], e) for e in queued_events(session))
+    if chat_only:
+        keep = {
+            sk: e for sk, e in keep.items() if is_chat_event(e, session.ignore_prefixes)
+        }
+    # The line being answered stays even when it is a command, so the guard sees it.
     if heard:
         keep[heard["sk"]] = heard
-    keep.update((e["sk"], e) for e in queued_events(session))
-    events = [keep[sk] for sk in sorted(keep)]
-    return (
-        [e for e in events if is_chat_event(e, session.ignore_prefixes)]
-        if chat_only
-        else events
-    )
+    return [keep[sk] for sk in sorted(keep)]
 
 
 def queued_events(session: Session) -> list[dict]:

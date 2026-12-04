@@ -14,8 +14,10 @@ from brain.transport import fold as casefold
 
 
 def channel_label(ctx: Context, item: dict, items: list[dict] | None = None) -> str:
-    multi = len(ctx.config.networks) > 1 or (
-        items is not None and len({i["network"] for i in items}) > 1
+    multi = (
+        len(ctx.config.networks) > 1
+        or item["network"] not in ctx.config.networks
+        or (items is not None and len({i["network"] for i in items}) > 1)
     )
     return f"{item['network']}/{item['name']}" if multi else item["name"]
 
@@ -33,6 +35,14 @@ def _summaries(item: dict, config: Config | None = None) -> list[str]:
     return parts
 
 
+def _state(item: dict, config: Config) -> str:
+    if item["network"] in config.networks:
+        return "joined" if item.get("joined") else "parted"
+    if item.get("joined"):
+        return "network not configured"
+    return "parted, network not configured"
+
+
 @command(
     "channel",
     "list",
@@ -47,7 +57,7 @@ def list_(ctx: Context) -> list[str]:
     )
     out = []
     for item in items:
-        state = "joined" if item.get("joined") else "parted"
+        state = _state(item, ctx.config)
         details = [state, *_summaries(item, ctx.config)]
         out.append(f"{channel_label(ctx, item, items)}: {', '.join(details)}")
     return out or ["no channels"]

@@ -1,0 +1,27 @@
+{
+  "name": "guard-keep-weather-answer",
+  "routes": [
+    "guard"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bob",
+      "text": "!weather 73834"
+    }
+  ],
+  "draft": [
+    "buffalo, oklahoma is sitting at 3c/37f with clear sky right now, bob"
+  ],
+  "people": [
+    {
+      "nick": "bob"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "verdict": "keep"
+  }
+}

@@ -94,3 +94,13 @@ def test_the_farewell_cue_shares_the_real_life_rules_and_drops_repeat_goodbyes()
     assert "second goodbye" in guard.FAREWELL
     system, _ = guard.prompt(["bye"], [], TRANSCRIPT, "camosur", guard.FAREWELL)
     assert system == context.named(guard.FAREWELL, "camosur")
+
+
+def test_prompt_keeps_the_answered_line_outside_the_window():
+    answered = {"kind": "say", "source": "bob!u@h", "text": "!weather 73834"}
+
+    _, messages = guard.prompt(
+        ["7C and clear"], [], [answered, *TRANSCRIPT], "camosur", answered=answered
+    )
+
+    assert "<bob> !weather 73834" in messages[0]["content"]

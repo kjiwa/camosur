@@ -157,10 +157,10 @@ def _channel_row(store: Store, config: Config, item: dict, multi: bool) -> dict:
 
 def channels(store: Store, config: Config) -> dict:
     joined = sorted(
-        (i for i in store.channel_items() if i.get("joined")),
+        store.joined_items(config.networks),
         key=lambda i: (i["network"], casefold(i["name"])),
     )
-    multi = len(config.networks) > 1 or len({i["network"] for i in joined}) > 1
+    multi = len(config.networks) > 1
     rows = [_channel_row(store, config, item, multi) for item in joined]
     return {"title": "Channels", "rows": rows}
 

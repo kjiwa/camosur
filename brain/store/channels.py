@@ -54,10 +54,20 @@ class Channels(Base):
         item = self.db.get(pk, "MEMBERS")
         return dict(item["members"]) if item else {}
 
+    def joined_items(self, networks: Iterable[str]) -> list[dict]:
+        """META items of the joined channels on `networks`, the configured ones."""
+        return [
+            item
+            for item in self.channel_items()
+            if item.get("joined") and item["network"] in networks
+        ]
+
     def channels(
-        self, default_for: Callable[[str], int] | None = None
+        self,
+        networks: Iterable[str],
+        default_for: Callable[[str], int] | None = None,
     ) -> dict[str, dict]:
-        """Joined channels by case-folded channel id, each with its `network`, `name` and `chattiness`."""
+        """Joined channels on `networks` by case-folded channel id, each with its `network`, `name` and `chattiness`."""
         return {
             channel_id(item["network"], casefold(item["name"])): {
                 "network": item["network"],
@@ -72,15 +82,14 @@ class Channels(Base):
                     )
                 ),
             }
-            for item in self.channel_items()
-            if item.get("joined")
+            for item in self.joined_items(networks)
         }
 
-    def channel_pks(self) -> list[str]:
-        """The event pk of every joined channel."""
+    def channel_pks(self, networks: Iterable[str]) -> list[str]:
+        """The event pk of every joined channel on `networks`."""
         return [
             chan_pk(channel["network"], casefold(channel["name"]))
-            for channel in self.channels().values()
+            for channel in self.channels(networks).values()
         ]
 
     def channel_meta(self, pk: str) -> dict:
