@@ -378,6 +378,7 @@ def load_toml(
                 else {}
             ),
             **({"link_titles": net["link_titles"]} if "link_titles" in net else {}),
+            **({"calendars": net["calendars"]} if "calendars" in net else {}),
         }
         channels_by_net[network_name] = tuple(
             f"#{c.lstrip('#')}" for c in net.get("channels", []) if str(c).strip("# ")
@@ -431,6 +432,7 @@ def load_toml(
                 else {}
             ),
             **({"link_titles": raw["link_titles"]} if "link_titles" in raw else {}),
+            **({"calendars": raw["calendars"]} if "calendars" in raw else {}),
             **({"map": raw["map"]} if "map" in raw else {}),
         }
     )

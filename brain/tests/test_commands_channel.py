@@ -94,3 +94,56 @@ def test_multi_network_channel_commands_and_ambiguity(store):
     assert ask(store, "channel join bogus #bots", config=multi) == [
         'unknown network "bogus"; configured: efnet, tilde'
     ]
+
+
+def test_channel_calendars_and_timezone_commands(store):
+    from dataclasses import replace
+
+    from brain.tests.commands_support import CONFIG
+
+    cfg = replace(CONFIG, calendars=("US",))
+    ask(store, "channel join #Den", config=cfg)
+
+    assert ask(store, "channel calendars #den", config=cfg) == [
+        "#Den calendars: US (default)"
+    ]
+    assert ask(store, "channel calendars #den ca, gb", config=cfg) == [
+        "#Den calendars: CA, GB (channel)"
+    ]
+    assert ask(store, "channel calendars #den", config=cfg) == [
+        "#Den calendars: CA, GB (channel)"
+    ]
+    assert ask(store, "channel list", config=cfg) == [
+        "#Den: joined, chattiness 3 normal, calendars CA,GB, no campaign"
+    ]
+    assert ask(store, "channel calendars #den none", config=cfg) == [
+        "#Den calendars: none (channel)"
+    ]
+    assert ask(store, "channel list", config=cfg) == [
+        "#Den: joined, chattiness 3 normal, calendars none, no campaign"
+    ]
+    assert ask(store, "channel calendars #den default", config=cfg) == [
+        "#Den calendars: US (reset to default)"
+    ]
+    assert ask(store, "channel calendars #den bogus", config=cfg)[0].startswith(
+        "unknown calendar"
+    )
+
+    assert ask(store, "channel timezone #den", config=cfg) == [
+        "#Den timezone: America/Los_Angeles (default)"
+    ]
+    assert ask(store, "channel timezone #den Europe/London", config=cfg) == [
+        "#Den timezone: Europe/London (channel)"
+    ]
+    assert ask(store, "channel list", config=cfg) == [
+        "#Den: joined, chattiness 3 normal, timezone Europe/London, no campaign"
+    ]
+    assert ask(store, "channel timezone #den default", config=cfg) == [
+        "#Den timezone: America/Los_Angeles (reset to default)"
+    ]
+    assert ask(store, "channel list", config=cfg) == [
+        "#Den: joined, chattiness 3 normal, no campaign"
+    ]
+    assert ask(store, "channel timezone #den Mars/Olympus", config=cfg)[0].startswith(
+        'unknown timezone "Mars/Olympus"'
+    )

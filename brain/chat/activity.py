@@ -159,7 +159,12 @@ class Chat:
         return {"title": "Presence", "rows": rows}
 
     def channel_summary(self, item: dict, config: Config | None = None) -> str:
-        return f"chattiness {chattiness.label(channel_level(item, config))}"
+        parts = [f"chattiness {chattiness.label(channel_level(item, config))}"]
+        if "calendars" in item:
+            parts.append(f"calendars {','.join(item['calendars']) or 'none'}")
+        if item.get("timezone"):
+            parts.append(f"timezone {item['timezone']}")
+        return ", ".join(parts)
 
     def channel_value(self, item: dict, config: Config | None = None) -> str:
         level = min(max(channel_level(item, config), 0), chattiness.MAX)

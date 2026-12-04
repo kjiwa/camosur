@@ -2,9 +2,12 @@
 
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from brain import context, guard, outbox
 from brain.activity import Output
+from brain.calendar import observance_window
 from brain.chat import titles
 from brain.chat.attendance import stay
 from brain.chat.marks import CAUGHT_UP, OPENED, mark_asked, mark_session
@@ -124,6 +127,33 @@ def _channel_notes(session: Session) -> str:
     return "\n\n".join(notes)
 
 
+def _channel_time_and_observances(
+    session: Session,
+) -> tuple[ZoneInfo, datetime, str]:
+    config = session.app.config
+    zone = config.zone
+    calendars = config.calendars_for(session.network)
+    if not session.is_dm:
+        meta = session.store.channel_meta(session.pk)
+        if tz_name := meta.get("timezone"):
+            try:
+                zone = ZoneInfo(tz_name)
+            except (ZoneInfoNotFoundError, ValueError, KeyError):
+                zone = config.zone
+        if "calendars" in meta:
+            calendars = tuple(meta["calendars"])
+    local = (
+        session.local
+        if zone == config.zone
+        else datetime.fromtimestamp(session.now, zone).replace(tzinfo=None)
+    )
+    try:
+        observances = observance_window(local.date(), calendars)
+    except ValueError:
+        observances = ""
+    return zone, local, observances
+
+
 def build_prompt(
     session: Session,
     transcript: list[dict],
@@ -141,17 +171,18 @@ def build_prompt(
     app = session.app
     followup = directed and not session.is_dm and not any_names(focus, session.nicks)
     note = "" if cue in (context.FAREWELL, context.OPENER) else _channel_notes(session)
+    zone, local, observances = _channel_time_and_observances(session)
     return context.build(
         app.persona,
         transcript,
-        context.presence_note(session.local),
+        context.presence_note(local, observances),
         people,
         target,
         session.is_dm,
         session.nick,
         focus,
         directed,
-        app.config.zone,
+        zone,
         cue,
         followup,
         other,

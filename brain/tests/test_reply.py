@@ -228,3 +228,39 @@ def test_build_people_skips_recent_lines_in_dm_or_without_life_followups(app, fe
     chan_session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
     (chan_alice,) = build_people(chan_session, chan_session.recent)
     assert chan_alice.recent == ()
+
+
+def test_build_prompt_uses_channel_timezone_and_calendars_precedence(app, feed, clock):
+    from datetime import UTC, datetime
+
+    from brain.chat.reply import build_prompt
+
+    # 2026-11-28 02:00 UTC is 2026-11-27 18:00 America/Los_Angeles (Black Friday)
+    # and 2026-11-28 13:00 Australia/Sydney.
+    clock.now = datetime(2026, 11, 28, 2, 0, tzinfo=UTC).timestamp()
+    app.config = replace(
+        app.config,
+        calendars=("US",),
+        networks={
+            "efnet": replace(app.config.networks["efnet"], calendars=("US",)),
+        },
+    )
+    app.store.put_channel("efnet", "#lobby", {"joined": True})
+    feed.line(PK, ALICE, "hey camosur", ago=5)
+
+    session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
+    system, _ = build_prompt(
+        session, session.recent, [], "#lobby", [session.recent[-1]], True, None, ""
+    )
+    assert "Friday, November 27, 2026, 18:00 local time" in system
+    assert "Yesterday: Thanksgiving. Today: Black Friday." in system
+
+    # Channel override: silence calendars with [] and switch timezone to Australia/Sydney.
+    app.store.put_channel(
+        "efnet", "#lobby", {"calendars": [], "timezone": "Australia/Sydney"}
+    )
+    system_override, _ = build_prompt(
+        session, session.recent, [], "#lobby", [session.recent[-1]], True, None, ""
+    )
+    assert "Saturday, November 28, 2026, 13:00 local time" in system_override
+    assert "Thanksgiving" not in system_override

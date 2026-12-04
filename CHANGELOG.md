@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- Added pure-stdlib cultural observance calendars (`US`, `CA`, `GB`, `AU`, `INTL`) with a 3-day window (`Yesterday`, `Today`, `Tomorrow`) and full local calendar date in chat prompts (`brain/calendar.py`, `brain/context.py`).
+- Added bot-level and per-network `calendars` configuration, plus per-channel `channel calendars` and `channel timezone` owner commands.
+
 ## 0.1.0
 
 First public release of `camosur`:
