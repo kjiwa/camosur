@@ -186,8 +186,45 @@ def test_chat_model_proxies_over_a_patient_unretried_lambda_client(monkeypatch):
 
 def brain_config():
     return SimpleNamespace(
-        bedrock_function="", bedrock_region="us-west-2", log_group="", status=None
+        bedrock_function="",
+        weather_function="",
+        bedrock_region="us-west-2",
+        log_group="",
+        status=None,
     )
+
+
+def test_weather_proxy_returns_none_without_function():
+    assert runner.weather_proxy(SimpleNamespace(weather_function="")) is None
+
+
+def test_weather_proxy_invokes_dualstack_lambda(monkeypatch):
+    import io
+    import json
+
+    invoked = []
+
+    class FakeLambda:
+        def invoke(self, **kwargs):
+            invoked.append(kwargs)
+            return {"Payload": io.BytesIO(json.dumps({"results": []}).encode())}
+
+    made = []
+    monkeypatch.setattr(
+        "boto3.client",
+        lambda name, **kwargs: made.append((name, kwargs)) or FakeLambda(),
+    )
+    proxy = runner.weather_proxy(
+        SimpleNamespace(weather_function="camosur-weather", bedrock_region="us-west-2")
+    )
+    assert proxy is not None
+    assert proxy({"action": "geocode", "query": "Seattle"}) == {"results": []}
+    ((name, kwargs),) = made
+    assert name == "lambda"
+    assert kwargs["region_name"] == "us-west-2"
+    assert kwargs["config"].use_dualstack_endpoint is True
+    assert kwargs["config"].retries == {"max_attempts": 0}
+    assert invoked[0]["FunctionName"] == "camosur-weather"
 
 
 class Recorder:

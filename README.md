@@ -83,6 +83,7 @@ See [docs/architecture.md](docs/architecture.md) for process topology, message d
 - **West Marches** (`brain/game/`): SRD 5.1 rules core (Fighter, Rogue, Cleric, Wizard to level 5; four races; spells to 3rd level; ~20 monsters), seeded hex map with SVG/HTML rendering, expeditions, and shared journal. Players interact in-channel via `!dnd`.
 - **Slap** (`brain/slap/`): `!slap <nick>` and `!slap <nick> with <item>` with configurable trout chance and cooldown.
 - **Seen** (`brain/seen/`): `!seen <nick>` reports per-channel last-seen activity (channel-only, never leaking DMs, other channels, hostmasks, or memory notes).
+- **Weather** (`brain/weather/`): `!weather <location>` looks up current conditions via Open-Meteo (with two-tier caching, optional Lambda proxy for IPv6-only hosts, guarded LLM replies, and deterministic fallback).
 - **Help** (`brain/help/`): `!help` lists public activity commands via NOTICE.
 - **Activities plugin API** (`brain/activity.py`): Additional activities register via the `camosur.activities` entry point group.
 
