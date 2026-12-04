@@ -31,10 +31,10 @@ game = "brain.game.activity:GAME"
 slap = "brain.slap.activity:SLAP"
 
 [project.optional-dependencies]
-bedrock = ["pydantic-ai-slim[bedrock]==2.75.0"]
-anthropic = ["pydantic-ai-slim[anthropic]==2.75.0"]
-openai = ["pydantic-ai-slim[openai]==2.75.0"]
-all = ["pydantic-ai-slim[bedrock,anthropic,openai]==2.75.0"]
+bedrock = ["pydantic-ai-slim[bedrock]==2.77.0"]
+anthropic = ["pydantic-ai-slim[anthropic]==2.77.0"]
+openai = ["pydantic-ai-slim[openai]==2.77.0"]
+all = ["pydantic-ai-slim[bedrock,anthropic,openai]==2.77.0"]
 
 [tool.setuptools.packages.find]
 include = ["camosur*", "brain*", "relay*", "runner*", "shared*"]
