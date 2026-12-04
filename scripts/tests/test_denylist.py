@@ -155,3 +155,37 @@ def test_a_list_without_patterns_is_an_error(repo, tmp_path):
 def test_outside_a_repository_is_an_error(tmp_path):
     (tmp_path / "list").write_text(SECRET + "\n")
     assert scan(tmp_path, "list").returncode == 2
+
+
+def test_history_ignores_noreply_co_authored_by_trailer(repo):
+    track(repo, "a.txt", "clean\n")
+    msg = (
+        f"merge PR\n\nCo-authored-by: {OWNER} <12345+{OWNER}@users.noreply.github.com>"
+    )
+    git(repo, "commit", "-q", "-m", msg)
+    assert scan(repo, "--history", "../list").returncode == 0
+
+
+def test_history_flags_non_noreply_co_authored_by_and_diff(repo):
+    track(
+        repo,
+        "a.txt",
+        f"Co-authored-by: {OWNER} <12345+{OWNER}@users.noreply.github.com>\n",
+    )
+    git(repo, "commit", "-q", "-m", "add line in file")
+    in_diff = git(repo, "rev-parse", "HEAD")
+
+    track(repo, "b.txt", "clean\n")
+    git(
+        repo,
+        "commit",
+        "-q",
+        "-m",
+        f"merge PR\n\nCo-authored-by: {OWNER} <{OWNER}@example.com>",
+    )
+    non_noreply = git(repo, "rev-parse", "HEAD")
+
+    assert scan(repo, "../list").returncode == 1
+    done = scan(repo, "--history", "../list")
+    assert done.returncode == 1
+    assert done.stdout.split() == [non_noreply, in_diff]

@@ -39,7 +39,9 @@ report() {
       print location
       found = 1
     }
-    history && /^\001/ { commit = substr($0, 2); next }
+    history && /^\001/ { commit = substr($0, 2); in_diff = 0; next }
+    history && /^diff --git / { in_diff = 1 }
+    history && !in_diff && /^[Cc]o-authored-by: [^<>]+ <[^<>@]+@users\.noreply\.github\.com>$/ { next }
     history {
       if (!(commit in seen) && listed($0)) { seen[commit] = 1; emit(commit) }
       next
