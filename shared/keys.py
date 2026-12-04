@@ -109,6 +109,10 @@ def seen_sk(network: str) -> str:
     return f"{SEEN_PREFIX}{check_network(network)}"
 
 
+def channel_seen_sk(folded_nick: str) -> str:
+    return f"{SEEN_PREFIX}{folded_nick}"
+
+
 def outbox_sk(epoch: float, item_id: str) -> str:
     """Sorts by the time the line is due."""
     return f"{iso(epoch)}#{item_id}"

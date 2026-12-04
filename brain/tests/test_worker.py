@@ -215,4 +215,4 @@ def test_first_step_publishes_public_commands_to_self_commands(calls):
     app, db, _ = make()
     app.store.update_runtime({"reflected_night": "2026-11-20"})
     worker.Worker(app, db).step()
-    assert app.store.commands() == ("!help", "!dnd", "!slap")
+    assert app.store.commands() == ("!help", "!dnd", "!slap", "!seen")

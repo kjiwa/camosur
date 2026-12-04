@@ -14,6 +14,7 @@ DEFAULT_ENTRY_POINTS: tuple[tuple[str, str], ...] = (
     ("help", "brain.help.activity:HELP"),
     ("game", "brain.game.activity:GAME"),
     ("slap", "brain.slap.activity:SLAP"),
+    ("seen", "brain.seen.activity:SEEN"),
 )
 FALLBACK = CHAT
 

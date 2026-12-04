@@ -65,11 +65,13 @@ flowchart TD
   Dispatch --> Help["1. HELP (!help)"]
   Help -->|"unclaimed"| Game["2. GAME (!dnd, via GameStore)"]
   Game -->|"unclaimed"| Slap["3. SLAP (!slap, durable outbox pacing)"]
-  Slap -->|"unclaimed"| Plugins["4. Installed camosur.activities entry points"]
-  Plugins -->|"unclaimed"| Chat["5. CHAT (catch-all, ignores ignore_prefixes)"]
+  Slap -->|"unclaimed"| Seen["4. SEEN (!seen, per-channel index)"]
+  Seen -->|"unclaimed"| Plugins["5. Installed camosur.activities entry points"]
+  Plugins -->|"unclaimed"| Chat["6. CHAT (catch-all, ignores ignore_prefixes)"]
 
   Game --> Pipeline["Route (banter/game) -> guard (KEEP/DROP -> SELF/DROPPED#)"]
   Slap --> Pipeline
+  Seen --> Pipeline
   Chat --> Pipeline
   Pipeline -->|"KEEP"| Outbox["OUTBOX -> relay sends to IRC"]
 ```
