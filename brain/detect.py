@@ -80,7 +80,7 @@ def routes_for_model(
     guard_model_id: str | None = None,
     max_context_tokens: int | None = None,
 ) -> dict[str, dict]:
-    """Builds the four standard routes (`banter`, `guard`, `reflection`, `game`)."""
+    """Builds the four standard routes (`banter`, `guard`, `reflection`, `west_marches`)."""
     guard_id = guard_model_id or model_id
 
     def entry(mid: str, speaks: bool, max_tokens: int) -> dict:
@@ -97,7 +97,7 @@ def routes_for_model(
         "banter": entry(model_id, True, 300),
         "guard": entry(guard_id, False, guard.MAX_OUTPUT_TOKENS),
         "reflection": entry(model_id, False, 4000),
-        "game": entry(model_id, True, 400),
+        "west_marches": entry(model_id, True, 400),
     }
 
 

@@ -9,8 +9,6 @@ from brain.app import EXAMPLE_PERSONA
 from brain.config import Persona
 from brain.evals import cases, models, report, run
 
-ROUTES = ("banter", "game", "guard", "reflection")
-
 GUARD_MAX_OUTPUT_TOKENS = guard.MAX_OUTPUT_TOKENS
 RETRY_ATTEMPTS = 10
 
@@ -20,7 +18,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--route",
         required=True,
-        choices=ROUTES,
+        choices=cases.ROUTES,
         help="which production prompt path and model slot the cases run through",
     )
     parser.add_argument("--models", nargs="+", required=True)

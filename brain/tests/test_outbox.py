@@ -58,7 +58,7 @@ def test_chat_pace_keeps_the_numbers_chat_always_had():
     assert outbox.CHAT_PACE == outbox.Pace((2, 8), 25, 6, True)
 
 
-def test_game_pace_thinks_briefly_reads_and_types_fast_and_ignores_the_hour():
+def test_west_marches_pace_thinks_briefly_reads_and_types_fast_and_ignores_the_hour():
     assert outbox.GAME_PACE == outbox.Pace((1, 3), 50, 15, False)
     lines = [Line("say", "x" * 60), Line("say", "y" * 30)]
     times = outbox.delays("r" * 250, lines, random.Random(3), outbox.GAME_PACE)

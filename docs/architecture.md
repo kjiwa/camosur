@@ -63,14 +63,14 @@ flowchart TD
 
   Serve -->|"CHAN# (Channel)"| Dispatch["dispatch() in brain/turn/serve.py"]
   Dispatch --> Help["1. HELP (!help)"]
-  Help -->|"unclaimed"| Game["2. GAME (!dnd, via GameStore)"]
-  Game -->|"unclaimed"| Slap["3. SLAP (!slap, durable outbox pacing)"]
+  Help -->|"unclaimed"| WestMarches["2. WEST_MARCHES (!dnd, via CampaignStore)"]
+  WestMarches -->|"unclaimed"| Slap["3. SLAP (!slap, durable outbox pacing)"]
   Slap -->|"unclaimed"| Seen["4. SEEN (!seen, per-channel index)"]
   Seen -->|"unclaimed"| Weather["5. WEATHER (!weather, Open-Meteo)"]
   Weather -->|"unclaimed"| Plugins["6. Installed camosur.activities entry points"]
   Plugins -->|"unclaimed"| Chat["7. CHAT (catch-all, ignores ignore_prefixes)"]
 
-  Game --> Pipeline["Route (banter/game) -> guard (KEEP/DROP -> SELF/DROPPED#)"]
+  WestMarches --> Pipeline["Route (banter/west_marches) -> guard (KEEP/DROP -> SELF/DROPPED#)"]
   Slap --> Pipeline
   Seen --> Pipeline
   Weather --> Pipeline

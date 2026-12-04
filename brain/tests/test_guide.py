@@ -3,9 +3,9 @@ from zoneinfo import ZoneInfo
 
 import brain.commands  # noqa: F401 - populates command registry
 from brain.commands import run
-from brain.game import guide
-from brain.game.commands import run_game
 from brain.tests.commands_support import CONFIG, ask
+from brain.west_marches import guide
+from brain.west_marches.commands import run_dnd
 
 LA = ZoneInfo("America/Los_Angeles")
 NOW = datetime(2026, 11, 24, 18, 45, tzinfo=LA)
@@ -34,7 +34,7 @@ def test_campaign_create_announces_and_list_show_delete_manage_closed(store):
     assert "; announced in #tavern" in created.lines[0]
     assert len(created.posts) == 1
     assert created.posts[0].target == "#tavern"
-    assert created.posts[0].activity == "game"
+    assert created.posts[0].activity == "west_marches"
     assert any("!dnd character new" in line for line in created.posts[0].lines)
 
     assert ask(store, "campaign close pilot", NOW) == [
@@ -66,20 +66,20 @@ def test_expedition_start_posts_to_campaign_channel(store):
     seed_channel(store)
     run(store, CONFIG, NOW, "campaign create pilot #tavern")
     ask(store, "presence here 1h", NOW)
-    assert run_game(
+    assert run_dnd(
         store, CONFIG, NOW, "character new Aldric Fighter Human", sender="alice"
     ).ok
-    assert run_game(
+    assert run_dnd(
         store, CONFIG, NOW, "expedition propose Scout the ruins", sender="alice"
     ).ok
-    started = run_game(store, CONFIG, NOW, "expedition start")
+    started = run_dnd(store, CONFIG, NOW, "expedition start")
     assert started.ok
     assert started.lines == ["expedition 0001 started"]
     assert len(started.posts) == 1
     assert "Party: Aldric." in started.posts[0].lines[0]
     assert "alice" not in started.posts[0].lines[0]
     assert started.posts[0].target == "#tavern"
-    assert started.posts[0].activity == "game"
+    assert started.posts[0].activity == "west_marches"
     assert "Expedition 0001 sets out from" in started.posts[0].lines[0]
     assert "Scout the ruins" in started.posts[0].lines[0]
     assert "Party: Aldric" in started.posts[0].lines[0]
@@ -141,11 +141,11 @@ def test_chat_prompt_includes_table_note_when_campaign_is_idle_and_omits_when_ac
     assert "!dnd character new" in system
 
     ask(store, "presence here 1h", NOW)
-    assert run_game(
+    assert run_dnd(
         store, CONFIG, NOW, "character new Aldric Fighter Human", sender="alice"
     ).ok
-    assert run_game(store, CONFIG, NOW, "expedition propose Scout", sender="alice").ok
-    assert run_game(store, CONFIG, NOW, "expedition start").ok
+    assert run_dnd(store, CONFIG, NOW, "expedition propose Scout", sender="alice").ok
+    assert run_dnd(store, CONFIG, NOW, "expedition start").ok
     session = open_session(app, pk, 3600, 50)
     active_system, _ = build_prompt(session, [], [], "#tavern", [], True, None, "")
     assert "no expedition is active right now" not in active_system

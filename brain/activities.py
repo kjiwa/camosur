@@ -12,7 +12,7 @@ from brain.turn.session import Heard, Session
 ENTRY_POINT_GROUP = "camosur.activities"
 DEFAULT_ENTRY_POINTS: tuple[tuple[str, str], ...] = (
     ("help", "brain.help.activity:HELP"),
-    ("game", "brain.game.activity:GAME"),
+    ("west_marches", "brain.west_marches.activity:WEST_MARCHES"),
     ("slap", "brain.slap.activity:SLAP"),
     ("seen", "brain.seen.activity:SEEN"),
     ("weather", "brain.weather.activity:WEATHER"),

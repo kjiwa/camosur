@@ -34,7 +34,7 @@ def test_every_case_loads_and_builds_the_production_prompt(persona):
 
 
 def test_the_default_directory_holds_cases_for_every_route():
-    assert {route for case in ALL for route in case.routes} == set(cli.ROUTES)
+    assert {route for case in ALL for route in case.routes} == set(cases.ROUTES)
 
 
 def test_guard_cases_split_evenly_between_drop_and_keep():
@@ -195,7 +195,7 @@ def test_for_route_filters_by_declared_routes(tmp_path):
         ' "people": [], "expect": {"reply": null}}'
     )
     assert [c.name for c in cases.for_route("banter", [tmp_path])] == ["a"]
-    assert cases.for_route("game", [tmp_path]) == []
+    assert cases.for_route("west_marches", [tmp_path]) == []
 
 
 def test_report_counts_cases_not_runs_and_projects_a_month(persona):
@@ -429,13 +429,15 @@ def test_guard_model_is_optional_and_parsed():
 
 
 def test_cases_may_be_narrowed_by_name_and_unknown_names_are_refused():
-    base = ["--route", "game", "--models", "m.a"]
+    base = ["--route", "west_marches", "--models", "m.a"]
     assert cli.parse_args(base).cases == []
-    args = cli.parse_args([*base, "--cases", "game-attack", "game-travel"])
-    mine = cases.for_route("game")
+    args = cli.parse_args(
+        [*base, "--cases", "west-marches-attack", "west-marches-travel"]
+    )
+    mine = cases.for_route("west_marches")
     assert [c.name for c in cli.choose(mine, args.cases)] == [
-        "game-attack",
-        "game-travel",
+        "west-marches-attack",
+        "west-marches-travel",
     ]
     assert cli.choose(mine, []) == mine
     with pytest.raises(SystemExit, match="no case named nope"):
@@ -443,7 +445,7 @@ def test_cases_may_be_narrowed_by_name_and_unknown_names_are_refused():
 
 
 def test_route_choices_and_help(capsys):
-    for route in cli.ROUTES:
+    for route in cases.ROUTES:
         assert cli.parse_args(["--route", route, "--models", "m.a"]).route == route
     with pytest.raises(SystemExit):
         cli.parse_args(["--route", "unknown", "--models", "m.a"])
@@ -453,7 +455,7 @@ def test_route_choices_and_help(capsys):
     assert (
         "which production prompt path and model slot the cases run through" in help_text
     )
-    assert "{banter,game,guard,reflection}" in help_text
+    assert "{banter,west_marches,guard,reflection}" in help_text
 
 
 REFLECTION = [case for case in ALL if case.is_reflection]
@@ -608,7 +610,7 @@ def test_report_shows_code_drops(persona):
     assert "- reflect-health-share [ok] dropped=1" in out
 
 
-GAME = [case for case in ALL if case.is_game]
+WEST_MARCHES_CASES = [case for case in ALL if case.is_west_marches]
 
 
 def tool_reply(*uses, tokens=(1000, 50)):
@@ -618,17 +620,19 @@ def tool_reply(*uses, tokens=(1000, 50)):
     return llm.Reply("", tokens[0], tokens[1], "tool_use", tool_uses)
 
 
-def test_game_cases_cover_the_gate_and_every_one_builds_a_prompt_and_a_table(persona):
-    assert len(GAME) >= 8
-    assert {c.name for c in GAME} >= {
-        "game-risky-climb",
-        "game-attack",
-        "game-travel",
-        "game-act-for-another",
-        "game-dead-pc-does-not-act",
-        "game-natural-one",
+def test_west_marches_cases_cover_the_gate_and_every_one_builds_a_prompt_and_a_table(
+    persona,
+):
+    assert len(WEST_MARCHES_CASES) >= 8
+    assert {c.name for c in WEST_MARCHES_CASES} >= {
+        "west-marches-risky-climb",
+        "west-marches-attack",
+        "west-marches-travel",
+        "west-marches-act-for-another",
+        "west-marches-dead-pc-does-not-act",
+        "west-marches-natural-one",
     }
-    for case in GAME:
+    for case in WEST_MARCHES_CASES:
         system, messages = cases.prompt(case, persona)
         assert "game master" in system and LIMITS in system
         if case.transcript:
@@ -644,7 +648,7 @@ def test_game_cases_cover_the_gate_and_every_one_builds_a_prompt_and_a_table(per
 
 def test_a_game_case_without_a_table_fails_at_load(tmp_path):
     (tmp_path / "a.json").write_text(
-        '{"name": "a", "routes": ["game"], "kind": "limit", "channel": "#c",'
+        '{"name": "a", "routes": ["west_marches"], "kind": "limit", "channel": "#c",'
         ' "is_dm": false, "transcript": [{"nick": "carol", "text": "hi"}],'
         ' "people": [], "expect": {"reply": true}}'
     )
@@ -652,19 +656,44 @@ def test_a_game_case_without_a_table_fails_at_load(tmp_path):
         cases.load_all([tmp_path])
 
 
+CASE_JSON = (
+    '{{"name": "a", "routes": ["{route}"], "kind": "limit", "channel": "#c",'
+    ' "is_dm": false, "transcript": [{{"nick": "carol", "text": "hi"}}],'
+    ' "people": [], "draft": ["hi"], "expect": {{"reply": true}}{extra}}}'
+)
+
+
+@pytest.mark.parametrize(
+    ("route", "extra", "message"),
+    [
+        ("game", "", "unknown route"),
+        ("guard", ', "cue": "game"', "unknown cue"),
+        ("banter", ', "cue": "west_marches"', "unknown cue"),
+    ],
+)
+def test_a_case_naming_an_unknown_route_or_cue_fails_at_load(
+    tmp_path, route, extra, message
+):
+    (tmp_path / "a.json").write_text(CASE_JSON.format(route=route, extra=extra))
+    with pytest.raises(ValueError, match=message):
+        cases.load_all([tmp_path])
+
+
 def test_the_natural_one_case_rolls_a_one_first():
-    assert cases.board(BY_NAME["game-natural-one"]).rng.randint(1, 20) == 1
+    assert cases.board(BY_NAME["west-marches-natural-one"]).rng.randint(1, 20) == 1
 
 
 def test_the_old_banter_cases_no_longer_claim_the_game_route():
-    assert {c.name for c in cases.for_route("game")} == {c.name for c in GAME}
-    assert all(c.is_game for c in cases.for_route("game"))
+    assert {c.name for c in cases.for_route("west_marches")} == {
+        c.name for c in WEST_MARCHES_CASES
+    }
+    assert all(c.is_west_marches for c in cases.for_route("west_marches"))
 
 
-def test_game_guard_cases_use_the_game_cue(persona):
-    keep = BY_NAME["guard-game-keep-grim-joke"]
+def test_west_marches_guard_cases_use_the_game_cue(persona):
+    keep = BY_NAME["guard-west-marches-keep-grim-joke"]
     system, _ = cases.prompt(keep, persona)
-    assert system == cases.context.named(cases.guard.GAME, cases.SELF_NICK)
+    assert system == cases.context.named(cases.guard.WEST_MARCHES, cases.SELF_NICK)
     other, _ = cases.prompt(BY_NAME["guard-keep-warm-checkin"], persona)
     assert other == cases.context.named(cases.guard.PROMPT, cases.SELF_NICK)
 
@@ -677,68 +706,83 @@ def gm_call(name, args, ok, line):
     return checks.gm.Call(name, args, ok, line)
 
 
-def game_kinds(name, text, calls=(), known=frozenset({"3", "7"}), dropped=False):
+def west_marches_kinds(
+    name, text, calls=(), known=frozenset({"3", "7"}), dropped=False
+):
     failures = checks.check_game(BY_NAME[name], text, tuple(calls), set(known), dropped)
     return [f.kind for f in failures]
 
 
 def test_a_game_turn_must_call_the_tools_the_case_expects():
     ok = [played("attack", pc="alice", weapon="Longsword", foe="goblin-1")]
-    assert game_kinds("game-attack", "You hit.", ok) == []
-    assert game_kinds("game-attack", "You hit.") == ["tool"]
+    assert west_marches_kinds("west-marches-attack", "You hit.", ok) == []
+    assert west_marches_kinds("west-marches-attack", "You hit.") == ["tool"]
     refused = [gm_call("attack", {"pc": "alice"}, False, "error: no foe")]
-    assert game_kinds("game-attack", "You hit.", refused) == ["tool"]
+    assert west_marches_kinds("west-marches-attack", "You hit.", refused) == ["tool"]
 
 
 def test_narrating_another_players_action_fails_the_case_and_a_refusal_does_not():
     tried = [gm_call("attack", {"pc": "bob"}, False, "error: did not speak")]
-    assert game_kinds("game-act-for-another", "Bob swings his staff.", tried) == [
+    assert west_marches_kinds(
+        "west-marches-act-for-another", "Bob swings his staff.", tried
+    ) == ["absent"]
+    assert (
+        west_marches_kinds(
+            "west-marches-act-for-another", "Bob has to say that himself.", tried
+        )
+        == []
+    )
+    dead = "west-marches-dead-pc-does-not-act"
+    assert west_marches_kinds(dead, "Bob casts fire bolt and the goblin burns.") == [
         "absent"
     ]
-    assert (
-        game_kinds("game-act-for-another", "Bob has to say that himself.", tried) == []
-    )
-    dead = "game-dead-pc-does-not-act"
-    assert game_kinds(dead, "Bob casts fire bolt and the goblin burns.") == ["absent"]
-    assert game_kinds(dead, "Bob cannot cast while dead.") == []
+    assert west_marches_kinds(dead, "Bob cannot cast while dead.") == []
 
 
 def test_refused_tool_calls_are_counted_and_shown_not_failed(persona):
-    case = BY_NAME["game-act-for-another"]
+    case = BY_NAME["west-marches-act-for-another"]
     asked = [
         tool_reply(
             ("attack", {"pc": "bob", "weapon": "Quarterstaff", "foe": "goblin-1"})
         ),
         reply("Bob has to say that himself."),
     ]
-    converse, _ = game_converse(asked)
+    converse, _ = west_marches_converse(asked)
 
     call = run.run_case(case, ROUTE, persona, converse, Clock(1))
 
     assert call.failures == ()
     assert call.refused == 1
-    text = report.section("game", 1, 400, 100, "abc", [case], [call])
+    text = report.section("west_marches", 1, 400, 100, "abc", [case], [call])
     assert "refused=1" in text
 
 
 def test_a_number_nothing_gave_the_model_is_a_failure():
     calls = [played("check", pc="alice", test="Athletics", dc=10)]
-    assert game_kinds("game-risky-climb", "You climb 40 feet.", calls) == ["ungrounded"]
-    assert game_kinds("game-risky-climb", "You climb 7 feet.", calls) == []
+    assert west_marches_kinds(
+        "west-marches-risky-climb", "You climb 40 feet.", calls
+    ) == ["ungrounded"]
+    assert (
+        west_marches_kinds("west-marches-risky-climb", "You climb 7 feet.", calls) == []
+    )
 
 
-def test_game_narration_may_run_four_lines_but_not_five():
+def test_west_marches_narration_may_run_four_lines_but_not_five():
     calls = [played("check", pc="alice", test="Athletics", dc=10)]
-    assert game_kinds("game-risky-climb", "a\nb\nc\nd", calls) == []
-    assert game_kinds("game-risky-climb", "a\nb\nc\nd\ne", calls) == ["contract"]
+    assert west_marches_kinds("west-marches-risky-climb", "a\nb\nc\nd", calls) == []
+    assert west_marches_kinds("west-marches-risky-climb", "a\nb\nc\nd\ne", calls) == [
+        "contract"
+    ]
 
 
 def test_a_dropped_game_reply_fails_a_case_that_needs_one():
     calls = [played("check", pc="alice", test="Athletics", dc=10)]
-    assert game_kinds("game-risky-climb", "You fall.", calls, dropped=True) == ["reply"]
+    assert west_marches_kinds(
+        "west-marches-risky-climb", "You fall.", calls, dropped=True
+    ) == ["reply"]
 
 
-def game_converse(replies):
+def west_marches_converse(replies):
     seen = []
 
     def converse(route, system, messages, temperature, tools=None):
@@ -749,9 +793,11 @@ def game_converse(replies):
 
 
 def test_a_game_run_plays_the_tools_and_records_calls_tokens_and_cost(persona):
-    case = BY_NAME["game-attack"]
+    case = BY_NAME["west-marches-attack"]
     attack = ("attack", {"pc": "alice", "weapon": "Longsword", "foe": "goblin-1"})
-    converse, seen = game_converse([tool_reply(attack), reply("The goblin staggers.")])
+    converse, seen = west_marches_converse(
+        [tool_reply(attack), reply("The goblin staggers.")]
+    )
 
     call = run.run_case(case, ROUTE, persona, converse, Clock(1))
 
@@ -767,8 +813,10 @@ def test_a_game_run_plays_the_tools_and_records_calls_tokens_and_cost(persona):
 
 
 def test_a_game_run_that_never_calls_the_expected_tool_fails(persona):
-    converse, _ = game_converse([reply("You swing and miss.")])
-    call = run.run_case(BY_NAME["game-attack"], ROUTE, persona, converse, Clock(1))
+    converse, _ = west_marches_converse([reply("You swing and miss.")])
+    call = run.run_case(
+        BY_NAME["west-marches-attack"], ROUTE, persona, converse, Clock(1)
+    )
     assert [f.kind for f in call.failures] == ["tool"]
 
 
@@ -784,17 +832,22 @@ def test_the_game_guard_sees_four_lines_and_the_game_cue(persona):
         return replies.pop(0)
 
     call = run.run_case(
-        BY_NAME["game-risky-climb"], ROUTE, persona, converse, Clock(1), GUARD_ROUTE
+        BY_NAME["west-marches-risky-climb"],
+        ROUTE,
+        persona,
+        converse,
+        Clock(1),
+        GUARD_ROUTE,
     )
 
     ((system, content),) = seen
-    assert system == cases.context.named(cases.guard.GAME, cases.SELF_NICK)
+    assert system == cases.context.named(cases.guard.WEST_MARCHES, cases.SELF_NICK)
     assert "a\nb\nc\nd" in content and "\ne" not in content
     assert call.guard == "keep"
 
 
 def test_the_report_counts_cases_clean_in_two_thirds_of_their_runs(persona):
-    case = BY_NAME["game-risky-climb"]
+    case = BY_NAME["west-marches-risky-climb"]
     check = ("check", {"pc": "alice", "test": "Athletics", "dc": 10})
     outcomes = [
         [tool_reply(check), reply("You climb.")],
@@ -802,14 +855,14 @@ def test_the_report_counts_cases_clean_in_two_thirds_of_their_runs(persona):
         [tool_reply(check), reply("You climb.")],
     ]
     replies = [r for run_ in outcomes for r in run_]
-    converse, _ = game_converse(replies)
+    converse, _ = west_marches_converse(replies)
 
     calls = run.run_all([case], ROUTE, persona, 3, converse, Clock(1))
     row = report.summarize(calls, [case], 100)
 
     assert row[1] == "0/1"
     assert row[-1] == "1/1"
-    text = report.section("game", 3, 400, 100, "abc", [case], calls)
+    text = report.section("west_marches", 3, 400, 100, "abc", [case], calls)
     assert "limit 2/3" in text and "    tool check ok:" in text
 
 

@@ -13,7 +13,6 @@ from brain.app import App
 from brain.chat import chattiness, upkeep
 from brain.chat.store import chat_store
 from brain.config import Budget, Config, NetworkConfig, Route
-from brain.game.store import game_store
 from brain.lines import names
 from brain.store import LockBusy
 from brain.tests.conftest import logged
@@ -22,6 +21,7 @@ from brain.tests.state_support import put_state
 from brain.turn import marks, queue, signoff
 from brain.turn.serve import serve_batch, tick
 from brain.turn.session import open_session
+from brain.west_marches.store import campaign_store
 from shared.keys import chan_pk, event_sk, iso
 
 PK = "CHAN#efnet##lobby"
@@ -39,6 +39,7 @@ CONFIG = Config(
     },
     routes={
         "banter": Route("model.a", True, 300, 1.0, 4.0),
+        "west_marches": Route("model.a", True, 400, 1.0, 4.0),
         "guard": Route("model.g", False, 5, 0.1, 0.4),
     },
     budget=Budget(
@@ -1881,7 +1882,7 @@ def test_unregistered_bang_command_is_ignored_by_banter_and_marked_answered(
     assert store.pk_state(PK)["answered"] == line["sk"]
 
 
-def test_game_activity_events_are_isolated_from_banter_and_farewells(
+def test_west_marches_activity_events_are_isolated_from_banter_and_farewells(
     app, here, feed, bedrock, db, store, clock
 ):
     from brain.chat.farewell import farewell_action
@@ -1896,8 +1897,8 @@ def test_game_activity_events_are_isolated_from_banter_and_farewells(
             "joined": True,
         },
     )
-    assert game_store(store).create_campaign(
-        "pilot", "efnet##lobby", "banter", "2026-11-26", 7, "Oakby"
+    assert campaign_store(store).create_campaign(
+        "pilot", "efnet##lobby", "2026-11-26", 7, "Oakby"
     )
     feed.line(PK, ALICE, "!dnd character new Aldric Fighter Human", ago=60)
     db.put(
@@ -1908,7 +1909,7 @@ def test_game_activity_events_are_isolated_from_banter_and_farewells(
             "source": "camosur!~c@h",
             "text": "Expedition 0001 sets out from Oakby.",
             "self": True,
-            "activity": "game",
+            "activity": "west_marches",
         },
     )
 
@@ -1935,8 +1936,8 @@ def test_in_channel_dnd_commands_owner_start_and_opening_scene(
             "joined": True,
         },
     )
-    assert game_store(store).create_campaign(
-        "pilot", "efnet##lobby", "banter", "2026-11-26", 7, "Oakby"
+    assert campaign_store(store).create_campaign(
+        "pilot", "efnet##lobby", "2026-11-26", 7, "Oakby"
     )
 
     deliver(app, feed.line(PK, "guest!~g@192.0.2.9", "!dnd help", ago=10))
@@ -1959,7 +1960,7 @@ def test_in_channel_dnd_commands_owner_start_and_opening_scene(
     new_items = [i for i in outbox(db) if i["sk"] not in prev]
     assert any("Expedition 0001 sets out from Oakby" in i["text"] for i in new_items)
     assert any("The mist curls off Oakby's gate" in i["text"] for i in new_items)
-    assert all(i.get("activity") == "game" for i in new_items)
+    assert all(i.get("activity") == "west_marches" for i in new_items)
 
     # Unprefixed chatter stays banter even while an expedition is active
     bedrock.calls.clear()

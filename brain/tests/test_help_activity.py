@@ -3,8 +3,6 @@
 # ruff: noqa: F401, F811
 from brain.activities import ACTIVITIES, public_commands
 from brain.help.activity import HELP
-from brain.tests.game_support import open_campaign
-from brain.tests.test_game_turn import CAROL
 from brain.tests.test_handler import (
     ALICE,
     PK,
@@ -15,6 +13,8 @@ from brain.tests.test_handler import (
     feed,
     outbox,
 )
+from brain.tests.test_west_marches_turn import CAROL
+from brain.tests.west_marches_support import open_campaign
 
 OWNER = "erin!~erin@2001:db8:754:3c00::1"
 

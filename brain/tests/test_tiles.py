@@ -5,9 +5,9 @@ from botocore.exceptions import ClientError
 
 from brain.app import build
 from brain.config import Config
-from brain.game.store import game_store
-from brain.game.tiles import TILE_PROMPTS, ensure_tiles
 from brain.store import Store
+from brain.west_marches.store import campaign_store
+from brain.west_marches.tiles import TILE_PROMPTS, ensure_tiles
 
 
 def _config(usd_per_day: float = 1.0, usd_per_image: float = 0.04) -> Config:
@@ -72,8 +72,8 @@ def test_ensure_tiles_generates_once_and_caches(db):
     store = Store(db, clock=lambda: 1_700_000_000.0)
     app = build(_config(), store, object())
     store.put_channel("efnet", "#tavern", {"joined": True})
-    game_store(store).create_campaign(
-        "west", "efnet##tavern", "banter", "2026-12-01", 42, "Ashford"
+    campaign_store(store).create_campaign(
+        "west", "efnet##tavern", "2026-12-01", 42, "Ashford"
     )
 
     hrefs, files, hashes = ensure_tiles(
@@ -114,8 +114,8 @@ def test_ensure_tiles_respects_budget_and_falls_back_on_error(db):
     store = Store(db, clock=lambda: 1_700_000_000.0)
     app = build(_config(usd_per_day=0.10, usd_per_image=0.04), store, object())
     store.put_channel("efnet", "#tavern", {"joined": True})
-    game_store(store).create_campaign(
-        "west", "efnet##tavern", "banter", "2026-12-01", 42, "Ashford"
+    campaign_store(store).create_campaign(
+        "west", "efnet##tavern", "2026-12-01", 42, "Ashford"
     )
 
     hrefs, _files, _hashes = ensure_tiles(
@@ -136,8 +136,8 @@ def test_ensure_tiles_access_denied_marks_hard_budget(db):
     store = Store(db, clock=lambda: 1_700_000_000.0)
     app = build(_config(), store, object())
     store.put_channel("efnet", "#tavern", {"joined": True})
-    game_store(store).create_campaign(
-        "west", "efnet##tavern", "banter", "2026-12-01", 42, "Ashford"
+    campaign_store(store).create_campaign(
+        "west", "efnet##tavern", "2026-12-01", 42, "Ashford"
     )
 
     hrefs, _files, _hashes = ensure_tiles(

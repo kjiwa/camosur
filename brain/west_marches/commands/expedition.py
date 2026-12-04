@@ -1,0 +1,258 @@
+"""expeditions: propose, join, start, leave and end"""
+
+from dataclasses import replace
+
+from brain.commands.parse import number, owner, text
+from brain.commands.registry import (
+    PLAYER,
+    CommandError,
+    Context,
+    Post,
+    Reply,
+)
+from brain.west_marches import ACTIVITY, expedition, gm, guide, table
+from brain.west_marches.characters import Character
+from brain.west_marches.commands import DND_REGISTRY
+from brain.west_marches.commands.play import (
+    campaign_of,
+    character,
+    my_expedition,
+    refusing,
+)
+from brain.west_marches.expedition import (
+    ACTIVE,
+    DONE,
+    PROPOSED,
+    Expedition,
+    ExpeditionError,
+)
+from brain.west_marches.store import campaign_store
+
+NOT_IN_ONE = 'you are in no expedition; "!dnd expedition propose <goal...>" makes one'
+CHANGED = 'expeditions changed; "!dnd expedition list" shows them'
+
+
+def _id(n: int) -> str:
+    return f"{n:04d}"
+
+
+def _member_of(ctx: Context, campaign: str) -> Expedition:
+    exp = my_expedition(ctx, campaign)
+    if exp is None:
+        raise CommandError(NOT_IN_ONE)
+    return exp
+
+
+def _party_names(gs, campaign: str, party: tuple[str, ...]) -> str:
+    return ", ".join(gs.pc(campaign, h).get("name", h) for h in party)
+
+
+@DND_REGISTRY.command(
+    "expedition",
+    "list",
+    "",
+    "the proposed and active expeditions",
+    default=True,
+    audience=PLAYER,
+)
+def list_(ctx: Context) -> list[str]:
+    gs = campaign_store(ctx.store)
+    campaign = campaign_of(ctx, require_pc=False)
+    open_ones = [e for e in gs.expeditions(campaign).values() if e.status != DONE]
+    lines = [
+        f"{e.id}: {e.goal} [{e.status}] {_party_names(gs, campaign, e.party)}"
+        for e in sorted(open_ones, key=lambda e: e.id)
+    ]
+    return lines or ["no open expeditions"]
+
+
+@DND_REGISTRY.command(
+    "expedition",
+    "propose",
+    "<goal...>",
+    "propose an expedition and lead it",
+    types=(text,),
+    audience=PLAYER,
+)
+def propose(ctx: Context, goal: str) -> list[str]:
+    gs = campaign_store(ctx.store)
+    campaign = campaign_of(ctx)
+    others = list(gs.expeditions(campaign).values())
+    with refusing(ExpeditionError):
+        proposal = expedition.propose("", ctx.sender, goal, others)
+    created = gs.create_expedition(campaign, proposal)
+    return [
+        f'proposed expedition {created.id}: {created.goal}; others "!dnd expedition join {int(created.id)}"'
+    ]
+
+
+@DND_REGISTRY.command(
+    "expedition",
+    "join",
+    "<id>",
+    "join a proposed expedition",
+    types=(number,),
+    audience=PLAYER,
+)
+def join(ctx: Context, n: int) -> list[str]:
+    gs = campaign_store(ctx.store)
+    campaign = campaign_of(ctx)
+    exp = gs.expedition(campaign, _id(n))
+    if exp is None:
+        raise CommandError(f'no expedition {n}; "!dnd expedition list" shows them')
+    others = [e for e in gs.expeditions(campaign).values() if e.id != exp.id]
+    with refusing(ExpeditionError):
+        joined = expedition.join(exp, ctx.sender, others)
+    if not gs.save_expedition(campaign, joined, {}):
+        raise CommandError(CHANGED)
+    return [f"{character(ctx, campaign).name} joined expedition {exp.id}"]
+
+
+@DND_REGISTRY.command(
+    "expedition",
+    "leave",
+    "",
+    "leave your expedition; after the start you return to town with no xp from it",
+    audience=PLAYER,
+)
+def leave(ctx: Context) -> list[str]:
+    campaign = campaign_of(ctx)
+    exp = _member_of(ctx, campaign)
+    name = character(ctx, campaign).name
+    if exp.status == ACTIVE:
+        _leave_active(ctx, campaign, exp)
+        return [
+            f"{name} left expedition {exp.id} and is back in town with no xp from it"
+        ]
+    with refusing(ExpeditionError):
+        left = expedition.leave(exp, ctx.sender, ctx.clock.timestamp())
+    if not campaign_store(ctx.store).save_expedition(campaign, left, {}):
+        raise CommandError(CHANGED)
+    return [f"{name} left expedition {exp.id}"]
+
+
+def _bot_nick(ctx: Context) -> str:
+    net = ctx.network or ctx.config.default_network
+    return ctx.store.active_nick(net) or ctx.config.nicks_for(net)[0]
+
+
+def _leave_active(ctx: Context, campaign: str, exp: Expedition) -> None:
+    gs = campaign_store(ctx.store)
+    now = ctx.clock.timestamp()
+    home = {ctx.sender: replace(character(ctx, campaign), expedition=None)}
+    with ctx.store.transaction():
+        if exp.party == (ctx.sender,):
+            empty = replace(exp, party=(), leader="")
+            saved = gs.save_expedition(campaign, empty, home)
+            if saved:
+                table.bring_home(ctx.store, campaign, empty, now, author=_bot_nick(ctx))
+        else:
+            saved = gs.save_expedition(
+                campaign, expedition.leave(exp, ctx.sender, now), home
+            )
+    if not saved:
+        raise CommandError(CHANGED)
+
+
+def _proposed_for_start(ctx: Context, campaign: str, n: int | None) -> Expedition:
+    gs = campaign_store(ctx.store)
+    if n is not None:
+        exp = gs.expedition(campaign, _id(n))
+        if exp is None:
+            raise CommandError(f'no expedition {n}; "!dnd expedition list" shows them')
+        return exp
+    mine = my_expedition(ctx, campaign)
+    if mine is not None and mine.status == PROPOSED:
+        return mine
+    proposed = [e for e in gs.expeditions(campaign).values() if e.status == PROPOSED]
+    if len(proposed) == 1:
+        return proposed[0]
+    if not proposed:
+        raise CommandError(
+            'no proposed expeditions; "!dnd expedition propose <goal...>" makes one'
+        )
+    raise CommandError(
+        'multiple proposed expeditions; use "!dnd expedition start <id>"'
+    )
+
+
+@DND_REGISTRY.command(
+    "expedition",
+    "start",
+    "[id]",
+    "start a proposed expedition",
+    types=(number,),
+    audience=PLAYER,
+    owner_only=True,
+)
+def start(ctx: Context, n: int | None = None) -> Reply:
+    campaign = campaign_of(ctx, require_pc=False)
+    exp = _proposed_for_start(ctx, campaign, n)
+    gs = campaign_store(ctx.store)
+    pcs = {
+        handle: Character.from_item(item)
+        for handle, item in gs.campaign_pcs(campaign).items()
+        if handle in exp.party
+    }
+    with refusing(ExpeditionError):
+        active, away = expedition.start(exp, pcs, ctx.clock.timestamp())
+    if not gs.save_expedition(campaign, active, away):
+        raise CommandError(_blocked(ctx, campaign))
+    meta = gs.campaign(campaign)
+    channel = next(
+        (i["name"] for i in ctx.store.channel_items() if i.get("campaign") == campaign),
+        "",
+    )
+    posts = (
+        (
+            Post(
+                channel,
+                guide.expedition_started(
+                    active,
+                    meta.get("town", "town"),
+                    tuple(pcs[h].name for h in active.party if h in pcs),
+                ),
+                activity=ACTIVITY,
+            ),
+        )
+        if channel
+        else ()
+    )
+    return Reply([f"expedition {exp.id} started"], posts)
+
+
+def _blocked(ctx: Context, campaign: str) -> str:
+    running = gm.active(ctx.store, campaign)
+    if running is None:
+        return CHANGED
+    return f'expedition {running.id} is active; "!dnd expedition list" shows it'
+
+
+@DND_REGISTRY.command(
+    "expedition",
+    "end",
+    "",
+    "end the active expedition; the party returns to town with its xp",
+    audience=PLAYER,
+)
+def end(ctx: Context) -> list[str]:
+    is_owner = ctx.sender == owner(ctx)
+    campaign = campaign_of(ctx, require_pc=not is_owner)
+    exp = my_expedition(ctx, campaign)
+    if exp is None and is_owner:
+        exp = gm.active(ctx.store, campaign)
+    if exp is None:
+        raise CommandError(
+            'you are in no active expedition; "!dnd expedition list" shows them'
+        )
+    if exp.status != ACTIVE:
+        raise CommandError(
+            f'expedition {exp.id} has not started; "!dnd expedition leave" leaves it'
+        )
+    if not table.bring_home(
+        ctx.store, campaign, exp, ctx.clock.timestamp(), author=_bot_nick(ctx)
+    ):
+        raise CommandError(
+            f'expedition {exp.id} changed; "!dnd expedition list" shows it'
+        )
+    return [f"expedition {exp.id} ended; the party is back in town"]

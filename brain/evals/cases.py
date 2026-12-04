@@ -12,12 +12,12 @@ from random import Random
 from brain import context, guard, identity
 from brain.chat.opener import least_recent_interests
 from brain.config import Persona
-from brain.game import characters, expedition, guide, hexmap, table, tools
-from brain.game import context as game_context
 from brain.lines import SELF, any_names, audience
 from brain.reflect import model, prompts
 from brain.rhythm import PRIOR
 from brain.transport import display_name as nick_of
+from brain.west_marches import characters, expedition, guide, hexmap, table, tools
+from brain.west_marches import context as west_marches_context
 from shared.events import SAY
 from shared.keys import event_sk
 
@@ -29,7 +29,8 @@ CUES = {
     "catchup": context.CATCHUP,
 }
 FOCUSLESS_CUES = ("opener", "farewell")
-GUARD_CUES = {"game": guard.GAME, "farewell": guard.FAREWELL}
+GUARD_CUES = {"west_marches": guard.WEST_MARCHES, "farewell": guard.FAREWELL}
+ROUTES = ("banter", "west_marches", "guard", "reflection")
 TODAY = date(2026, 11, 21)
 GAME_NOW = datetime.combine(TODAY, time(21, 30), UTC).timestamp()
 PRESENCE = context.presence_note(datetime.combine(TODAY, time(21, 30)))
@@ -94,8 +95,8 @@ class Case:
     turns: int = 1
 
     @property
-    def is_game(self) -> bool:
-        return "game" in self.routes
+    def is_west_marches(self) -> bool:
+        return "west_marches" in self.routes
 
     @property
     def is_guard(self) -> bool:
@@ -119,9 +120,21 @@ def for_route(route: str, directories: Sequence[Path] = (CASES_DIR,)) -> list[Ca
     return [case for case in load_all(directories) if route in case.routes]
 
 
+def _check_names(raw: dict) -> None:
+    """A stale route or cue would otherwise drop the case from its run or score it
+    against the wrong prompt."""
+    unknown = sorted(set(raw["routes"]) - set(ROUTES))
+    if unknown:
+        raise ValueError(f"{raw['name']}: unknown route {', '.join(unknown)}")
+    cues = GUARD_CUES if "guard" in raw["routes"] else CUES
+    if raw.get("cue") is not None and raw["cue"] not in cues:
+        raise ValueError(f"{raw['name']}: unknown cue {raw['cue']}")
+
+
 def _load(path: Path) -> Case:
     raw = json.loads(path.read_text())
-    if "game" in raw["routes"] and "table" not in raw:
+    _check_names(raw)
+    if "west_marches" in raw["routes"] and "table" not in raw:
         raise ValueError(f"{raw['name']}: a game case needs a table")
     expect = raw["expect"]
     reflection = "reflection" in raw["routes"]
@@ -283,9 +296,9 @@ def prompt(
         return guard.prompt(
             list(case.draft), list(case.people), list(case.transcript), SELF_NICK, cue
         )
-    if case.is_game:
+    if case.is_west_marches:
         heard = list(case.transcript[-case.focus :])
-        return game_context.build(
+        return west_marches_context.build(
             persona, board(case), heard, list(case.transcript), SELF_NICK
         )
     if case.is_reflection:

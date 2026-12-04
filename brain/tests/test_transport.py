@@ -92,24 +92,26 @@ def test_only_transport_module_imports_camosur_irc_in_brain():
     assert offenders == []
 
 
-def test_only_game_package_imports_brain_game_in_brain():
+def test_only_west_marches_package_imports_brain_west_marches_in_brain():
     brain_root = Path(__file__).resolve().parents[1]
     offenders: list[str] = []
     for path in sorted(brain_root.rglob("*.py")):
         rel = path.relative_to(brain_root)
-        if rel.parts[0] in ("game", "tests", "evals"):
+        if rel.parts[0] in ("west_marches", "tests", "evals"):
             continue
         tree = ast.parse(path.read_text(), filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 if any(
-                    alias.name == "brain.game" or alias.name.startswith("brain.game.")
+                    alias.name == "brain.west_marches"
+                    or alias.name.startswith("brain.west_marches.")
                     for alias in node.names
                 ):
                     offenders.append(rel.as_posix())
             elif isinstance(node, ast.ImportFrom):
                 if node.module and (
-                    node.module == "brain.game" or node.module.startswith("brain.game.")
+                    node.module == "brain.west_marches"
+                    or node.module.startswith("brain.west_marches.")
                 ):
                     offenders.append(rel.as_posix())
     assert offenders == []

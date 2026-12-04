@@ -283,10 +283,10 @@ def test_load_activities_orders_entry_points_before_chat_and_skips_broken(
     from types import SimpleNamespace
 
     from brain.activity import CommandSpec
-    from brain.game.activity import GAME
     from brain.seen import SEEN
     from brain.slap import SLAP
     from brain.weather import WEATHER
+    from brain.west_marches.activity import WEST_MARCHES
 
     class Extra:
         commands = (CommandSpec(("!extra",)), CommandSpec(("!secret",), hidden=True))
@@ -327,7 +327,7 @@ def test_load_activities_orders_entry_points_before_chat_and_skips_broken(
         "entry_points",
         lambda group: [
             Ep("broken", fail=True),
-            Ep("dup", value=GAME),
+            Ep("dup", value=WEST_MARCHES),
             Ep("chat", value=CHAT),
             Ep("extra", value=extra),
         ],
@@ -336,7 +336,7 @@ def test_load_activities_orders_entry_points_before_chat_and_skips_broken(
 
     with caplog.at_level("ERROR", logger="brain"):
         loaded = activities.load_activities()
-    assert loaded == (HELP, GAME, SLAP, SEEN, WEATHER, extra, CHAT)
+    assert loaded == (HELP, WEST_MARCHES, SLAP, SEEN, WEATHER, extra, CHAT)
     assert activities.public_commands(loaded) == (
         "!help",
         "!dnd",

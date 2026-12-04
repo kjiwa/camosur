@@ -35,7 +35,7 @@ DROP the reply if any line:
 
 KEEP everything else: ordinary chat, including {context.NICK_PLACEHOLDER} answering a question about its own job, life or background (those rules cover other people, not {context.NICK_PLACEHOLDER}'s own), rivalry teasing about benchmarks, builds, code or taste, and warm, sincere check-ins."""
 
-GAME = f"""\
+WEST_MARCHES = f"""\
 {HEADER} The drafted reply is the game master narrating a West Marches game in the channel. Real-life rules below apply to real people only, never to fictional characters or monsters.
 
 DROP the reply if any line:

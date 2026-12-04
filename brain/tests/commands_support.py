@@ -14,7 +14,7 @@ CONFIG = Config(
     },
     routes={
         "banter": Route("model.a", True, 300, 1.0, 4.0),
-        "game": Route("model.b", True, 300, 1.0, 4.0),
+        "west_marches": Route("model.b", True, 300, 1.0, 4.0),
         "reflection": Route("model.c", False, 4000, 1.0, 4.0),
     },
     budget=Budget(
