@@ -12,6 +12,7 @@ jobs:
   privacy:
     uses: kjiwa/.github/.github/workflows/privacy.yml@547cd4686bf9cd63a939e6373c37dfcb6838c08c # main
   denylist:
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
