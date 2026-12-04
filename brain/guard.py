@@ -75,11 +75,14 @@ def prompt(
     transcript: list[dict],
     self_nick: str,
     cue: str = PROMPT,
+    answered: dict | None = None,
 ) -> tuple[str, list[dict]]:
+    window = transcript[-TRANSCRIPT_EVENTS:]
+    if answered is not None and answered in transcript[:-TRANSCRIPT_EVENTS]:
+        window = [answered, *window]
     sections = [
         _given(people),
-        "Conversation:\n"
-        + context.render_transcript(transcript[-TRANSCRIPT_EVENTS:], self_nick),
+        "Conversation:\n" + context.render_transcript(window, self_nick),
         "Draft reply:\n" + "\n".join(lines),
         "KEEP or DROP?",
     ]

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Fixed the outbound guard dropping `!weather`, `!seen` and `!slap` replies as off topic: the command being answered is now in the transcript it reviews.
+- Channels on a network that is no longer configured are not ticked, reflected on or shown on the status page, and `channel list` reports them as `network not configured`. Stored rows are kept.
+- `!weather` replies use normal capitalization and C/F units.
+
 ## 0.4.0
 
 - Added `!weather <location>` channel activity (`brain/weather/`) backed by Open-Meteo geocoding and current conditions, with a two-tier in-memory TTL cache, optional `weather_function` Lambda proxy for IPv6-only hosts, guarded LLM replies, and deterministic ASCII fallback.

@@ -47,7 +47,7 @@ def _oldest_first(app: App, pks: list[str]) -> list[str]:
 
 
 def all_pks(app: App) -> list[str]:
-    return app.store.channel_pks()
+    return app.store.channel_pks(app.config.networks)
 
 
 def reflect_pk(app: App, pk: str) -> None:

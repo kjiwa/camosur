@@ -197,6 +197,13 @@ def test_channels_report_chattiness_campaign_and_line_times(store):
     )
 
 
+def test_a_channel_on_an_unconfigured_network_is_not_listed(store):
+    seed_channel(store, "#a")
+    store.put_channel("tilde", "#bots", {"joined": True})
+    rows = build(store)["channels"]["rows"]
+    assert [row["label"] for row in rows] == ["#a"]
+
+
 def test_a_channel_on_another_network_does_not_borrow_events(store):
     seed_channel(store, "#a")
     store.db.put(

@@ -219,6 +219,17 @@ def test_with_no_stored_schedule_camosur_never_arrives_on_its_own(
     assert bedrock.calls == []
 
 
+def test_channels_on_unconfigured_networks_are_not_ticked_or_chatty(app, db, caplog):
+    pk = "CHAN#tilde##bots"
+    db.put(pk, "META", {"network": "tilde", "name": "#bots", "joined": True})
+
+    tick(app)
+
+    assert "tick channels=1 " in logged(caplog)
+    assert open_session(app, pk, 60, 10).chattiness == 0
+    assert open_session(app, PK, 60, 10).chattiness == 3
+
+
 def test_a_stored_one_off_window_lets_a_tick_arrive_outside_the_weekly_ones(
     app, db, clock, store
 ):

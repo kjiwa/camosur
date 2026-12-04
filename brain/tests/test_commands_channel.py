@@ -96,6 +96,21 @@ def test_multi_network_channel_commands_and_ambiguity(store):
     ]
 
 
+def test_channel_list_marks_a_network_that_is_not_configured(store):
+    store.put_channel("efnet", "#bots", {"joined": True})
+    store.put_channel("tilde", "#bots", {"joined": True})
+    assert ask(store, "channel list") == [
+        "efnet/#bots: joined, chattiness 3 normal, no campaign",
+        "tilde/#bots: network not configured, chattiness 3 normal, no campaign",
+    ]
+    store.put_channel("tilde", "#bots", {"joined": False})
+    store.put_channel("efnet", "#bots", {"joined": False})
+    store.db.delete("CHAN#efnet##bots", "META")
+    assert ask(store, "channel list") == [
+        "tilde/#bots: parted, network not configured, chattiness 3 normal, no campaign"
+    ]
+
+
 def test_channel_calendars_and_timezone_commands(store):
     from dataclasses import replace
 

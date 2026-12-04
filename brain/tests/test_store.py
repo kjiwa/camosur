@@ -172,10 +172,21 @@ def test_channels_are_joined_only_keyed_by_folded_name(store, db):
         {"network": "efnet", "name": "#dflt", "joined": True},
     )
 
-    assert store.channels() == {
+    assert store.channels(("efnet",)) == {
         "efnet##den{": {"network": "efnet", "name": "#Den[", "chattiness": 2},
         "efnet##dflt": {"network": "efnet", "name": "#dflt", "chattiness": 3},
     }
+
+
+def test_channels_on_unconfigured_networks_are_not_live(store):
+    store.put_channel("efnet", "#a", {"joined": True})
+    store.put_channel("tilde", "#bots", {"joined": True})
+
+    assert [i["name"] for i in store.joined_items(("efnet",))] == ["#a"]
+    assert list(store.channels(("efnet",))) == [channel_id("efnet", "#a")]
+    assert store.channel_pks(("efnet",)) == [chan_pk("efnet", "#a")]
+    assert len(store.channel_pks(("efnet", "tilde"))) == 2
+    assert len(store.channel_items()) == 2
 
 
 def test_update_presence_and_runtime_and_pk_state(store):
@@ -294,7 +305,8 @@ def test_a_channel_without_chattiness_gets_the_default_level(store, db):
     )
 
     assert (
-        store.channels()[channel_id("efnet", "#d")]["chattiness"] == chattiness.DEFAULT
+        store.channels(("efnet",))[channel_id("efnet", "#d")]["chattiness"]
+        == chattiness.DEFAULT
     )
 
 

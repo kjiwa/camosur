@@ -4,6 +4,14 @@ from brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_session
 from brain.turn.transcript import transcript_for
 
 
+def test_transcript_for_keeps_the_command_being_answered(app, feed):
+    heard = feed.line(PK, ALICE, "!weather 73834", ago=5)
+    session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
+
+    texts = [e["text"] for e in transcript_for(session, heard)]
+    assert texts == ["!weather 73834"]
+
+
 def test_transcript_for_respects_session_ignore_prefixes(app, feed):
     app.config.networks["efnet"] = app.config.networks["efnet"].__class__(
         "efnet",

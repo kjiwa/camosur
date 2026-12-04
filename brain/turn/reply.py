@@ -185,6 +185,7 @@ def check_guard(
         scene.transcript,
         session.nick,
         cue,
+        scene.last,
     )
     reason = ""
     try:

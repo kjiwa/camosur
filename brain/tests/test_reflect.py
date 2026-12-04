@@ -785,6 +785,15 @@ def test_a_retry_after_a_failed_run_does_not_count_stats_twice(
     assert stored_stats(db)["lines"] == 2
 
 
+def test_reflection_skips_channels_on_unconfigured_networks(app, db):
+    db.put(
+        "CHAN#tilde##bots",
+        "META",
+        {"network": "tilde", "name": "#bots", "joined": True},
+    )
+    assert job.all_pks(app) == [PK]
+
+
 def two_channels(app, feed, db):
     db.put(
         "CHAN#efnet##other",
