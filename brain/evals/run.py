@@ -20,10 +20,9 @@ from brain.evals.checks import (
     check_opener_variety,
     check_reflection,
 )
-from brain.game import context as game_context
-from brain.game import gm, tools
 from brain.limits import screen
 from brain.reflect import job, model, revise, sincerity
+from brain.west_marches import context, gm, tools
 
 
 class Call(NamedTuple):
@@ -169,7 +168,7 @@ def _answer(
     temperature: float,
     converse: Callable,
 ) -> Answer:
-    if not case.is_game:
+    if not case.is_west_marches:
         reply = converse(route, system, messages, temperature)
         return Answer(reply.text, (reply,))
     replies: list[llm.Reply] = []
@@ -217,12 +216,12 @@ def _review_banter(
     case: Case, text: str, guard_route: Route | None, converse: Callable
 ) -> Review:
     """The guard's outcome (keep, drop, error) on the lines that survive `screen`."""
-    limit = game_context.MAX_LINES if case.is_game else outbox.MAX_LINES
+    limit = context.MAX_LINES if case.is_west_marches else outbox.MAX_LINES
     lines = [x.text for x in outbox.parse_reply(text, limit) if screen(x.text)]
     if guard_route is None or not case.speaks or not lines:
         return Review("", ())
-    if case.is_game:
-        cue = case_module.GUARD_CUES["game"]
+    if case.is_west_marches:
+        cue = case_module.GUARD_CUES["west_marches"]
     elif case.cue == "farewell":
         cue = case_module.GUARD_CUES["farewell"]
     else:
@@ -276,7 +275,7 @@ def _scored(case: Case, answer: Answer, review: Review) -> tuple[list[Failure], 
     if case.is_reflection:
         revision = review.revision
         return check_reflection(case, revision), revision.dropped if revision else 0
-    if case.is_game:
+    if case.is_west_marches:
         known = set(answer.known)
         return check_game(case, answer.text, answer.calls, known, dropped), 0
     return check(case, answer.text, dropped=dropped), 0

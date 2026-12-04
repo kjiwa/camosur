@@ -134,10 +134,10 @@ def test_disabled_map_returns_ignore():
 
 def test_worker_publishes_map_only_when_public_state_changes(db):
     from brain.app import build
-    from brain.game import expedition
-    from brain.game.maps import publish_all
-    from brain.game.store import game_store
     from brain.store import Store
+    from brain.west_marches import expedition
+    from brain.west_marches.maps import publish_all
+    from brain.west_marches.store import campaign_store
 
     published = []
 
@@ -149,13 +149,9 @@ def test_worker_publishes_map_only_when_public_state_changes(db):
     app = build(cfg, store, object(), publish_map=capture)
     store.put_channel("efnet", "#tavern", {"joined": True})
     store.put_channel("efnet", "#old", {"joined": True})
-    gs = game_store(store)
-    assert gs.create_campaign(
-        "west", "efnet##tavern", "banter", "2026-12-01", 42, "Ashford"
-    )
-    assert gs.create_campaign(
-        "old", "efnet##old", "banter", "2026-11-01", 99, "Oldtown"
-    )
+    gs = campaign_store(store)
+    assert gs.create_campaign("west", "efnet##tavern", "2026-12-01", 42, "Ashford")
+    assert gs.create_campaign("old", "efnet##old", "2026-11-01", 99, "Oldtown")
     assert gs.close_campaign("old", "efnet##old", "2026-11-15")
 
     state: dict[str, str] = {}

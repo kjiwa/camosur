@@ -81,12 +81,12 @@ def test_prompt_names_the_configured_nick():
 
 
 def test_the_game_cue_shares_the_real_life_rules_and_keeps_the_fiction():
-    assert guard.REAL_LIFE in guard.PROMPT and guard.REAL_LIFE in guard.GAME
-    assert "wounds, death" in guard.GAME
-    assert "real people only" in guard.GAME
+    assert guard.REAL_LIFE in guard.PROMPT and guard.REAL_LIFE in guard.WEST_MARCHES
+    assert "wounds, death" in guard.WEST_MARCHES
+    assert "real people only" in guard.WEST_MARCHES
     assert "wounds, death" not in guard.PROMPT
-    system, _ = guard.prompt(["x"], [], TRANSCRIPT, "camosur", guard.GAME)
-    assert system == context.named(guard.GAME, "camosur")
+    system, _ = guard.prompt(["x"], [], TRANSCRIPT, "camosur", guard.WEST_MARCHES)
+    assert system == context.named(guard.WEST_MARCHES, "camosur")
 
 
 def test_the_farewell_cue_shares_the_real_life_rules_and_drops_repeat_goodbyes():

@@ -1,7 +1,7 @@
 import xml.etree.ElementTree as ET
 
-from brain.game import mapsvg
-from brain.game.hexmap import FEATURES, TERRAIN
+from brain.west_marches import mapsvg
+from brain.west_marches.hexmap import FEATURES, TERRAIN
 
 
 def _relative_luminance(hex_color: str) -> float:

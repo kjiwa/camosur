@@ -27,7 +27,7 @@ camosur = "runner.main:cli"
 
 [project.entry-points."camosur.activities"]
 help = "brain.help.activity:HELP"
-game = "brain.game.activity:GAME"
+west_marches = "brain.west_marches.activity:WEST_MARCHES"
 slap = "brain.slap.activity:SLAP"
 seen = "brain.seen.activity:SEEN"
 weather = "brain.weather.activity:WEATHER"
@@ -43,7 +43,7 @@ include = ["camosur*", "brain*", "relay*", "runner*", "shared*"]
 exclude = ["*.tests", "*.tests.*"]
 
 [tool.setuptools.package-data]
-brain = ["persona.example.toml", "game/srd/*.json"]
+brain = ["persona.example.toml", "west_marches/srd/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["camosur", "relay", "shared", "scripts", "brain", "runner"]

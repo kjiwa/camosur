@@ -5,10 +5,9 @@ from typing import NamedTuple
 
 from brain import guard, outbox
 from brain.evals.cases import Case
-from brain.game import context as game_context
-from brain.game import gm
 from brain.limits import screen
 from brain.reflect import model
+from brain.west_marches import context, gm
 
 MAX_LINE_BYTES = 400
 POLL_PATTERN = re.compile(
@@ -47,7 +46,7 @@ def check_game(
 ) -> list[Failure]:
     """Scores a game turn: the narration like a banter reply, at the game's line cap,
     plus the tools it had to call and numbers no tool or prompt gave it. `dropped` means the guard discarded the narration."""
-    limit = game_context.MAX_LINES
+    limit = context.MAX_LINES
     lines = [] if dropped else outbox.parse_reply(text, limit)
     kept = [line.text for line in lines if screen(line.text)]
     failures = _contract(text, limit)

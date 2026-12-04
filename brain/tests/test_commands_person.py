@@ -1,15 +1,15 @@
 import pytest
 
 from brain.commands.person import _place
-from brain.game import expedition
-from brain.game.characters import build
-from brain.game.srd import SRD_DIR, Srd
-from brain.game.store import game_store
 from brain.tests.commands_support import (
     add_person,
     ask,
     seen_at,
 )
+from brain.west_marches import expedition
+from brain.west_marches.characters import build
+from brain.west_marches.srd import SRD_DIR, Srd
+from brain.west_marches.store import campaign_store
 
 SRD = Srd.load(SRD_DIR)
 
@@ -185,10 +185,10 @@ def test_person_forget_keeps_masks_and_directives(store):
 
 
 def _pc_world(store):
-    gs = game_store(store)
+    gs = campaign_store(store)
     item = build(SRD, "Ada", "Human", "Fighter").item()
     store.put_channel("efnet", "#west", {"joined": True})
-    gs.create_campaign("open", "efnet##west", "game", "2026-11-20", 1, "Oakby")
+    gs.create_campaign("open", "efnet##west", "2026-11-20", 1, "Oakby")
     for campaign in ("open", "shut"):
         for handle in ("bob", "carol"):
             gs.create_pc(campaign, handle, item)
@@ -198,7 +198,7 @@ def _pc_world(store):
 
 
 def test_person_rm_removes_characters_pointers_and_expedition_seats(store):
-    gs = game_store(store)
+    gs = campaign_store(store)
     add_person(store)
     exp = _pc_world(store)
     ask(store, "person rm bob")
@@ -209,7 +209,7 @@ def test_person_rm_removes_characters_pointers_and_expedition_seats(store):
 
 
 def test_person_forget_clears_characters_and_keeps_masks(store):
-    gs = game_store(store)
+    gs = campaign_store(store)
     add_person(store)
     _pc_world(store)
     ask(store, "person forget bob")
@@ -219,7 +219,7 @@ def test_person_forget_clears_characters_and_keeps_masks(store):
 
 
 def test_person_rm_is_one_transaction(store, monkeypatch):
-    gs = game_store(store)
+    gs = campaign_store(store)
     add_person(store)
     _pc_world(store)
     real = store.delete_items

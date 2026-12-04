@@ -1,0 +1,183 @@
+"""The GM's prompt: the persona's voice, the rules of the table and the table's state.
+
+No life notes or directives: the GM knows the party, the map and the expedition's own talk.
+"""
+
+from brain import context, outbox
+from brain.config import Persona
+from brain.limits import LIMITS
+from brain.west_marches import hexmap
+from brain.west_marches.characters import ALIVE, DYING, Character
+from brain.west_marches.table import Table, srd
+
+MAX_LINES = 4
+TALK_LINES = 30
+LOG_LINES = 10
+RULES = f"""\
+You are the game master of a West Marches table, running an expedition in this IRC channel. The rules live in tools, not in your head:
+- Every roll, hit, wound, spell, rest, move, encounter and search goes through a tool. Never invent a roll, a result or a stat.
+- XP from defeated foes is pooled in the expedition pot and awarded only upon safe return to town; never narrate XP as gained or level-ups mid-expedition.
+- State no number that a tool result or the table below did not give you.
+- Act only for the players whose lines you are answering. Never decide what another player's character does. A dead or dying character does not act.
+- Call the tools an action needs first, then answer once with what happened. Foes act on their turn with foe_attack.
+- Set DCs: 10 easy, 15 moderate, 20 hard.
+- A trap or hazard: first call check with a saving throw ("dex save", "con save") for each character it threatens, and only then call damage for those who fail. Never call damage for a trap without its save.
+- Call encounter only when the story brings danger, never to fill a pause. If a tool refuses a call, change it or answer without it; do not repeat a refused call.
+- If a player gives a vague prompt (such as "roll"), frame the immediate stakes and offer two or three concrete options for what to roll or do next.
+- Answer in plain ASCII text, at most {MAX_LINES} short lines, with no markup and no /me. Name characters by their character name (or a player by their plain nick only when addressing them out of character; never wrap a nick in angle brackets such as <carol>). Stay in the fiction; a grim joke after a bad roll is welcome. Reply {outbox.SILENCE} if there is nothing to say."""
+
+
+def _system(persona: Persona, self_nick: str | None = None) -> str:
+    return "\n\n".join(
+        part
+        for part in [
+            context.identity(persona, self_nick),
+            persona.west_marches,
+            LIMITS,
+            RULES,
+        ]
+        if part
+    )
+
+
+def build_opening(
+    persona: Persona,
+    table: Table,
+    town_name: str,
+    rumors: list[str],
+    max_context_tokens: int | None = None,
+    self_nick: str | None = None,
+) -> tuple[str, list[dict]]:
+    """Prompt for the GM's opening scene right as an expedition leaves town."""
+    system = _system(persona, self_nick)
+    exp = table.expedition
+    rumor_block = (
+        "Rumors heard in town:\n" + "\n".join(f"- {r}" for r in rumors)
+        if rumors
+        else ""
+    )
+    parts = [
+        f"Expedition {exp.id} just set out from {town_name}: {exp.goal}",
+        _here(table),
+        "Party:\n" + "\n".join(_character(c) for c in table.pcs.values()),
+        rumor_block,
+        (
+            f"Set the opening scene in 2 to {MAX_LINES} short lines as the party "
+            f"steps out from {town_name}. Ground it in the goal, surroundings and "
+            "rumors, and end with a concrete hook inviting the players to act "
+            "(using !dnd <action>). Do not invent rolls or numbers."
+        ),
+    ]
+    message = "\n\n".join(p for p in parts if p)
+    if max_context_tokens is not None:
+        message = context.fit_events(
+            system, lambda _ev: message, [], 0, max_context_tokens
+        )
+    return system, [{"role": "user", "content": message}]
+
+
+def build(
+    persona: Persona,
+    table: Table,
+    heard: list[dict],
+    talk: list[dict],
+    self_nick: str,
+    max_context_tokens: int | None = None,
+) -> tuple[str, list[dict]]:
+    """`heard` are the lines being answered, `talk` the expedition's own recent lines."""
+    system = _system(persona, self_nick)
+    exp = table.expedition
+    head = [
+        f"Expedition {exp.id}: {exp.goal}",
+        _here(table),
+        _foes(table),
+        "Party:\n" + "\n".join(_character(c) for c in table.pcs.values()),
+        _results(table),
+    ]
+    tail = "Lines to answer:\n" + context.render_transcript(heard, self_nick)
+
+    def render_body(talk_events: list[dict]) -> str:
+        sections = [
+            *head,
+            "Table talk:\n"
+            + context.render_transcript(talk_events, self_nick, TALK_LINES),
+            tail,
+        ]
+        return "\n\n".join(s for s in sections if s)
+
+    message = context.fit_events(
+        system, render_body, talk, TALK_LINES, max_context_tokens
+    )
+    return system, [{"role": "user", "content": message}]
+
+
+def _here(table: Table) -> str:
+    at = table.expedition.hex
+    if at == hexmap.TOWN_HEX:
+        place = "the town hex, where the map begins"
+    else:
+        place = _hex(table.hexes[at]) + f", ring {hexmap.distance(at)} from town"
+    around = ", ".join(
+        f"{heading} {_label(table.hexes.get(neighbour))}"
+        for heading, neighbour in hexmap.neighbours(*at).items()
+    )
+    return f"The party is at {at[0]},{at[1]}: {place}.\nAround: {around}."
+
+
+def _hex(item: dict) -> str:
+    feature = f", {item['feature']}" if item["feature"] else ""
+    notes = item.get("notes", [])
+    shown = f"; notes: {'; '.join(notes)}" if notes else ""
+    return hexmap.TERRAIN_NAMES[item["terrain"]] + feature + shown
+
+
+def _label(item: dict | None) -> str:
+    return hexmap.TERRAIN_NAMES[item["terrain"]] if item else "unexplored"
+
+
+def _foes(table: Table) -> str:
+    if not table.expedition.foes:
+        return "Foes: none standing."
+    lines = []
+    for foe in table.expedition.foes:
+        monster = srd().monsters[foe["name"]]
+        attacks = ", ".join(a["name"] for a in monster["attacks"])
+        lines.append(
+            f"- {foe['id']}: {foe['name']} hp {foe['hp']}/{foe['hp_max']}, "
+            f"AC {monster['ac']}, attacks: {attacks}"
+        )
+    return "Foes:\n" + "\n".join(lines)
+
+
+def _character(c: Character) -> str:
+    scores = " ".join(f"{k} {v}" for k, v in c.abilities.items())
+    parts = [
+        f"{c.name}, {c.race} {c.class_} level {c.level}, "
+        f"hp {c.hp}/{c.hp_max}, AC {c.ac}, {scores}"
+    ]
+    if c.status != ALIVE:
+        parts.append(_condition(c))
+    if c.slots:
+        parts.append("spell slots " + "/".join(map(str, c.slots)))
+    if c.spells:
+        parts.append("spells " + ", ".join(c.spells))
+    left = [f"{name} {n}" for name, n in c.uses.items()]
+    if left:
+        parts.append("uses left: " + ", ".join(left))
+    parts.append("carries " + ", ".join(_item(n, q) for n, q in c.gear.items()))
+    return "- " + "; ".join(parts)
+
+
+def _condition(c: Character) -> str:
+    if c.status != DYING:
+        return c.status
+    return f"dying, {c.death_successes} death saves made and {c.death_failures} failed"
+
+
+def _item(name: str, quantity: int) -> str:
+    return name if quantity == 1 else f"{name} x{quantity}"
+
+
+def _results(table: Table) -> str:
+    log = table.expedition.log[-LOG_LINES:]
+    return "Results so far:\n" + "\n".join(f"- {line}" for line in log) if log else ""

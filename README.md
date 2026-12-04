@@ -52,7 +52,7 @@ camosur run
 
 ## Models and evals
 
-`camosur` routes each job to a named model slot (`banter`, `guard`, `reflection`, and `game`). Small models handle the non-GM routes well; the West Marches GM route is more demanding.
+`camosur` routes each job to a named model slot (`banter`, `guard`, `reflection`, and `west_marches`). Small models handle the non-GM routes well; the West Marches GM route is more demanding.
 
 Results from the fictional public eval suite (`brain/evals/results/2026-12-03.md`, 3 runs per case, projected at 100 calls/day):
 
@@ -61,9 +61,9 @@ Results from the fictional public eval suite (`brain/evals/results/2026-12-03.md
 | `guard` | `us.amazon.nova-lite-v1:0` | 10/10 | 10/10 | 30/30 | 0.07 |
 | `banter` | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 9/10 | 10/10 | 36/36 | 2.34 |
 | `reflection` | `us.amazon.nova-pro-v1:0` | 6/6 | 6/6 | 18/18 | 3.12 |
-| `game` | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 4/8 | 4/8 | 24/24 | 17.58 |
+| `west_marches` | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 4/8 | 4/8 | 24/24 | 17.58 |
 
-Note: `game` is currently below gate on Haiku 4.5 (4/8 cases); evaluate a stronger model before relying on it for West Marches sessions.
+Note: `west_marches` is currently below gate on Haiku 4.5 (4/8 cases); evaluate a stronger model before relying on it for West Marches sessions.
 
 Run the eval suite against any candidate model:
 
@@ -80,7 +80,7 @@ For a self-hosted AWS deployment (single Spot EC2 instance over IPv6, Litestream
 See [docs/architecture.md](docs/architecture.md) for process topology, message dispatch, and deployment diagrams.
 
 - **Chat** (`brain/chat/`): Presence windows, measured channel rhythm, burst holding, thread-aware addressing, catch-up remarks, conversation openers, link title fetching, optional cultural calendar awareness (`US`, `CA`, `GB`, `AU`, `INTL`) and per-channel timezones, outbound safety guard (`KEEP`/`DROP`), daily and monthly spend caps, and nightly reflection (`brain/reflect/`). Turn rules evaluate in order (`away`, `hard`, `summon`, `answer`, `quiet`, `held`, `queued`, `other`, `engaged`, `unprompted`), and periodic ticks evaluate `backlog`, `catchup`, and `opener`.
-- **West Marches** (`brain/game/`): SRD 5.1 rules core (Fighter, Rogue, Cleric, Wizard to level 5; four races; spells to 3rd level; ~20 monsters), seeded hex map with SVG/HTML rendering, expeditions, and shared journal. Players interact in-channel via `!dnd`.
+- **West Marches** (`brain/west_marches/`): SRD 5.1 rules core (Fighter, Rogue, Cleric, Wizard to level 5; four races; spells to 3rd level; ~20 monsters), seeded hex map with SVG/HTML rendering, expeditions, and shared journal. Players interact in-channel via `!dnd`.
 - **Slap** (`brain/slap/`): `!slap <nick>` and `!slap <nick> with <item>` with configurable trout chance and cooldown.
 - **Seen** (`brain/seen/`): `!seen <nick>` reports per-channel last-seen activity (channel-only, never leaking DMs, other channels, hostmasks, or memory notes).
 - **Weather** (`brain/weather/`): `!weather <location>` looks up current conditions via Open-Meteo (with two-tier caching, optional Lambda proxy for IPv6-only hosts, guarded LLM replies, and deterministic fallback).

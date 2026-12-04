@@ -7,8 +7,8 @@ from brain import outbox
 from brain.chat import chattiness
 from brain.chat.schedule import Span, Week
 from brain.chat.store import chat_store
-from brain.game.store import game_store
 from brain.store import LOCK_SECONDS, LockBusy
+from brain.west_marches.store import campaign_store
 from shared.keys import chan_pk, channel_id, iso
 
 ZONE = ZoneInfo("America/Los_Angeles")
@@ -337,20 +337,14 @@ def test_put_notes_writes_the_person_notes(store):
 
 
 def test_campaign_create_refuses_a_second_campaign_on_a_channel(store):
-    gs = game_store(store)
+    gs = campaign_store(store)
     store.put_channel("efnet", "#a", {"joined": True})
     store.put_channel("efnet", "#b", {"joined": True})
-    assert (
-        gs.create_campaign("west", "efnet##a", "game", "2026-11-20", 7, "Oakby") is True
-    )
-    assert (
-        gs.create_campaign("other", "efnet##a", "game", "2026-11-20", 7, "Oakby")
-        is False
-    )
+    assert gs.create_campaign("west", "efnet##a", "2026-11-20", 7, "Oakby") is True
+    assert gs.create_campaign("other", "efnet##a", "2026-11-20", 7, "Oakby") is False
     assert gs.campaign("other") == {}
     assert gs.campaign("west") == {
         "channel": "efnet##a",
-        "route": "game",
         "created": "2026-11-20",
         "seed": 7,
         "town": "Oakby",
@@ -361,39 +355,28 @@ def test_campaign_create_refuses_a_second_campaign_on_a_channel(store):
 
 
 def test_campaign_create_refuses_a_reused_name_and_a_missing_channel(store):
-    gs = game_store(store)
+    gs = campaign_store(store)
     store.put_channel("efnet", "#a", {"joined": True})
     store.put_channel("efnet", "#b", {"joined": True})
+    assert gs.create_campaign("west", "efnet##a", "2026-11-20", 7, "Oakby") is True
+    assert gs.create_campaign("west", "efnet##b", "2026-11-21", 7, "Oakby") is False
     assert (
-        gs.create_campaign("west", "efnet##a", "game", "2026-11-20", 7, "Oakby") is True
-    )
-    assert (
-        gs.create_campaign("west", "efnet##b", "game", "2026-11-21", 7, "Oakby")
-        is False
-    )
-    assert (
-        gs.create_campaign("north", "efnet##missing", "game", "2026-11-21", 7, "Oakby")
-        is False
+        gs.create_campaign("north", "efnet##missing", "2026-11-21", 7, "Oakby") is False
     )
     assert gs.campaign("north") == {}
 
 
 def test_campaign_close_marks_meta_and_frees_the_channel(store):
-    gs = game_store(store)
+    gs = campaign_store(store)
     store.put_channel("efnet", "#a", {"joined": True})
-    gs.create_campaign("west", "efnet##a", "game", "2026-11-20", 7, "Oakby")
+    gs.create_campaign("west", "efnet##a", "2026-11-20", 7, "Oakby")
     assert gs.close_campaign("west", "efnet##a", "2026-11-25") is True
     assert gs.campaign("west")["closed"] == "2026-11-25"
     assert "campaign" not in store.channel_items()[0]
     assert gs.close_campaign("west", "efnet##a", "2026-11-26") is False
     assert gs.campaign("west")["closed"] == "2026-11-25"
-    assert (
-        gs.create_campaign("west", "efnet##a", "game", "2026-11-27", 7, "Oakby")
-        is False
-    )
-    assert (
-        gs.create_campaign("east", "efnet##a", "game", "2026-11-27", 7, "Oakby") is True
-    )
+    assert gs.create_campaign("west", "efnet##a", "2026-11-27", 7, "Oakby") is False
+    assert gs.create_campaign("east", "efnet##a", "2026-11-27", 7, "Oakby") is True
 
 
 def test_put_stats_and_stats_since_a_day(store, db, clock):
@@ -451,10 +434,10 @@ def test_queued_outbox_returns_the_lines_for_one_target(store, clock):
 
 
 def test_campaign_at_finds_the_open_campaign_of_a_channel_pk(store):
-    gs = game_store(store)
+    gs = campaign_store(store)
     store.put_channel("efnet", "#West", {"joined": True})
     store.put_channel("efnet", "#b", {"joined": True})
-    gs.create_campaign("west", "efnet##West", "game", "2026-11-20", 7, "Oakby")
+    gs.create_campaign("west", "efnet##West", "2026-11-20", 7, "Oakby")
     assert gs.campaign_at("CHAN#efnet##west") == "west"
     assert gs.campaign_at("CHAN#efnet##b") is None
     assert gs.campaign_at("PRIV#efnet#ada") is None

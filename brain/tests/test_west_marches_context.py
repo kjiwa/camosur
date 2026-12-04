@@ -1,0 +1,118 @@
+from dataclasses import replace
+
+from brain.limits import LIMITS
+from brain.tests.test_west_marches_tools import KOBOLD, make, pc
+from brain.west_marches import context, hexmap
+
+HEARD = [{"kind": "say", "source": "ada!u@h", "text": "I open the door", "self": False}]
+TALK = [
+    {"kind": "say", "source": "bob!u@h", "text": "careful", "self": False},
+    {"kind": "say", "source": "", "text": "The hall is dark.", "self": True},
+]
+
+
+def build(board, persona):
+    return context.build(persona, board, HEARD, TALK, "camosur")
+
+
+def test_the_system_text_carries_the_voice_the_format_the_limits_and_the_rules(persona):
+    system, _ = build(make(), persona)
+    assert persona.voice.replace(persona.name, "camosur") in system
+    assert persona.west_marches in system
+    assert LIMITS in system
+    assert context.RULES in system
+    assert "State no number that a tool result" in system
+
+
+def test_the_message_holds_the_party_the_place_and_the_lines(persona):
+    board = make(foes=(KOBOLD,))
+    (message,) = build(board, persona)[1]
+    text = message["content"]
+    assert "Expedition 0001: find the tower" in text
+    assert "ada plays Ada" not in text
+    assert f"{board.pcs['ada'].name}, Human Fighter level 1, hp 12/12, AC 19" in text
+    assert "carries Chain mail, Longsword" in text
+    assert "the town hex, where the map begins" in text
+    assert "Around: e unexplored, ne unexplored" in text
+    assert "- kobold-1: Kobold hp 5/5, AC 12, attacks: Dagger, Sling" in text
+    assert "<bob> careful\n<camosur> The hall is dark." in text
+    assert text.endswith("Lines to answer:\n<ada> I open the door")
+
+
+def test_a_hex_the_party_has_entered_shows_its_terrain_feature_and_notes(persona):
+    item = {"terrain": "F", "feature": "ruins", "notes": ["a cold spring"]}
+    board = make(here=(1, 0))
+    board = replace(
+        board, hexes={(1, 0): item, (2, 0): {**item, "terrain": "M", "notes": []}}
+    )
+    text = build(board, persona)[1][0]["content"]
+    assert "at 1,0: forest, ruins; notes: a cold spring, ring 1 from town." in text
+    assert "e mountains" in text
+
+
+def test_status_slots_and_results_show_when_there_are_any(persona):
+    dying = pc(name="bob", hp=0, status="dying")
+    wiz = pc("Wizard")
+    board = make(pcs={"ada": wiz, "bob": dying}, foes=())
+    board = replace(
+        board, expedition=replace(board.expedition, log=("roll 1d4: 3 = 3",))
+    )
+    text = build(board, persona)[1][0]["content"]
+    assert "spell slots 2" in text and "spells Fire Bolt" in text
+    assert "dying, 0 death saves made and 0 failed" in text
+    assert "Foes: none standing." in text
+    assert "Results so far:\n- roll 1d4: 3 = 3" in text
+
+
+def test_only_the_last_ten_results_are_shown(persona):
+    board = make()
+    log = tuple(f"result {n}" for n in range(15))
+    board = replace(board, expedition=replace(board.expedition, log=log))
+    text = build(board, persona)[1][0]["content"]
+    assert "result 4\n" not in text and "result 5" in text and "result 14" in text
+    assert context.LOG_LINES == 10
+
+
+def test_the_game_prompt_has_no_life_notes_or_directives(persona):
+    system, messages = build(make(), persona)
+    assert "life note" not in system + messages[0]["content"]
+    assert "standing instruction" not in system + messages[0]["content"]
+    assert hexmap.TOWN_HEX == (0, 0)
+
+
+def test_max_context_tokens_trims_oldest_table_talk_while_keeping_heard(persona):
+    board = make()
+    many = [
+        {"kind": "say", "source": "bob!u@h", "text": f"talk{i:02d} " + "y" * 60}
+        for i in range(10)
+    ]
+    system, full = context.build(persona, board, HEARD, many, "camosur")
+    full_tokens = (len(system) + len(full[0]["content"])) // 3
+    _, capped = context.build(
+        persona, board, HEARD, many, "camosur", max_context_tokens=full_tokens - 60
+    )
+    assert "talk00 " not in capped[0]["content"]
+    assert "talk09 " in capped[0]["content"]
+    assert "I open the door" in capped[0]["content"]
+
+
+def test_gm_prompts_include_identity_and_west_marches_but_exclude_chat_style(persona):
+    prompts = [
+        context.build(persona, make(), HEARD, TALK, "camosur")[0],
+        context.build_opening(persona, make(), "Oakhaven", ["wolves"])[0],
+    ]
+    for system in prompts:
+        assert persona.voice.partition(". ")[2] in system
+        assert f"About you: {persona.background}" in system
+        assert "Never write:" in system
+        assert persona.never[0] in system
+        assert persona.west_marches in system
+        for excluded in (
+            "Interests:",
+            "Typing:",
+            "Sample lines:",
+            persona.interests[0],
+            persona.typing,
+            persona.samples[0],
+        ):
+            assert excluded not in system

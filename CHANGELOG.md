@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Breaking: the West Marches package is `brain/west_marches` (was `brain/game`), and its model route, activity entry point and guard cue are named `west_marches` (were `game`). Rename `routes.game` to `routes.west_marches` in the configuration.
+- Breaking: a campaign always plays on the `west_marches` route. `campaign create` takes no route argument and refuses when that route is missing or does not speak.
+- Eval cases that name an unknown route or cue fail at load.
+
 ## 0.4.1
 
 - Fixed the outbound guard dropping `!weather`, `!seen` and `!slap` replies as off topic: the command being answered is now in the transcript it reviews.
