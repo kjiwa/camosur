@@ -80,16 +80,27 @@ class Channels(Base):
             for channel in self.channels().values()
         ]
 
+    def channel_meta(self, pk: str) -> dict:
+        """The channel META item for `pk`, or empty dict when missing."""
+        return self.db.get(pk, "META") or {}
+
     def channel_items(self) -> list[dict]:
         """Every channel META item, joined or not."""
         return self.db.with_pk_prefix(CHAN_PREFIX, "META")
 
-    def put_channel(self, network: str, name: str, fields: dict) -> None:
-        """Sets each field in place, creating the item when missing."""
+    def put_channel(
+        self,
+        network: str,
+        name: str,
+        fields: dict,
+        remove: tuple[str, ...] = (),
+    ) -> None:
+        """Sets each field in place and drops `remove` keys, creating the item when missing."""
         self.db.update(
             chan_pk(network, casefold(name)),
             "META",
             {**fields, "network": network, "name": name},
+            remove=remove,
         )
 
     def recent_openers(self, pk: str, since_iso: str, limit: int = 10) -> list[dict]:

@@ -381,3 +381,35 @@ def test_link_titles_default_override_and_validation():
                 "networks": {"efnet": {**RAW["networks"]["efnet"], "link_titles": 1}},
             }
         )
+
+
+def test_calendars_default_override_and_validation():
+    cfg = Config.from_dict(RAW)
+    assert cfg.calendars == ()
+    assert cfg.calendars_for("efnet") == ()
+    assert cfg.calendars_for("other") == ()
+
+    overridden = Config.from_dict(
+        {
+            **RAW,
+            "calendars": ["us", "intl"],
+            "networks": {"efnet": {**RAW["networks"]["efnet"], "calendars": ["ca"]}},
+        }
+    )
+    assert overridden.calendars == ("US", "INTL")
+    assert overridden.calendars_for("efnet") == ("CA",)
+    assert overridden.calendars_for("other") == ("US", "INTL")
+
+    with pytest.raises(ValueError, match="calendars"):
+        Config.from_dict({**RAW, "calendars": "US"})
+    with pytest.raises(ValueError, match="unknown calendar"):
+        Config.from_dict({**RAW, "calendars": ["JP"]})
+    with pytest.raises(ValueError, match="unknown calendar"):
+        Config.from_dict(
+            {
+                **RAW,
+                "networks": {
+                    "efnet": {**RAW["networks"]["efnet"], "calendars": ["XX"]}
+                },
+            }
+        )

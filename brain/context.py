@@ -82,12 +82,19 @@ FAREWELL = (
 )
 
 
-def presence_note(local: datetime) -> str:
-    return (
-        f"You are online and chatting. It is {local:%A %H:%M} local time. "
+def presence_note(local: datetime, observances: str = "") -> str:
+    day = f"{local:%A, %B} {local.day}, {local:%Y, %H:%M}"
+    note = (
+        f"You are online and chatting. It is {day} local time. "
         "Do not say you are leaving, logging off or stepping away unless you are "
         "told you are leaving now."
     )
+    if observances:
+        note += (
+            f"\n{observances} Mention an observance only if it fits the "
+            "conversation naturally; never force holiday greetings."
+        )
+    return note
 
 
 def named(text: str, self_nick: str) -> str:

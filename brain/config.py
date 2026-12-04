@@ -9,6 +9,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from brain import pricing
+from brain.calendar import parse_calendars
 from shared.keys import check_network
 from shared.version import package_version
 
@@ -301,6 +302,18 @@ def _load_bool(raw: dict, key: str, label: str) -> bool | None:
     return val
 
 
+def _load_calendars(raw: dict, label: str) -> tuple[str, ...] | None:
+    if "calendars" not in raw or raw["calendars"] is None:
+        return None
+    items = raw["calendars"]
+    if not isinstance(items, list) or not all(isinstance(x, str) for x in items):
+        raise ValueError(f"{label} calendars must be a list of strings")
+    try:
+        return parse_calendars(items)
+    except ValueError as err:
+        raise ValueError(f"{label} calendars: {err}") from None
+
+
 @dataclass(frozen=True)
 class NetworkConfig:
     name: str
@@ -310,6 +323,7 @@ class NetworkConfig:
     ignore_prefixes: tuple[str, ...] | None = None
     default_chattiness: int | None = None
     link_titles: bool | None = None
+    calendars: tuple[str, ...] | None = None
 
     @classmethod
     def from_dict(cls, name: str, raw: dict) -> "NetworkConfig":
@@ -324,6 +338,7 @@ class NetworkConfig:
             ignore_prefixes=_load_ignore_prefixes(raw, f"network {name!r}"),
             default_chattiness=_load_chattiness(raw, f"network {name!r}"),
             link_titles=_load_bool(raw, "link_titles", f"network {name!r}"),
+            calendars=_load_calendars(raw, f"network {name!r}"),
         )
 
 
@@ -346,6 +361,7 @@ class Config:
     reflection: Reflection = field(default_factory=Reflection)
     default_chattiness: int = DEFAULT_CHATTINESS
     link_titles: bool = DEFAULT_LINK_TITLES
+    calendars: tuple[str, ...] = ()
 
     @property
     def zone(self) -> ZoneInfo:
@@ -390,6 +406,12 @@ class Config:
             return net.link_titles
         return self.link_titles
 
+    def calendars_for(self, network: str) -> tuple[str, ...]:
+        net = self.networks.get(network)
+        if net is not None and net.calendars is not None:
+            return net.calendars
+        return self.calendars
+
     @classmethod
     def from_dict(cls, raw: dict) -> "Config":
         reflection = _load_reflection(raw)
@@ -406,6 +428,7 @@ class Config:
         ignore_prefixes = _load_ignore_prefixes(raw, "brain.json")
         default_chattiness = _load_chattiness(raw, "brain.json")
         link_titles = _load_bool(raw, "link_titles", "brain.json")
+        calendars = _load_calendars(raw, "brain.json")
         return cls(
             timezone=raw["timezone"],
             bedrock_region=raw["bedrock_region"],
@@ -433,6 +456,7 @@ class Config:
                 DEFAULT_CHATTINESS if default_chattiness is None else default_chattiness
             ),
             link_titles=DEFAULT_LINK_TITLES if link_titles is None else link_titles,
+            calendars=() if calendars is None else calendars,
         )
 
     @classmethod

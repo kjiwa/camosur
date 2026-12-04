@@ -305,8 +305,19 @@ def test_contract_states_the_outbox_line_limit():
 
 def test_presence_note_gives_the_weekday_and_time_and_no_other_clock_time():
     note = context.presence_note(datetime(2026, 11, 21, 21, 30))
-    assert "Saturday 21:30" in note
+    assert "Saturday, November 21, 2026, 21:30" in note
     assert re.findall(r"\d{1,2}:\d{2}", note) == ["21:30"]
+    assert "observance" not in note
+
+
+def test_presence_note_appends_observances_only_when_non_empty():
+    note = context.presence_note(
+        datetime(2026, 11, 27, 10, 0),
+        "Yesterday: Thanksgiving. Today: Black Friday.",
+    )
+    assert "Friday, November 27, 2026, 10:00" in note
+    assert "Yesterday: Thanksgiving. Today: Black Friday." in note
+    assert "Mention an observance only if it fits the conversation naturally" in note
 
 
 def test_reflection_notes_stay_out_of_system_and_are_delimited_in_user():

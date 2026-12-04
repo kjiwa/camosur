@@ -240,3 +240,21 @@ def test_load_toml_reads_link_titles_global_and_per_network(tmp_path):
     assert spec.brain.link_titles is False
     assert spec.brain.link_titles_for("efnet") is True
     assert spec.brain.link_titles_for("tilde") is False
+
+
+def test_load_toml_reads_calendars_global_and_per_network(tmp_path):
+    cfg_path = tmp_path / "camosur.toml"
+    cfg_path.write_text(
+        'persona = "persona.toml"\n'
+        'calendars = ["us", "intl"]\n\n'
+        "[networks.efnet]\n"
+        'servers = [{ host = "irc.efnet.org", port = 6697, tls = true }]\n'
+        'calendars = ["ca"]\n\n'
+        "[networks.tilde]\n"
+        'servers = [{ host = "irc.tilde.chat", port = 6697, tls = true }]\n'
+    )
+    (tmp_path / "persona.toml").write_text((runner_config.EXAMPLE_PERSONA).read_text())
+    spec = runner_config.load_toml(cfg_path, env={"OPENAI_API_KEY": "sk-open"})
+    assert spec.brain.calendars == ("US", "INTL")
+    assert spec.brain.calendars_for("efnet") == ("CA",)
+    assert spec.brain.calendars_for("tilde") == ("US", "INTL")
