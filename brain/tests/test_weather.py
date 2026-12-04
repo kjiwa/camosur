@@ -1,5 +1,6 @@
 # ruff: noqa: F401, F811
 import json
+from urllib.parse import urlsplit
 
 from brain import fetch
 from brain import outbox as brain_outbox
@@ -98,7 +99,7 @@ def test_lookup_success_and_two_tier_caching():
 
     def fake_fetch(url, **kwargs):
         calls.append(url)
-        if "geocoding-api.open-meteo.com" in url:
+        if urlsplit(url).hostname == "geocoding-api.open-meteo.com":
             return _json_response(url, GEO_OK)
         return _json_response(url, FORECAST_OK)
 
@@ -120,7 +121,7 @@ def test_lookup_success_and_two_tier_caching():
     now[0] += FORECAST_TTL_SECONDS + 1.0
     lookup("Seattle", fetch_fn=fake_fetch, clock=lambda: now[0])
     assert len(calls) == 3
-    assert "api.open-meteo.com" in calls[-1]
+    assert urlsplit(calls[-1]).hostname == "api.open-meteo.com"
 
     # Past geocode TTL: both re-fetch.
     now[0] += GEOCODE_TTL_SECONDS + 1.0
