@@ -161,6 +161,32 @@ def test_reading_order_puts_own_lines_ahead_of_the_focus_and_keeps_each_group_in
     ]
 
 
+def test_an_own_line_to_someone_else_stays_after_their_line():
+    first = say(1, "bob!u@h", "one")
+    theirs = say(2, "ada!u@h", "two")
+    second = say(3, "bob!u@h", "three")
+    answer = {**say(4, "camosur", "four", own=True), "reply_to": "ada"}
+
+    assert context.reading_order([first, theirs, second, answer], [first, second]) == [
+        first,
+        theirs,
+        answer,
+        second,
+    ]
+
+
+def test_an_own_line_to_the_focus_speaker_moves_ahead_whatever_the_nick_case():
+    asked = say(1, "Bob!u@h", "one")
+    other = say(2, "ada!u@h", "two")
+    answer = {**say(3, "camosur", "three", own=True), "reply_to": "bob"}
+
+    assert context.reading_order([asked, other, answer], [asked]) == [
+        answer,
+        asked,
+        other,
+    ]
+
+
 def test_reading_order_leaves_events_alone_without_focus():
     own = say(2, "camosur", "two", own=True)
     events = [say(1, "bob!u@h", "one"), own, say(3, "ada!u@h", "three")]

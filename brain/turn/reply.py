@@ -62,10 +62,12 @@ def _same_text(text: str) -> str:
 def _unsaid(
     output: Output, lines: list[outbox.Line], scene: Scene
 ) -> list[outbox.Line]:
-    """`lines` less the ones camosur already said in the transcript, when `output` is fresh."""
+    """`lines` less the ones camosur already said in the lines the model was shown, when
+    `output` is fresh."""
     if not output.fresh:
         return lines
-    said = {_same_text(e["text"]) for e in scene.transcript if e.get("self")}
+    shown = scene.transcript[-context.MAX_EVENTS :]
+    said = {_same_text(e["text"]) for e in shown if e.get("self")}
     kept: list[outbox.Line] = []
     for line in lines:
         if _same_text(line.text) in said:

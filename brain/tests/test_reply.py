@@ -2,8 +2,9 @@
 import logging
 from dataclasses import replace
 
-from brain import guard, llm, outbox
+from brain import context, guard, llm, outbox
 from brain.activity import Output
+from brain.chat import reply as chat_reply
 from brain.tests.conftest import logged
 from brain.tests.test_handler import ALICE, PK, Feed, app, clock, feed, here
 from brain.tests.test_handler import outbox as read_outbox
@@ -299,3 +300,25 @@ def test_a_reply_leaves_without_its_own_nick_prefix_or_bullet(app, feed, db):
     )
 
     assert [x.text for x in lines] == ["doing well", "really"]
+
+
+def _own(n, text):
+    return {"sk": f"EV#{n:04}", "kind": "say", "source": "", "text": text, "self": True}
+
+
+def test_the_repeat_screen_looks_only_at_the_lines_the_model_was_shown():
+    older = [_own(0, "yep")]
+    shown = [_own(n, f"line {n}") for n in range(1, context.MAX_EVENTS + 1)]
+    scene = Scene("#lobby", None, older + shown, [])
+    draft = [outbox.Line("say", "yep"), outbox.Line("say", "Line  1")]
+
+    assert shared._unsaid(chat_reply.OUTPUT, draft, scene) == [
+        outbox.Line("say", "yep")
+    ]
+    assert shared._unsaid(chat_reply.FAREWELL_OUTPUT, draft, scene) == draft
+
+
+def test_farewells_are_not_screened_for_repeats():
+    assert chat_reply.OUTPUT.fresh
+    assert chat_reply.DIRECTED_OUTPUT.fresh
+    assert not chat_reply.FAREWELL_OUTPUT.fresh

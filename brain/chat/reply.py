@@ -25,12 +25,7 @@ OUTPUT = Output(
 )
 DIRECTED_OUTPUT = replace(OUTPUT, retry=True)
 FAREWELL_OUTPUT = Output(
-    "banter",
-    outbox.MAX_LINES,
-    False,
-    guard.FAREWELL,
-    outbox.CHAT_PACE,
-    fresh=True,
+    "banter", outbox.MAX_LINES, False, guard.FAREWELL, outbox.CHAT_PACE
 )
 PENDING_LINES = 5
 

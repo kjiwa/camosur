@@ -16,6 +16,7 @@ from brain.config import Persona
 from brain.limits import LIMITS
 from brain.lines import HUMAN_KINDS
 from brain.transport import display_name as nick_of
+from brain.transport import fold
 from shared.events import ACT
 
 NICK_PLACEHOLDER = "{nick}"
@@ -204,14 +205,28 @@ def build(
 
 
 def reading_order(events: list[dict], focus: list[dict]) -> list[dict]:
-    """`events` with the own lines and everything before the first focus line ahead of
-    the rest; camosur wrote its own lines before it read the focus, so they come first."""
+    """`events` reordered so that no own line reads as the answer to a `focus` line: an
+    own line to someone else moves ahead of the focus lines just before it, and every
+    other own line moves ahead of the first focus line."""
     if not focus:
         return events
     first = min(e["sk"] for e in focus)
-    ahead = [e for e in events if e["sk"] < first or e.get("self")]
-    behind = [e for e in events if not (e["sk"] < first or e.get("self"))]
-    return ahead + behind
+    unanswered = {e["sk"] for e in focus}
+    asking = {fold(nick_of(e["source"])) for e in focus}
+    read = [e for e in events if e["sk"] < first]
+    rest: list[dict] = []
+    held: list[dict] = []
+    for event in (e for e in events if e["sk"] >= first):
+        if event["sk"] in unanswered:
+            held.append(event)
+        elif not event.get("self"):
+            rest += [*held, event]
+            held = []
+        elif fold(event.get("reply_to", "")) in {"", *asking}:
+            read.append(event)
+        else:
+            rest.append(event)
+    return read + rest + held
 
 
 def fit_events(

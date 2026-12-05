@@ -3,7 +3,7 @@
 ## 0.5.1
 
 - Fixed camosur repeating a reply word for word. A reply still waiting to be sent, or sent after the next line had arrived, was shown after the line being answered and read as its answer. The conversation now lists camosur's own lines ahead of the lines it has not read yet, in chat and in the West Marches table talk.
-- Chat never sends a line identical, ignoring case and spacing, to one of its own lines in the transcript it was shown. A reply to a line meant for camosur that is all repeats is redrafted once; any other is dropped. Each dropped line logs `screen drop reason=repeat`. Lookup and game output is not screened.
+- A chat reply never contains a line identical, ignoring case and spacing, to one of camosur's own lines among those the model was shown. A reply to a line meant for camosur that is all repeats is redrafted once; any other is dropped. Each dropped line logs `screen drop reason=repeat`. Farewells, lookup output and game output are not screened.
 - A line is marked answered as soon as its reply is queued, so a failed model call for one person no longer leaves another person's line to be answered twice.
 - Eval cases take their focus from the newest lines that are not camosur's own. Added the `banter-reply-in-flight` case.
 
