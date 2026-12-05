@@ -7,7 +7,7 @@ from brain.commands.registry import PLAYER, Command, display_summary
 from brain.config import Config
 from brain.store import Store
 from brain.west_marches import expedition, hexmap, journal, sites
-from brain.west_marches.characters import DEAD, Character
+from brain.west_marches.characters import DEAD, DYING, STABLE, Character
 from brain.west_marches.commands import DND_REGISTRY, register_channel_commands
 from brain.west_marches.expedition import ACTIVE, DONE, PROPOSED, Expedition
 from brain.west_marches.store import CampaignStore, campaign_store
@@ -125,17 +125,27 @@ def _waiting(gs: CampaignStore, campaign: str, exp: Expedition, handle: str) -> 
 
 
 def _site_here(gs: CampaignStore, campaign: str, exp: Expedition):
-    """The site at the party's hex and the stage it has reached, or None."""
+    """The site at the party's hex and its stored hex item, or None."""
     item = gs.hexes(campaign).get(exp.hex)
     found = sites.site(gs.campaign(campaign)["seed"], *exp.hex) if item else None
-    return (found, item["stage"]) if found else None
+    return (found, item) if found else None
+
+
+def _downed(pc: Character) -> str | None:
+    """The step for a character at 0 hp, who can neither attack nor explore."""
+    if pc.status == DYING:
+        return "Next: !dnd death save"
+    if pc.status == STABLE:
+        end = DND_REGISTRY.usage_of(_lookup("expedition", "end"))
+        return f"Next: wait to be healed | {end}"
+    return None
 
 
 def _afield(gs: CampaignStore, campaign: str, exp: Expedition) -> str:
     if exp.foes:
         return "Next: " + " | ".join(f"!dnd attack {f['id']}" for f in exp.foes)
     here = _site_here(gs, campaign, exp)
-    if here and here[1] < len(sites.KINDS):
+    if here and not sites.cleared(here[1]):
         return f"Next: !dnd explore the {here[0].name}"
     if exp.done:
         end = _lookup("expedition", "end")
@@ -157,13 +167,14 @@ def next_step(store: Store, campaign: str, handle: str | None) -> str:
     if not item:
         return _new_character()
     mine = gs.open_expedition(campaign, handle)
-    if Character.from_item(item).status == DEAD:
+    pc = Character.from_item(item)
+    if pc.status == DEAD:
         return _new_character() if mine is None else _dead_in_expedition()
     if mine is None:
         return _in_town(gs, campaign)
-    if mine.status == ACTIVE:
-        return _afield(gs, campaign, mine)
-    return _waiting(gs, campaign, mine, handle)
+    if mine.status != ACTIVE:
+        return _waiting(gs, campaign, mine, handle)
+    return _downed(pc) or _afield(gs, campaign, mine)
 
 
 def _campaign_line(

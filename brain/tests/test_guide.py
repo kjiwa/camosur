@@ -9,7 +9,7 @@ from brain.commands import run
 from brain.tests.commands_support import CONFIG, ask
 from brain.tests.west_marches_support import CAMPAIGN, SRD, away, open_campaign
 from brain.west_marches import expedition, guide, hexmap, sites, tools
-from brain.west_marches.characters import build
+from brain.west_marches.characters import Character, build
 from brain.west_marches.commands import run_dnd
 from brain.west_marches.store import campaign_store
 
@@ -373,6 +373,22 @@ def test_next_step_on_an_expedition_names_what_the_party_can_do(store, clock, st
     _afield(store, clock, **changes)
     line = _next(store, "ada")
     assert _commands(line) == expected
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [("dying", ["!dnd death save"]), ("stable", ["!dnd expedition end"])],
+)
+@pytest.mark.parametrize("state", ["foes", "site", "travel from town"])
+def test_next_step_never_names_an_action_a_downed_character_cannot_take(
+    store, clock, state, status, expected
+):
+    open_campaign(store)
+    _afield(store, clock, **AFIELD[state][0])
+    gs = campaign_store(store)
+    downed = replace(Character.from_item(gs.pc(CAMPAIGN, "ada")), hp=0, status=status)
+    gs.put_pc(CAMPAIGN, "ada", downed.item())
+    assert _commands(_next(store, "ada")) == expected
 
 
 def test_next_step_on_an_expedition_with_no_target_says_to_act(store, clock):

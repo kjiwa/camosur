@@ -53,6 +53,11 @@ def site(seed: int, q: int, r: int) -> Site | None:
     )
 
 
+def cleared(item: dict | None) -> bool:
+    """Whether a stored hex item holds a site walked to its end; None is an unseen hex."""
+    return item is not None and item["stage"] >= len(KINDS)
+
+
 def dc(severity: int) -> int:
     return SEVERITY_DC[severity]
 

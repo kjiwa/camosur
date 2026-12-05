@@ -10,7 +10,7 @@ from brain.commands.registry import (
     Post,
     Reply,
 )
-from brain.west_marches import ACTIVITY, expedition, gm, guide, table
+from brain.west_marches import ACTIVITY, expedition, gm, guide, sites, table
 from brain.west_marches.characters import DEAD, Character
 from brain.west_marches.commands import DND_REGISTRY
 from brain.west_marches.commands.play import (
@@ -27,7 +27,7 @@ from brain.west_marches.expedition import (
     Expedition,
     ExpeditionError,
 )
-from brain.west_marches.store import campaign_store
+from brain.west_marches.store import CampaignStore, campaign_store
 
 NOT_IN_ONE = 'you are in no expedition; "!dnd expedition propose <goal...>" makes one'
 NOT_ALLOWED_TO_START = "only the owner or the expedition's leader can start it"
@@ -230,6 +230,7 @@ def start(ctx: Context, n: int | None = None) -> Reply:
     if ctx.sender not in (owner(ctx), exp.leader):
         raise CommandError(NOT_ALLOWED_TO_START)
     gs = campaign_store(ctx.store)
+    _require_uncleared_target(gs, campaign, exp)
     pcs = {
         handle: Character.from_item(item)
         for handle, item in gs.campaign_pcs(campaign).items()
@@ -260,6 +261,18 @@ def start(ctx: Context, n: int | None = None) -> Reply:
         else ()
     )
     return Reply([f"expedition {exp.id} started"], posts)
+
+
+def _require_uncleared_target(
+    gs: CampaignStore, campaign: str, exp: Expedition
+) -> None:
+    """Another expedition can clear a contract's site while it waits to start."""
+    if exp.target is None or not sites.cleared(gs.hexes(campaign).get(exp.target)):
+        return
+    name = sites.site(gs.campaign(campaign)["seed"], *exp.target).name
+    raise CommandError(
+        f'the {name} is already cleared; "!dnd expedition leave", then "!dnd board"'
+    )
 
 
 def _blocked(ctx: Context, campaign: str) -> str:

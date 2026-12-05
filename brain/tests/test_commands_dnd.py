@@ -835,3 +835,14 @@ def test_a_dead_character_cannot_propose_either(store):
     roster(store, "ada")
     _kill(store, "ada")
     assert as_(store, "ada", "expedition propose find the tower") == ["Ada is dead"]
+
+
+def test_a_contract_whose_site_was_cleared_meanwhile_cannot_start(store):
+    roster(store, "ada")
+    as_(store, "ada", "expedition accept 1")
+    name = sites.site(7, -1, 1).name
+    clear_every_site(store)
+    assert as_(store, "ada", "expedition start") == [
+        f'the {name} is already cleared; "!dnd expedition leave", then "!dnd board"'
+    ]
+    assert campaign_store(store).expedition(CAMPAIGN, "0001").status == "proposed"

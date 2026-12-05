@@ -151,9 +151,7 @@ def board(seed: int, discovered: Mapping, taken: set, count: int = 3) -> list[Co
     """The nearest sites not cleared and not the target of an open expedition."""
 
     def open_(h: tuple) -> bool:
-        return h not in taken and (
-            h not in discovered or discovered[h]["stage"] < len(sites.KINDS)
-        )
+        return h not in taken and not sites.cleared(discovered.get(h))
 
     return [
         Contract(h, sites.site(seed, *h).name, _bearing(h))

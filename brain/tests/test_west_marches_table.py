@@ -125,3 +125,19 @@ def test_bring_home_pays_a_contract_that_was_not_done_nothing(store):
     (entry,) = gs.journal(CAMPAIGN, 5)
     assert "ontract" not in entry["text"]
     assert "bounty" not in entry["text"]
+
+
+def test_a_done_contract_pays_nothing_when_nobody_comes_home_alive(store):
+    exp = contracted(store, True, party=("ada", "bob"))
+    gs = campaign_store(store)
+    for handle in exp.party:
+        dead = replace(Character.from_item(gs.pc(CAMPAIGN, handle)), status="dead")
+        gs.put_pc(CAMPAIGN, handle, dead.item())
+
+    assert table.bring_home(store, CAMPAIGN, exp, NOW)
+
+    saved = gs.expedition(CAMPAIGN, exp.id)
+    assert saved.xp == 100
+    (entry,) = gs.journal(CAMPAIGN, 5)
+    assert "bounty" not in entry["text"]
+    assert not saved.done

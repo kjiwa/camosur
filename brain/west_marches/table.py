@@ -1,12 +1,12 @@
 """The table a GM turn plays on: the active expedition, its party, the hexes and the dice."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from random import Random
 
 from brain.store import Store
 from brain.west_marches import expedition, journal, loot, town
-from brain.west_marches.characters import Character
+from brain.west_marches.characters import DEAD, Character
 from brain.west_marches.expedition import Expedition
 from brain.west_marches.srd import SRD_DIR, Srd
 from brain.west_marches.store import campaign_store
@@ -80,9 +80,10 @@ def save(store: Store, table: Table) -> bool:
 
 
 def _returned(exp: Expedition, pcs: dict[str, Character]) -> tuple:
-    """The finished expedition and its party home, with the bounty paid when done."""
-    if not exp.done:
-        return exp, expedition.returned(srd(), exp, pcs)
+    """The finished expedition and its party home. A contract is completed, and its bounty
+    paid, only when someone comes home alive."""
+    if not (exp.done and any(c.status != DEAD for c in pcs.values())):
+        return replace(exp, done=False), expedition.returned(srd(), exp, pcs)
     paid = town.bounty(srd(), exp.target)
     exp = expedition.add_xp(exp, paid.xp)
     back = expedition.returned(srd(), exp, pcs)
