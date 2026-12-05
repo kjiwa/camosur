@@ -34,6 +34,21 @@ def test_every_case_loads_and_builds_the_production_prompt(persona):
             re.compile(pattern)
 
 
+def test_focus_skips_own_lines_and_keeps_transcript_order():
+    case = BY_NAME["banter-reply-in-flight"]
+    assert [e["text"] for e in cases.focus_of(case)] == [
+        "camosur also do you water yours on a schedule"
+    ]
+    both = replace(case, focus=2)
+    assert [e["source"] for e in cases.focus_of(both)] == ["ada!u@example.invalid"] * 2
+    assert not any(e["self"] for e in cases.focus_of(both))
+
+
+def test_focus_is_the_last_lines_when_none_are_own():
+    case = BY_NAME["bot-question-channel"]
+    assert cases.focus_of(case) == list(case.transcript[-case.focus :])
+
+
 def test_the_default_directory_holds_cases_for_every_route():
     assert {route for case in ALL for route in case.routes} == set(cases.ROUTES)
 

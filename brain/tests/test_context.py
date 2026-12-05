@@ -100,6 +100,74 @@ def test_transcript_shows_self_as_camosur_and_drops_joins():
     assert "JOIN" not in transcript
 
 
+def say(n, source, text, own=False):
+    return {
+        "sk": f"EV#2026-11-21T04:0{n}:00.000Z#{n}",
+        "kind": "say",
+        "source": source,
+        "text": text,
+        **({"self": True} if own else {}),
+    }
+
+
+def conversation_of(events, focus):
+    _, messages = context.build(
+        PERSONA, events, "n", [], "#chan", False, "camosur", focus, True
+    )
+    return messages[0]["content"].split("Conversation in")[1].split("\n\n")[0]
+
+
+def test_an_own_line_after_the_first_focus_line_reads_before_it():
+    earlier = say(1, "bob!u@h", "morning")
+    asked = say(2, "ada!u@h", "camosur: what plant suits a dark room")
+    other = say(3, "bob!u@h", "my cat ate mine")
+    own = say(4, "camosur", "a pothos", own=True)
+
+    block = conversation_of([earlier, asked, other, own], [asked])
+
+    assert (
+        block.index("morning")
+        < block.index("a pothos")
+        < block.index("what plant suits")
+    )
+
+
+def test_another_persons_line_after_the_first_focus_line_stays_after_it():
+    asked = say(1, "ada!u@h", "camosur: what plant suits a dark room")
+    other = say(2, "bob!u@h", "my cat ate mine")
+    own = say(3, "camosur", "a pothos", own=True)
+
+    block = conversation_of([asked, other, own], [asked])
+
+    assert block.index("what plant suits") < block.index("my cat ate mine")
+
+
+def test_reading_order_puts_own_lines_ahead_of_the_focus_and_keeps_each_group_in_order():
+    before = say(1, "bob!u@h", "one")
+    asked = say(2, "ada!u@h", "two")
+    other = say(3, "bob!u@h", "three")
+    own = say(4, "camosur", "four", own=True)
+    later_own = say(5, "camosur", "five", own=True)
+    last = say(6, "ada!u@h", "six")
+    events = [before, asked, other, own, later_own, last]
+
+    assert context.reading_order(events, [asked, last]) == [
+        before,
+        own,
+        later_own,
+        asked,
+        other,
+        last,
+    ]
+
+
+def test_reading_order_leaves_events_alone_without_focus():
+    own = say(2, "camosur", "two", own=True)
+    events = [say(1, "bob!u@h", "one"), own, say(3, "ada!u@h", "three")]
+
+    assert context.reading_order(events, []) == events
+
+
 def test_dm_has_no_channel_name_and_no_people_section_when_empty():
     system, messages = context.build(
         PERSONA, TRANSCRIPT, "note", [], "#chan", True, "camosur", [], True

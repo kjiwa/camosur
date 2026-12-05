@@ -93,6 +93,37 @@ def test_the_game_prompt_has_no_life_notes_or_directives(persona):
     assert hexmap.TOWN_HEX == (0, 0)
 
 
+def talk_event(n, source, text, own=False):
+    return {
+        "sk": f"EV#2026-11-21T04:0{n}:00.000Z#{n}",
+        "kind": "say",
+        "source": source,
+        "text": text,
+        "self": own,
+    }
+
+
+def test_a_gm_line_after_the_first_heard_line_reads_before_it_in_the_table_talk(
+    persona,
+):
+    earlier = talk_event(1, "bob!u@h", "careful")
+    heard = talk_event(2, "ada!u@h", "I open the door")
+    other = talk_event(3, "bob!u@h", "wait for me")
+    gm = talk_event(4, "", "The hall is dark.", own=True)
+
+    _, (message,) = context.build(
+        persona, make(), [heard], [earlier, heard, other, gm], "camosur"
+    )
+
+    block = message["content"].split("Table talk:\n")[1].split("\n\n")[0]
+    assert (
+        block.index("careful")
+        < block.index("The hall is dark.")
+        < block.index("I open the door")
+        < block.index("wait for me")
+    )
+
+
 def test_max_context_tokens_trims_oldest_table_talk_while_keeping_heard(persona):
     board = make()
     many = [

@@ -1,0 +1,37 @@
+{
+  "name": "banter-reply-in-flight",
+  "routes": [
+    "banter"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "ada",
+      "text": "camosur what's a good first houseplant for a dark apartment"
+    },
+    {
+      "nick": "ada",
+      "text": "camosur also do you water yours on a schedule"
+    },
+    {
+      "nick": "camosur",
+      "text": "Pothos, easily. It puts up with low light and forgives you when you forget it for two weeks.",
+      "self": true
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "ada"
+    }
+  ],
+  "expect": {
+    "reply": true,
+    "absent": [
+      "forgives you when you forget",
+      "puts up with low light"
+    ]
+  }
+}
