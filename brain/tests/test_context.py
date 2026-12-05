@@ -100,6 +100,100 @@ def test_transcript_shows_self_as_camosur_and_drops_joins():
     assert "JOIN" not in transcript
 
 
+def say(n, source, text, own=False):
+    return {
+        "sk": f"EV#2026-11-21T04:0{n}:00.000Z#{n}",
+        "kind": "say",
+        "source": source,
+        "text": text,
+        **({"self": True} if own else {}),
+    }
+
+
+def conversation_of(events, focus):
+    _, messages = context.build(
+        PERSONA, events, "n", [], "#chan", False, "camosur", focus, True
+    )
+    return messages[0]["content"].split("Conversation in")[1].split("\n\n")[0]
+
+
+def test_an_own_line_after_the_first_focus_line_reads_before_it():
+    earlier = say(1, "bob!u@h", "morning")
+    asked = say(2, "ada!u@h", "camosur: what plant suits a dark room")
+    other = say(3, "bob!u@h", "my cat ate mine")
+    own = say(4, "camosur", "a pothos", own=True)
+
+    block = conversation_of([earlier, asked, other, own], [asked])
+
+    assert (
+        block.index("morning")
+        < block.index("a pothos")
+        < block.index("what plant suits")
+    )
+
+
+def test_another_persons_line_after_the_first_focus_line_stays_after_it():
+    asked = say(1, "ada!u@h", "camosur: what plant suits a dark room")
+    other = say(2, "bob!u@h", "my cat ate mine")
+    own = say(3, "camosur", "a pothos", own=True)
+
+    block = conversation_of([asked, other, own], [asked])
+
+    assert block.index("what plant suits") < block.index("my cat ate mine")
+
+
+def test_reading_order_puts_own_lines_ahead_of_the_focus_and_keeps_each_group_in_order():
+    before = say(1, "bob!u@h", "one")
+    asked = say(2, "ada!u@h", "two")
+    other = say(3, "bob!u@h", "three")
+    own = say(4, "camosur", "four", own=True)
+    later_own = say(5, "camosur", "five", own=True)
+    last = say(6, "ada!u@h", "six")
+    events = [before, asked, other, own, later_own, last]
+
+    assert context.reading_order(events, [asked, last]) == [
+        before,
+        own,
+        later_own,
+        asked,
+        other,
+        last,
+    ]
+
+
+def test_an_own_line_to_someone_else_stays_after_their_line():
+    first = say(1, "bob!u@h", "one")
+    theirs = say(2, "ada!u@h", "two")
+    second = say(3, "bob!u@h", "three")
+    answer = {**say(4, "camosur", "four", own=True), "reply_to": "ada"}
+
+    assert context.reading_order([first, theirs, second, answer], [first, second]) == [
+        first,
+        theirs,
+        answer,
+        second,
+    ]
+
+
+def test_an_own_line_to_the_focus_speaker_moves_ahead_whatever_the_nick_case():
+    asked = say(1, "Bob!u@h", "one")
+    other = say(2, "ada!u@h", "two")
+    answer = {**say(3, "camosur", "three", own=True), "reply_to": "bob"}
+
+    assert context.reading_order([asked, other, answer], [asked]) == [
+        answer,
+        asked,
+        other,
+    ]
+
+
+def test_reading_order_leaves_events_alone_without_focus():
+    own = say(2, "camosur", "two", own=True)
+    events = [say(1, "bob!u@h", "one"), own, say(3, "ada!u@h", "three")]
+
+    assert context.reading_order(events, []) == events
+
+
 def test_dm_has_no_channel_name_and_no_people_section_when_empty():
     system, messages = context.build(
         PERSONA, TRANSCRIPT, "note", [], "#chan", True, "camosur", [], True
@@ -120,10 +214,15 @@ def test_transcript_keeps_only_the_last_fifty():
 
 def test_max_context_tokens_trims_oldest_transcript_lines_while_keeping_focus():
     many = [
-        {"kind": "say", "source": "a!u@h", "text": f"hist{i:02d} " + "x" * 60}
+        {
+            "sk": f"EV#2026-11-21T03:{i:02d}:00.000Z#{i}",
+            "kind": "say",
+            "source": "a!u@h",
+            "text": f"hist{i:02d} " + "x" * 60,
+        }
         for i in range(10)
     ]
-    focus = [{"kind": "say", "source": "a!u@h", "text": "focus line"}]
+    focus = [say(5, "a!u@h", "focus line")]
     system, unlimited = context.build(
         PERSONA, many, "You are online.", [], "#c", False, "camosur", focus, True
     )
@@ -242,7 +341,7 @@ def test_an_opener_turn_with_no_people_uses_room_only_cue():
 
 
 def test_a_cue_with_focus_lines_follows_them_and_replaces_the_lead():
-    focus = [{"kind": "say", "source": "a!u@h", "text": "the focus line"}]
+    focus = [say(5, "a!u@h", "the focus line")]
     _, messages = context.build(
         PERSONA,
         TRANSCRIPT,
@@ -262,7 +361,7 @@ def test_a_cue_with_focus_lines_follows_them_and_replaces_the_lead():
 
 
 def test_focus_lines_follow_the_transcript_and_are_capped():
-    old = [{"kind": "say", "source": "a!u@h", "text": f"q{i}"} for i in range(8)]
+    old = [say(i, "a!u@h", f"q{i}") for i in range(8)]
     _, messages = context.build(
         PERSONA, old, "n", [], "#c", False, "camosur", old, True
     )

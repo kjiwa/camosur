@@ -20,7 +20,9 @@ from brain.turn.reply import Scene
 from brain.turn.session import Heard, Session
 from brain.turn.transcript import transcript_for
 
-OUTPUT = Output("banter", outbox.MAX_LINES, False, guard.PROMPT, outbox.CHAT_PACE)
+OUTPUT = Output(
+    "banter", outbox.MAX_LINES, False, guard.PROMPT, outbox.CHAT_PACE, fresh=True
+)
 DIRECTED_OUTPUT = replace(OUTPUT, retry=True)
 FAREWELL_OUTPUT = Output(
     "banter", outbox.MAX_LINES, False, guard.FAREWELL, outbox.CHAT_PACE
@@ -36,18 +38,17 @@ def answer(
     by_person: dict[str, list[Heard]] = {}
     for item in heard:
         by_person.setdefault(item.who.handle, []).append(item)
-    done = ""
     said = 0
+    answered = False
     for lines in sorted(by_person.values(), key=lambda ls: sk_of(ls[-1].event)):
         queued = reply(session, lines[-PENDING_LINES:], directed, other)
         if queued is None:
             break
         said += queued
-        done = max(done, sk_of(lines[-1].event))
-    if done:
-        mark_answered(session, done)
-        if directed:
-            stay(session)
+        mark_answered(session, sk_of(lines[-1].event))
+        answered = True
+    if answered and directed:
+        stay(session)
     return said
 
 

@@ -244,6 +244,12 @@ def _reflected(person: dict) -> model.Person:
     )
 
 
+def focus_of(case: Case) -> list[dict]:
+    """The newest `focus` lines the case's own nick did not write, in transcript order."""
+    others = [event for event in case.transcript if not event["self"]]
+    return others[-case.focus :]
+
+
 def board(case: Case) -> table.Table:
     """The case's table with fresh dice; the speakers of the last `focus` lines act."""
     setup = case.setup
@@ -267,7 +273,7 @@ def board(case: Case) -> table.Table:
     if setup.hex != hexmap.TOWN_HEX:
         item = hexmap.hex_item(setup.seed, *setup.hex, TODAY.isoformat(), exp.id)
         here[setup.hex] = item
-    speakers = frozenset(nick_of(e["source"]) for e in case.transcript[-case.focus :])
+    speakers = frozenset(nick_of(e["source"]) for e in focus_of(case))
     return table.Table(
         campaign="eval",
         seed=setup.seed,
@@ -297,7 +303,7 @@ def prompt(
             list(case.draft), list(case.people), list(case.transcript), SELF_NICK, cue
         )
     if case.is_west_marches:
-        heard = list(case.transcript[-case.focus :])
+        heard = focus_of(case)
         return west_marches_context.build(
             persona, board(case), heard, list(case.transcript), SELF_NICK
         )
@@ -305,7 +311,7 @@ def prompt(
         return prompts.prompt(
             list(case.people), list(case.transcript), TODAY.isoformat(), SELF_NICK
         )
-    focus = [] if case.cue in FOCUSLESS_CUES else list(case.transcript[-case.focus :])
+    focus = [] if case.cue in FOCUSLESS_CUES else focus_of(case)
     heard = [audience(e, case.transcript, (SELF_NICK,), PRIOR) for e in focus]
     directed = case.is_dm or any(a.kind == SELF for a in heard)
     other = "" if directed or not heard or heard[-1].kind != "other" else heard[-1].nick

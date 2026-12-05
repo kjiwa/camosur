@@ -377,6 +377,7 @@ def test_chat_claim_respects_ignore_prefixes_and_per_network_override(
     assert "...anyway" in prompt
 
     bedrock.calls.clear()
+    bedrock.text = "hey"
     net = dataclasses.replace(app.config.networks["efnet"], ignore_prefixes=())
     app.config = dataclasses.replace(app.config, networks={"efnet": net})
     deliver(app, feed.line(PK, ALICE, ".seen bob"))

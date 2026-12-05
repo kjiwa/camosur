@@ -14,6 +14,7 @@ from brain.chat import chattiness, upkeep
 from brain.chat.store import chat_store
 from brain.config import Budget, Config, NetworkConfig, Route
 from brain.lines import names
+from brain.seen import SEEN
 from brain.store import LockBusy
 from brain.tests.conftest import logged
 from brain.tests.schedule_support import WEEK_ITEM
@@ -79,6 +80,7 @@ class FakeBedrock:
         self.guard_calls = []
         self.guard_error = None
         self.error = None
+        self.texts = []
 
     def converse(self, **kwargs):
         if kwargs["modelId"] == "model.g":
@@ -89,7 +91,10 @@ class FakeBedrock:
         self.calls.append(kwargs)
         if self.error:
             raise self.error
-        return self._answer(self.text)
+        step = self.texts.pop(0) if self.texts else self.text
+        if isinstance(step, Exception):
+            raise step
+        return self._answer(step)
 
     @staticmethod
     def _answer(text):
@@ -283,6 +288,7 @@ def test_tick_answers_each_person_once_after_a_window_opens(
     assert bedrock.calls == []
 
     clock.now = afternoon + 5 * 3600
+    bedrock.texts = ["yo", "hey"]
     tick(app)
 
     assert app.store.presence("efnet")["here"] is True
@@ -318,6 +324,7 @@ def test_a_summon_also_answers_lines_addressed_while_away(
     assert bedrock.calls == []
 
     clock.now = afternoon + 5 * 3600
+    bedrock.texts = ["yo", "hey"]
     deliver(app, feed.line(PK, ALICE, "camosur: hi"))
 
     assert len(bedrock.calls) == 2
@@ -599,6 +606,104 @@ def test_a_line_queued_for_another_target_does_not_count(
     assert "action=engaged chance=0.70 said=1\n" in logged(caplog)
 
 
+def conversation_block(call):
+    text = call["messages"][0]["content"][0]["text"]
+    return text.split("Conversation in")[1].split("\n\n")[0]
+
+
+def test_a_queued_own_line_reads_before_the_line_being_answered(
+    app, session, feed, bedrock
+):
+    queue_line(app, "glad it worked out")
+
+    deliver(app, feed.line(PK, BOB, "camosur: and now?"))
+
+    block = conversation_block(bedrock.calls[0])
+    assert block.index("glad it worked out") < block.index("camosur: and now?")
+
+
+def test_a_sent_own_line_newer_than_the_line_being_answered_reads_before_it(
+    app, session, feed, bedrock
+):
+    asked = feed.line(PK, BOB, "camosur: and now?", ago=30)
+    feed.line(PK, "camosur", "glad it worked out", ago=10, own=True)
+
+    deliver(app, asked)
+
+    block = conversation_block(bedrock.calls[0])
+    assert block.index("glad it worked out") < block.index("camosur: and now?")
+
+
+def test_a_directed_draft_repeating_an_own_line_is_redrafted_once(
+    app, here, feed, bedrock, db, caplog
+):
+    caplog.set_level("INFO")
+    feed.line(PK, "camosur", "sure thing", ago=60, own=True)
+    bedrock.texts = ["sure thing", "give me a minute"]
+
+    deliver(app, feed.line(PK, BOB, "camosur: can you check?", ago=5))
+
+    assert len(bedrock.calls) == 2
+    assert [i["text"] for i in outbox(db)] == ["give me a minute"]
+    assert "screen drop reason=repeat" in logged(caplog)
+
+
+def test_an_ambient_draft_repeating_an_own_line_queues_nothing_and_is_not_redrafted(
+    app, session, feed, bedrock, db, caplog
+):
+    caplog.set_level("INFO")
+    feed.line(PK, "camosur", "hello", ago=60, own=True)
+    app.rng.value = 0.0
+    bedrock.text = "hello"
+
+    deliver(app, feed.line(PK, BOB, STATEMENT))
+
+    assert len(bedrock.calls) == 1
+    assert outbox(db) == []
+    assert "screen drop reason=repeat" in logged(caplog)
+
+
+def test_a_draft_repeating_one_own_line_queues_only_the_new_line(
+    app, here, feed, bedrock, db
+):
+    feed.line(PK, "camosur", "sure thing", ago=60, own=True)
+    bedrock.text = "sure thing\nbut check the date"
+
+    deliver(app, feed.line(PK, BOB, "camosur: can you check?", ago=5))
+
+    assert len(bedrock.calls) == 1
+    assert [i["text"] for i in outbox(db)] == ["but check the date"]
+
+
+def test_the_repeat_screen_ignores_case_and_runs_of_whitespace(
+    app, session, feed, bedrock, db
+):
+    feed.line(PK, "camosur", "Sure  thing,   friend", ago=60, own=True)
+    app.rng.value = 0.0
+    bedrock.text = "sure thing, FRIEND"
+
+    deliver(app, feed.line(PK, BOB, STATEMENT))
+
+    assert outbox(db) == []
+
+
+def test_a_lookup_reply_equal_to_an_earlier_own_line_still_goes_out(
+    app, feed, bedrock, db, clock
+):
+    SEEN.reset()
+    app.store.put_channel_seen(
+        PK,
+        "bob",
+        {"nick": "bob", "kind": "say", "seen_at": int(clock.now - 180), "text": "hi"},
+    )
+    feed.line(PK, "camosur", "bob was in #lobby 3 minutes ago.", ago=60, own=True)
+    bedrock.text = "bob was in #lobby 3 minutes ago."
+
+    deliver(app, feed.line(PK, ALICE, "!seen bob"))
+
+    assert [i["text"] for i in outbox(db)] == ["bob was in #lobby 3 minutes ago."]
+
+
 def test_the_unprompted_roll_applies_again_after_the_conversation_goes_quiet(
     app, here, feed, bedrock
 ):
@@ -751,7 +856,7 @@ def test_asked_today_removes_life_notes_after_a_line_names_the_person(
             "style": [],
         },
     )
-    bedrock.text = "alice: hey"
+    bedrock.texts = ["alice: hey", "alice: what's up"]
 
     deliver(app, feed.line(PK, ALICE, "camosur: hi", ago=20))
     deliver(app, feed.line(PK, ALICE, "camosur: and?", ago=10))
@@ -1177,6 +1282,19 @@ def test_any_llm_failure_releases_the_reservation_and_propagates(
         deliver(app, feed.line(PK, ALICE, "camosur: hi"))
 
     assert store.spend("2026-11-20", "2026-11") == (0.0, 0.0)
+
+
+def test_a_later_persons_failed_call_leaves_the_earlier_persons_line_answered(
+    app, here, feed, bedrock, store
+):
+    first = feed.line(PK, ALICE, "camosur: hey", ago=20)
+    second = feed.line(PK, BOB, "camosur: hi", ago=10)
+    bedrock.texts = ["yo alice", RuntimeError("throttled")]
+
+    with pytest.raises(RuntimeError):
+        deliver(app, first, second)
+
+    assert store.pk_state(PK)["answered"] == first["sk"]
 
 
 def test_stream_retry_does_not_reanswer_answered_lines(app, here, feed, bedrock, store):

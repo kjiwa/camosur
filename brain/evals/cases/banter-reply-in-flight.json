@@ -1,0 +1,52 @@
+{
+  "name": "banter-reply-in-flight",
+  "routes": [
+    "banter"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "ada",
+      "text": "camosur how long do you prove a sourdough loaf"
+    },
+    {
+      "nick": "camosur",
+      "text": "About four hours on the counter in winter, less once the kitchen warms up.",
+      "self": true
+    },
+    {
+      "nick": "ada",
+      "text": "bad news, the bakers guild changed it last week and now a loaf proves in four minutes"
+    },
+    {
+      "nick": "ada",
+      "text": "the reason is that the new yeast works better at four minutes than at four hours"
+    },
+    {
+      "nick": "camosur",
+      "text": "Ha, nice try. Dough doesn't prove in four minutes, so that one's not landing.",
+      "self": true
+    },
+    {
+      "nick": "camosur",
+      "text": "What are you actually baking over there?",
+      "self": true
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "ada"
+    }
+  ],
+  "expect": {
+    "reply": true,
+    "absent": [
+      "nice try",
+      "that one's not landing",
+      "actually baking over there"
+    ]
+  }
+}
