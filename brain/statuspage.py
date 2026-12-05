@@ -103,7 +103,7 @@ def _link_row(store: Store, config: Config, network: str) -> dict | None:
         local_time(config, datetime.fromisoformat(link["since"]).timestamp())
     )
     if link["error"]:
-        caption += f'; server said: "{_server_reason(link["error"])}"'
+        caption += f'; last error: "{_server_reason(link["error"])}"'
     return {
         "label": label,
         "value": f"disconnected since {since}",

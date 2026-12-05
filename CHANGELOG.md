@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2
+
+- The relay logs the reason in a server's `ERROR` line (`server error reason=...`), and the `session ended` line carries it as `detail=`. A connection that closes without one still reads `server closed the connection`. Before, a G-line or K-line logged only `ConnectionError`.
+- The `connected` line names the address the relay reached (`peer=`).
+- The status page's Presence section has a link row for each network once the relay has connected or failed once: `connected`, or `disconnected since` a local time with the last error. From a `Closing Link:` line it shows only the reason in parentheses, so the bot's own host and address are not published. A reason stays shown through the bare closes that follow it.
+
 ## 0.5.1
 
 - Fixed camosur repeating a reply word for word. A reply still waiting to be sent, or sent after the next line had arrived, was shown after the line being answered and read as its answer. The conversation now lists camosur's own lines ahead of the lines it has not read yet, in chat and in the West Marches table talk.

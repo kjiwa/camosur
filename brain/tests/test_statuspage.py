@@ -397,7 +397,7 @@ def test_one_network_shows_a_link_row_after_the_activity_rows(store):
     assert "efnet" in rows[-1]["caption"]
 
 
-def test_a_down_link_shows_the_time_and_only_the_servers_reason(store):
+def test_a_down_link_shows_the_time_and_only_the_closing_reason(store):
     put_link(
         store,
         connected=False,
@@ -405,19 +405,19 @@ def test_a_down_link_shows_the_time_and_only_the_servers_reason(store):
     )
     row = link_rows(build(store))[0]
     assert row["value"] == "disconnected since 2027-01-14 23:00"
-    assert 'server said: "G-lined: test reason"' in row["caption"]
+    assert 'last error: "G-lined: test reason"' in row["caption"]
     assert "192.0.2.1" not in json.dumps(statuspage.document(build(store), CONFIG, NOW))
 
 
 def test_a_reason_that_is_not_a_closing_link_is_published_whole(store):
     put_link(store, connected=False, error="TimeoutError")
     row = link_rows(build(store))[0]
-    assert 'server said: "TimeoutError"' in row["caption"]
+    assert 'last error: "TimeoutError"' in row["caption"]
 
 
-def test_a_down_link_without_a_reason_has_no_server_said(store):
+def test_a_down_link_without_a_reason_has_no_last_error(store):
     put_link(store, connected=False)
-    assert "server said" not in link_rows(build(store))[0]["caption"]
+    assert "last error" not in link_rows(build(store))[0]["caption"]
 
 
 def test_two_networks_get_labeled_rows_and_one_without_a_row_gets_none(store):
