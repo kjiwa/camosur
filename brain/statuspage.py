@@ -17,7 +17,11 @@ from brain.transport import fold as casefold
 from shared.keys import chan_pk, iso
 
 ACTIVITY_DAYS = 7
-_CLOSING_LINK = re.compile(r"Closing Link:.*\((.*)\)\s*")
+_OPENER_OF = {")": "(", "]": "["}
+_ADDRESS = re.compile(
+    r"\S*@\S+|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}\b",
+    re.IGNORECASE,
+)
 
 
 def build(
@@ -85,10 +89,23 @@ def presence(store: Store, config: Config, now: float, local: datetime) -> dict:
     return {**section, "rows": rows}
 
 
-def _server_reason(error: str) -> str:
-    """The reason in a `Closing Link:` line; the line also names the bot's host and address."""
-    closing = _CLOSING_LINK.fullmatch(error)
-    return closing[1] if closing else error
+def _closing_reason(error: str) -> str:
+    """The last bracketed group of a `Closing Link:` line, else the whole error."""
+    text = error.strip()
+    opener = _OPENER_OF.get(text[-1:])
+    if not text.lower().startswith("closing link:") or opener is None:
+        return error
+    depth = 0
+    for index in range(len(text) - 1, -1, -1):
+        depth += (text[index] == text[-1]) - (text[index] == opener)
+        if depth == 0:
+            return text[index + 1 : -1]
+    return error
+
+
+def _public_reason(error: str) -> str:
+    """The error as published: the closing reason with masks and addresses removed."""
+    return _ADDRESS.sub("(address)", _closing_reason(error))
 
 
 def _link_row(store: Store, config: Config, network: str) -> dict | None:
@@ -103,7 +120,7 @@ def _link_row(store: Store, config: Config, network: str) -> dict | None:
         local_time(config, datetime.fromisoformat(link["since"]).timestamp())
     )
     if link["error"]:
-        caption += f'; last error: "{_server_reason(link["error"])}"'
+        caption += f'; last error: "{_public_reason(link["error"])}"'
     return {
         "label": label,
         "value": f"disconnected since {since}",

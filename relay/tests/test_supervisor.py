@@ -6,7 +6,7 @@ from pathlib import Path
 from camosur.irc.tests.support import FakeServer, scenario, wait_for
 from relay.config import Config, NetworkConfig
 from relay.store import Store
-from relay.supervisor import Relay
+from relay.supervisor import STOPPED, Relay
 from relay.tests.support import CONFIG, FAST, LINK, FakeStore, running
 from shared.sqlite import Db
 
@@ -308,5 +308,16 @@ def test_a_failure_without_a_message_is_named_by_its_type():
         async with running(store, FakeServer(), opener):
             await wait_for(lambda: store.links)
         assert store.links[0] == ("efnet", False, "TimeoutError")
+
+    scenario(body)
+
+
+def test_a_clean_stop_writes_the_link_down():
+    async def body():
+        store, server = FakeStore(), FakeServer()
+        async with running(store, server):
+            await server.until(lambda: server.welcomed)
+            await wait_for(lambda: ("efnet", True, "") in store.links)
+        assert store.links[-1] == ("efnet", False, STOPPED)
 
     scenario(body)

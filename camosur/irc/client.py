@@ -165,7 +165,7 @@ class Client:
                 )
             except TimeoutError:
                 if self.pinged:
-                    raise ConnectionError("server silent") from None
+                    raise ConnectionError(self.last_error or "server silent") from None
                 self.pinged = True
                 self.send("PING", self.nick)
                 await self.flush()

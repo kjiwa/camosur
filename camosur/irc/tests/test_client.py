@@ -742,5 +742,26 @@ def test_a_plain_eof_raises_the_closed_message():
     assert scenario_result(body) == irc.CLOSED
 
 
+def test_a_server_error_reason_outlives_a_silent_server():
+    async def body():
+        client = irc.Client(
+            asyncio.StreamReader(),
+            None,
+            nicks=("bot",),
+            username="bot",
+            realname="bot",
+            version="test",
+            timing=irc.Timing(idle_ping=0.01),
+            stop=asyncio.Event(),
+        )
+        client.on_error(irc.Message("ERROR", ["Closing Link: x (K-lined: test)"]))
+        client.pinged = True
+        with pytest.raises(ConnectionError) as raised:
+            await client.read_loop()
+        return str(raised.value)
+
+    assert scenario_result(body) == "Closing Link: x (K-lined: test)"
+
+
 def scenario_result(coroutine):
     return asyncio.run(coroutine())

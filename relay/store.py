@@ -51,7 +51,7 @@ class Store:
         self.db.put(net_pk(network), NICK_SK, {"nick": nick})
 
     def put_link(self, network: str, connected: bool, error: str, epoch: float) -> None:
-        """A silent close keeps the stored reason: a G-line is followed by bare EOFs."""
+        """A silent close keeps the stored reason and time: a G-line is followed by bare EOFs."""
         pk = net_pk(network)
         stored = self.db.get(pk, LINK_SK) or {}
         if (

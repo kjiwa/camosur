@@ -4,7 +4,8 @@
 
 - The relay logs the reason in a server's `ERROR` line (`server error reason=...`), and the `session ended` line carries it as `detail=`. A connection that closes without one still reads `server closed the connection`. Before, a G-line or K-line logged only `ConnectionError`.
 - The `connected` line names the address the relay reached (`peer=`).
-- The status page's Presence section has a link row for each network once the relay has connected or failed once: `connected`, or `disconnected since` a local time with the last error. From a `Closing Link:` line it shows only the reason in parentheses, so the bot's own host and address are not published. A reason stays shown through the bare closes that follow it.
+- The status page's Presence section has a link row for each network once the relay has connected or failed once: `connected`, or `disconnected since` a local time with the last error (`relay stopped` after a clean stop). From a `Closing Link:` line it shows only the trailing reason, and any user@host mask or IP address in the published error reads `(address)`. A reason stays shown, with its time, through the bare closes that follow it.
+- A server `ERROR` reason is kept when the session then ends because the server went silent.
 
 ## 0.5.1
 

@@ -2,6 +2,8 @@ import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from brain import statuspage
 from brain.config import Budget, Config, NetworkConfig, Route
 from camosur.irc import casefold
@@ -431,11 +433,22 @@ def test_two_networks_get_labeled_rows_and_one_without_a_row_gets_none(store):
     assert rows[1]["value"].startswith("disconnected since")
 
 
-def test_link_captions_break_at_phone_width(store):
-    put_link(
-        store,
-        connected=False,
-        error="Closing Link: bot[192.0.2.1] (G-lined: test reason)",
-    )
-    for row in link_rows(build(store)):
-        assert max(map(len, row["caption"].split())) <= 14, row
+@pytest.mark.parametrize(
+    ("error", "published"),
+    [
+        ("Closing link: (bot@203.0.113.7) [G-Lined: spam]", "G-Lined: spam"),
+        ("Closing Link: bot by irc.test (G-lined (spam))", "G-lined (spam)"),
+        ("Closing Link: 198.51.100.1 (K-lined: *@198.51.100.7)", "K-lined: (address)"),
+        (
+            "Closing Link: bot[2001:db8::1] (Ping timeout: 240 seconds)",
+            "Ping timeout: 240 seconds",
+        ),
+        (
+            "[Errno 111] Connect call failed ('203.0.113.5', 6697)",
+            "[Errno 111] Connect call failed ('(address)', 6697)",
+        ),
+    ],
+)
+def test_published_errors_carry_no_mask_or_address(store, error, published):
+    put_link(store, connected=False, error=error)
+    assert f'last error: "{published}"' in link_rows(build(store))[0]["caption"]

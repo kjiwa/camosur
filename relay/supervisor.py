@@ -16,6 +16,7 @@ from shared.events import Event
 
 LOG = logging.getLogger("relay")
 QUEUE_MAXSIZE = 1000
+STOPPED = "relay stopped"
 
 
 def peer_of(writer: asyncio.StreamWriter) -> str:
@@ -193,6 +194,7 @@ class Relay:
             host = network.servers[attempt % len(network.servers)]
             attempt += 1
             started = time.monotonic()
+            reason = STOPPED
             try:
                 reader, writer = await asyncio.wait_for(
                     self.opener(network, host), timing.connect_timeout
@@ -211,7 +213,9 @@ class Relay:
                     type(error).__name__,
                     error,
                 )
-                self.emit_link(network.name, False, str(error) or type(error).__name__)
+                reason = str(error) or type(error).__name__
+            finally:
+                self.emit_link(network.name, False, reason)
             if self.stop.is_set():
                 return
             if time.monotonic() - started > timing.stable:
