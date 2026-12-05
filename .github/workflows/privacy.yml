@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   privacy:
-    uses: kjiwa/.github/.github/workflows/privacy.yml@41cb6ea090ef68c3588d7166ccbd477e60109ef3 # main
+    uses: kjiwa/.github/.github/workflows/privacy.yml@a70857f1470e2bede4008c22ae12cd15af819b63 # main
     with:
       denylist: true
     secrets:
