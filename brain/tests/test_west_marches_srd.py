@@ -1,5 +1,6 @@
 import json
 import shutil
+from fractions import Fraction
 
 import pytest
 
@@ -339,3 +340,14 @@ def test_a_broken_copy_raises_naming_file_and_field(copy, name, change, where):
     edit(copy, name, change)
     with pytest.raises(SrdError, match=where):
         Srd.load(copy)
+
+
+def test_monster_xp_is_the_xp_every_monster_of_that_cr_is_worth(srd):
+    assert [srd.monster_xp(cr) for cr in (1, 2, 3)] == [200, 450, 700]
+    for monster in srd.monsters.values():
+        assert srd.monster_xp(Fraction(monster["cr"])) == monster["xp"]
+
+
+def test_monster_xp_of_a_cr_no_monster_has_is_an_error(srd):
+    with pytest.raises(SrdError, match="CR 9"):
+        srd.monster_xp(9)

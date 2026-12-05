@@ -5,7 +5,7 @@ from functools import cache
 from random import Random
 
 from brain.store import Store
-from brain.west_marches import expedition, journal
+from brain.west_marches import expedition, journal, loot, town
 from brain.west_marches.characters import Character
 from brain.west_marches.expedition import Expedition
 from brain.west_marches.srd import SRD_DIR, Srd
@@ -79,15 +79,26 @@ def save(store: Store, table: Table) -> bool:
     return True
 
 
+def _returned(exp: Expedition, pcs: dict[str, Character]) -> tuple:
+    """The finished expedition and its party home, with the bounty paid when done."""
+    if not exp.done:
+        return exp, expedition.returned(srd(), exp, pcs)
+    paid = town.bounty(srd(), exp.target)
+    exp = expedition.add_xp(exp, paid.xp)
+    back = expedition.returned(srd(), exp, pcs)
+    return exp, loot.share(back, paid.cp).pcs
+
+
 def bring_home(
     store: Store, campaign: str, exp: Expedition, now: float, author: str = "GM"
 ) -> bool:
-    """Ends the active expedition: the party returns to town with its share of the xp and
-    the journal gets a code-only summary. False when the expedition changed first."""
+    """Ends the active expedition: the party returns to town with its share of the xp, and
+    of the bounty when its contract is done, and the journal gets a code-only summary.
+    False when the expedition changed first."""
     gs = campaign_store(store)
     ended = expedition.end(exp, now)
-    back = expedition.returned(srd(), ended, _party(store, campaign, ended))
-    entry = journal.entry(author, expedition.summary(ended), ended.id)
+    ended, back = _returned(ended, _party(store, campaign, ended))
+    entry = journal.entry(author, expedition.summary(srd(), ended), ended.id)
     with store.transaction():
         if not gs.save_expedition(campaign, ended, back):
             return False

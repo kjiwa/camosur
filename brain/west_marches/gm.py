@@ -20,6 +20,7 @@ from brain.west_marches import (
     ROUTE,
     context,
     expedition,
+    guide,
     post,
     rules,
     speaking_route,
@@ -201,6 +202,8 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
             bool(ledger),
         )
         step = post.queue(session, session.target, story, step)
+        if not played.table.ending:
+            step = _close(session, campaign, heard[-1].who.handle, step)
     LOG.info(
         "west_marches turn rounds=%d tools=%d lines=%d result=%s",
         played.asked,
@@ -209,6 +212,13 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
         turn_result,
     )
     return step
+
+
+def _close(session: Session, campaign: str, handle: str, step: int) -> int:
+    """The `Next:` line, written by code from the stored state; it never meets the model
+    or the guard."""
+    line = guide.next_step(session.store, campaign, handle)
+    return post.say(session, session.target, [line], step)
 
 
 def _camp(session: Session) -> None:
@@ -314,7 +324,8 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
         redraft = _redraft_call(session, system, messages, reply.raw_text, reason)
         if redraft is not None and not redraft.filtered and redraft.text:
             lines, _, _ = _narrate(session, redraft.text, known, None, talk)
-    return post.queue(session, session.target, lines, step)
+    step = post.queue(session, session.target, lines, step)
+    return _close(session, campaign, exp.leader, step)
 
 
 def _talk(session: Session, exp: Expedition, last: dict | None) -> list[dict]:

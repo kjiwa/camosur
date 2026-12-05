@@ -136,6 +136,14 @@ class CampaignStore(Base):
             for item in items
         }
 
+    def open_targets(self, campaign: str) -> set[tuple]:
+        """The target hexes of the proposed and active expeditions."""
+        return {
+            e.target
+            for e in self.expeditions(campaign).values()
+            if e.status != DONE and e.target is not None
+        }
+
     def open_expedition(self, campaign: str, handle: str) -> Expedition | None:
         """The handle's proposed or active expedition."""
         return next(

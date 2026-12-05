@@ -146,7 +146,7 @@ def test_returned_gives_the_dead_no_xp_and_needs_a_finished_expedition():
 def test_summary_is_ascii_code_only_text():
     exp, _ = active("ada", "bo")
     exp = expedition.add_log(replace(exp, xp=40), "found a door")
-    text = expedition.summary(expedition.end(exp, NOW))
+    text = expedition.summary(srd, expedition.end(exp, NOW))
     assert text.isascii()
     assert "find the tower" in text
     assert "2 in the party" in text
@@ -156,7 +156,20 @@ def test_summary_is_ascii_code_only_text():
 def test_summary_of_a_large_party_still_fits_a_journal_entry():
     party = tuple(f"player{n}" for n in range(60))
     exp = replace(proposed("ada"), party=party, goal="x" * expedition.GOAL_MAX)
-    journal.entry("camosur", expedition.summary(exp), exp.id)
+    journal.entry("camosur", expedition.summary(srd, exp), exp.id)
+
+
+def test_summary_of_a_large_party_with_a_paid_contract_still_fits_a_journal_entry():
+    party = tuple(f"player{n}" for n in range(60))
+    exp = replace(
+        proposed("ada"),
+        party=party,
+        goal="x" * expedition.GOAL_MAX,
+        target=(9, 9),
+        done=True,
+        xp=99999,
+    )
+    journal.entry("camosur", expedition.summary(srd, exp), exp.id)
 
 
 def test_a_goal_with_an_identifier_is_refused():
@@ -182,3 +195,24 @@ def test_target_and_done_round_trip_and_default_to_no_target():
     aimed = replace(plain, target=(2, -1), done=True)
     assert aimed.item()["target"] == [2, -1]
     assert expedition.Expedition.from_item(aimed.item()) == aimed
+
+
+def test_propose_keeps_the_target_it_is_given():
+    aimed = expedition.propose("0001", "ada", "clear the cave", [], target=(2, -1))
+    assert aimed.target == (2, -1)
+    assert expedition.propose("0001", "ada", "wander", []).target is None
+
+
+def test_add_xp_adds_to_the_expedition_pool():
+    exp = replace(proposed("ada"), xp=40)
+    assert expedition.add_xp(exp, 200).xp == 240
+
+
+def test_summary_names_the_bounty_of_a_completed_contract_only():
+    exp, _ = active("ada", "bo")
+    exp = replace(exp, xp=250, target=(1, 0))
+    open_ = expedition.summary(srd, expedition.end(exp, NOW))
+    assert "ontract" not in open_
+    done = expedition.summary(srd, expedition.end(replace(exp, done=True), NOW))
+    assert done.startswith(open_)
+    assert done.endswith("Contract completed: the bounty paid 200 xp and 700 cp.")

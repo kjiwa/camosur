@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 
 from brain.memory import contains_identifier
-from brain.west_marches import characters, rules
+from brain.west_marches import characters, rules, town
 from brain.west_marches.characters import ALIVE, Character
 from brain.west_marches.srd import Srd
 
@@ -70,14 +70,16 @@ def _require_member(exp: Expedition, handle: str) -> None:
         raise ExpeditionError(f"{handle} is not in expedition {exp.id}")
 
 
-def propose(id_: str, leader: str, goal: str, others) -> Expedition:
+def propose(
+    id_: str, leader: str, goal: str, others, target: tuple | None = None
+) -> Expedition:
     goal = goal.strip()
     if not goal or len(goal) > GOAL_MAX or not all(" " <= c <= "~" for c in goal):
         raise ExpeditionError(f"a goal is 1 to {GOAL_MAX} printable ASCII characters")
     if contains_identifier(goal):
         raise ExpeditionError("a goal cannot carry a personal identifier")
     _require_free(leader, others)
-    return Expedition(id_, leader, (leader,), goal)
+    return Expedition(id_, leader, (leader,), goal, target=target)
 
 
 def join(exp: Expedition, handle: str, others) -> Expedition:
@@ -122,6 +124,10 @@ def timed_out(exp: Expedition, now: float) -> bool:
     return exp.status == ACTIVE and now - exp.started >= TIMEOUT_S
 
 
+def add_xp(exp: Expedition, amount: int) -> Expedition:
+    return replace(exp, xp=exp.xp + amount)
+
+
 def add_log(exp: Expedition, line: str) -> Expedition:
     return replace(exp, log=(exp.log + (line,))[-LOG_MAX:])
 
@@ -140,8 +146,12 @@ def returned(srd: Srd, exp: Expedition, pcs: Mapping) -> dict:
     return back
 
 
-def summary(exp: Expedition) -> str:
-    return (
+def summary(srd: Srd, exp: Expedition) -> str:
+    text = (
         f"Expedition {exp.id}: {exp.goal}. "
         f"{len(exp.party)} in the party, {len(exp.log)} log entries, {exp.xp} xp."
     )
+    if not exp.done:
+        return text
+    paid = town.bounty(srd, exp.target)
+    return f"{text} Contract completed: the bounty paid {paid.xp} xp and {paid.cp} cp."

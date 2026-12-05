@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 
 from brain.west_marches.dice import SIDES, DiceError, parse
@@ -426,3 +427,10 @@ class Srd:
         _check_class_gear(data)
         _check_class_spells(data)
         return cls(**data)
+
+    def monster_xp(self, cr: int | Fraction) -> int:
+        """The xp of the monsters of challenge rating `cr`."""
+        for monster in self.monsters.values():
+            if Fraction(monster["cr"]) == cr:
+                return monster["xp"]
+        raise SrdError(f"no monster has CR {cr}")

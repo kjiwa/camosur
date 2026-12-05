@@ -5,7 +5,12 @@ from brain.commands.registry import PLAYER, CommandError, Context
 from brain.west_marches import town
 from brain.west_marches.characters import Character
 from brain.west_marches.commands import DND_REGISTRY
-from brain.west_marches.commands.play import campaign_of, character, refusing
+from brain.west_marches.commands.play import (
+    campaign_of,
+    character,
+    open_contracts,
+    refusing,
+)
 from brain.west_marches.store import campaign_store
 from brain.west_marches.table import srd
 from brain.west_marches.town import TownError
@@ -125,3 +130,25 @@ def sell(ctx: Context, item: str) -> list[str]:
     return [
         f"{found.name} sells {item} for {after.money - found.money} cp; {after.money} cp left"
     ]
+
+
+def _contract_line(n: int, contract: town.Contract) -> str:
+    paid = town.bounty(srd(), contract.hex)
+    return (
+        f"{n}. {contract.site} {contract.bearing}: bounty {paid.xp} xp and {paid.cp} cp; "
+        f"!dnd expedition accept {n}"
+    )
+
+
+@DND_REGISTRY.command(
+    "board",
+    "",
+    "",
+    "contracts for the nearest sites, each with its bounty",
+    audience=PLAYER,
+)
+def board(ctx: Context) -> list[str]:
+    contracts = open_contracts(ctx, campaign_of(ctx))
+    if not contracts:
+        return ["no contracts on the board"]
+    return [_contract_line(n, c) for n, c in enumerate(contracts, 1)]

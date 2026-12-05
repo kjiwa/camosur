@@ -12,7 +12,7 @@ from fractions import Fraction
 
 from brain import LOG, llm
 from brain.memory import contains_identifier
-from brain.west_marches import dice, expedition, hexmap, rules, sites
+from brain.west_marches import dice, expedition, hexmap, loot, rules, sites
 from brain.west_marches.characters import ALIVE, DEAD, DYING, STABLE, Character
 from brain.west_marches.srd import ABILITIES, DAMAGE_TYPES
 from brain.west_marches.table import Table, srd
@@ -34,8 +34,6 @@ ACTION, BONUS, SURGE, ATTACKS, FOE_ATTACKS = (
 )
 CAST_ACTION = "1 action"
 CAST_BONUS = "1 bonus action"
-LOOT_DICE = {1: "2d6", 2: "4d6", 3: "6d6"}
-LOOT_CP = 100
 ENCOUNTER = "encounter"
 GUARDIANS = "guardians"
 SANCTUM = sites.KINDS.index("sanctum")
@@ -344,7 +342,8 @@ def _hurt_foe(table: Table, foe: dict, amount: int) -> tuple[Table, str]:
     foes = tuple(f for f in exp.foes if f["id"] != foe["id"])
     xp = srd().monsters[foe["name"]]["xp"]
     searches = exp.loots + (0 if foes else 1)
-    after = _put_expedition(table, foes=foes, xp=exp.xp + xp, loots=searches)
+    after = _put_expedition(table, foes=foes, loots=searches)
+    after = replace(after, expedition=expedition.add_xp(after.expedition, xp))
     return after, f"{foe['id']} hp 0/{foe['hp_max']} down, +{xp} xp"
 
 
@@ -718,20 +717,13 @@ def _loot(table: Table, args: dict) -> tuple[Table, str]:
 
 def _pay_loot(table: Table) -> tuple[Table, str]:
     tier = hexmap.max_cr(hexmap.distance(table.expedition.hex))
-    total = dice.roll(dice.parse(LOOT_DICE[tier]), table.rng).total * LOOT_CP
-    living = [h for h, c in table.pcs.items() if c.status != DEAD]
-    if not living:
+    total = loot.roll_cp(tier, table.rng)
+    split = loot.share(table.pcs, total)
+    if not split.heirs:
         raise ToolError("no one is alive to share the loot")
-    share, extra = divmod(total, len(living))
-    paid = {
-        h: replace(
-            table.pcs[h], money=table.pcs[h].money + share + (extra if i == 0 else 0)
-        )
-        for i, h in enumerate(living)
-    }
     return (
-        replace(table, pcs={**table.pcs, **paid}),
-        f"loot {total} cp, {share} cp each to {len(living)}",
+        replace(table, pcs=split.pcs),
+        f"loot {total} cp, {split.each} cp each to {split.heirs}",
     )
 
 
