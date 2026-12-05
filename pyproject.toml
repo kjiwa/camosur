@@ -43,7 +43,12 @@ include = ["camosur*", "brain*", "relay*", "runner*", "shared*"]
 exclude = ["*.tests", "*.tests.*"]
 
 [tool.setuptools.package-data]
-brain = ["persona.example.toml", "west_marches/srd/*.json"]
+brain = [
+  "persona.example.toml",
+  "west_marches/srd/*.json",
+  "west_marches/page.css",
+  "west_marches/page.js",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["camosur", "relay", "shared", "scripts", "brain", "runner"]

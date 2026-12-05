@@ -79,6 +79,13 @@ def save(store: Store, table: Table) -> bool:
     return True
 
 
+def contracts(store: Store, campaign: str) -> list[town.Contract]:
+    """The contracts on the board: sites not cleared and not an open expedition's target."""
+    gs = campaign_store(store)
+    seed = gs.campaign(campaign)["seed"]
+    return town.board(seed, gs.hexes(campaign), gs.open_targets(campaign))
+
+
 def _returned(exp: Expedition, pcs: dict[str, Character]) -> tuple:
     """The finished expedition and its party home. A contract is completed, and its bounty
     paid, only when someone comes home alive."""

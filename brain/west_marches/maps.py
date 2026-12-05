@@ -2,27 +2,38 @@
 
 import hashlib
 import json
+from dataclasses import asdict
+from datetime import datetime
 
 from brain.app import App, ignore
-from brain.west_marches import gm, hexmap, mapsvg
-from brain.west_marches.store import campaign_store
+from brain.config import Config
+from brain.store import Store
+from brain.west_marches import (
+    expedition,
+    gm,
+    hexmap,
+    mapsvg,
+    page,
+    sites,
+    table,
+    tools,
+    town,
+)
+from brain.west_marches.characters import ALIVE, Character
+from brain.west_marches.expedition import DONE, Expedition
+from brain.west_marches.store import CampaignStore, campaign_store
+from brain.west_marches.table import srd
+
+RESULTS_SHOWN = 10
+PAST_SHOWN = 5
 
 
 def _fingerprint(
-    town: str,
-    party: tuple[int, int] | None,
-    hexes: dict[tuple[int, int], dict],
-    style: str,
-    tile_hashes: dict[str, str],
+    snapshot: page.Snapshot, style: str, tile_hashes: dict[str, str]
 ) -> str:
-    """Hash only public map state (never seed, notes, or player identities)."""
+    """Hash what the page shows (the snapshot holds no seed, notes or handles)."""
     payload = {
-        "town": town,
-        "party": list(party) if party is not None else None,
-        "hexes": [
-            [q, r, info.get("terrain", ""), info.get("feature") or ""]
-            for (q, r), info in sorted(hexes.items())
-        ],
+        "page": asdict(snapshot),
         "style": style,
         "tiles": sorted(tile_hashes.items()),
     }
@@ -45,8 +56,120 @@ def _party_line(
     return f"Party at {party[0]},{party[1]}: {terrain}{feat}, ring {hexmap.distance(party)}"
 
 
+def _foe(foe: dict) -> page.Foe:
+    monster = srd().monsters[foe["name"]]
+    return page.Foe(
+        foe["id"], foe["name"], monster["type"], foe["hp"], foe["hp_max"], monster["ac"]
+    )
+
+
+def _member(item: dict) -> page.Member:
+    pc = Character.from_item(item)
+    return page.Member(
+        pc.name,
+        pc.race,
+        pc.class_,
+        pc.level,
+        pc.status,
+        pc.hp,
+        pc.hp_max,
+        pc.ac,
+        pc.xp,
+        pc.money,
+        tuple(pc.gear.items()),
+    )
+
+
+def _current(exp: Expedition, hexes: dict, seed: int, town_name: str) -> page.Current:
+    target, stage = None, 0
+    if exp.target is not None:
+        target = sites.site(seed, *exp.target).name
+        stage = hexes.get(exp.target, {}).get("stage", 0)
+    return page.Current(
+        exp.goal,
+        target,
+        stage,
+        _party_line(hexes, exp.hex, town_name),
+        tuple(_foe(f) for f in exp.foes),
+    )
+
+
+def _party(gs: CampaignStore, campaign: str, exp: Expedition | None) -> tuple:
+    pcs = gs.campaign_pcs(campaign)
+    handles = exp.party if exp is not None else sorted(pcs)
+    members = [_member(pcs[h]) for h in handles if h in pcs]
+    return tuple(m for m in members if exp is not None or m.status == ALIVE)
+
+
+def _results(exp: Expedition | None) -> tuple:
+    if exp is None:
+        return ()
+    lines = [line for line in exp.log if not line.startswith(tools.NOTED)]
+    return tuple(reversed(lines[-RESULTS_SHOWN:]))
+
+
+def _board(store: Store, campaign: str) -> tuple:
+    offers = []
+    for contract in table.contracts(store, campaign):
+        paid = town.bounty(srd(), contract.hex)
+        offers.append(page.Offer(contract.site, contract.bearing, paid.xp, paid.cp))
+    return tuple(offers)
+
+
+def _day(stamp: float, config: Config) -> str:
+    return datetime.fromtimestamp(stamp, config.zone).strftime("%Y-%m-%d")
+
+
+def _past_one(exp: Expedition, pcs: dict, config: Config) -> page.Past:
+    names = (pcs[h]["name"] for h in exp.party if h in pcs)
+    return page.Past(
+        int(exp.id),
+        exp.goal,
+        _day(exp.started, config),
+        _day(exp.ended, config),
+        expedition.outcome(srd(), exp),
+        tuple(names),
+    )
+
+
+def _past(gs: CampaignStore, config: Config, campaign: str) -> tuple:
+    returned = sorted(
+        (
+            e
+            for e in gs.expeditions(campaign).values()
+            if e.status == DONE and e.started is not None
+        ),
+        key=lambda e: int(e.id),
+        reverse=True,
+    )
+    pcs = gs.campaign_pcs(campaign)
+    return tuple(_past_one(e, pcs, config) for e in returned[:PAST_SHOWN])
+
+
+def snapshot(
+    store: Store, config: Config, campaign: str, meta: dict, tiles: dict | None
+) -> page.Snapshot:
+    """The public state of one campaign: what its page shows."""
+    gs = campaign_store(store)
+    hexes = gs.hexes(campaign)
+    exp = gm.active(store, campaign)
+    town_name = str(meta.get("town") or "town")
+    seed = meta["seed"]
+    return page.Snapshot(
+        campaign,
+        town_name,
+        len(hexes),
+        mapsvg.render(hexes, exp.hex if exp else None, town_name, tiles=tiles),
+        _current(exp, hexes, seed, town_name) if exp else None,
+        _party(gs, campaign, exp),
+        _results(exp),
+        _board(store, campaign),
+        _past(gs, config, campaign),
+    )
+
+
 def publish_all(app: App, published: dict[str, str]) -> None:
-    """Render and publish any open campaign whose public map state changed."""
+    """Render and publish any open campaign whose public page changed."""
     cfg = getattr(app.config, "map", None)
     if cfg is None or getattr(app, "publish_map", ignore) is ignore:
         return
@@ -58,10 +181,6 @@ def publish_all(app: App, published: dict[str, str]) -> None:
             str(meta.get("channel", "")).split("#", 1)[0] or app.config.default_network
         )
         key = f"{network}/{campaign}"
-        town = str(meta.get("town") or "town")
-        hexes = gs.hexes(campaign)
-        exp = gm.active(app.store, campaign)
-        party = exp.hex if exp is not None else None
 
         tile_hrefs: dict[str, str] = {}
         tile_files: dict[str, tuple[bytes, str]] = {}
@@ -70,23 +189,17 @@ def publish_all(app: App, published: dict[str, str]) -> None:
             from brain.west_marches import tiles
 
             tile_hrefs, tile_files, tile_hashes = tiles.ensure_tiles(
-                app, campaign, town
+                app, campaign, str(meta.get("town") or "town")
             )
 
-        digest = _fingerprint(town, party, hexes, cfg.style, tile_hashes)
+        shown = snapshot(app.store, app.config, campaign, meta, tile_hrefs or None)
+        digest = _fingerprint(shown, cfg.style, tile_hashes)
         if published.get(key) == digest:
             continue
 
-        svg = mapsvg.render(hexes, party, town, tiles=tile_hrefs or None)
-        html = mapsvg.render_page(
-            svg,
-            campaign=campaign,
-            town=town,
-            explored=len(hexes),
-            party_line=_party_line(hexes, party, town),
-        )
+        html = page.render_page(shown)
         files: dict[str, tuple[bytes, str]] = {
-            "map.svg": (svg.encode("utf-8"), "image/svg+xml; charset=utf-8"),
+            "map.svg": (shown.map_svg.encode("utf-8"), "image/svg+xml; charset=utf-8"),
             "map.html": (html.encode("utf-8"), "text/html; charset=utf-8"),
             **tile_files,
         }

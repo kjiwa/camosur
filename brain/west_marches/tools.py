@@ -24,6 +24,7 @@ NOTE_CHARS = 120
 ASIDE = (
     "\x1f"  # what follows it in a result line is for the model only, never the channel
 )
+NOTED = "noted at"  # opens the log line of a hex note
 POTION = "Potion of healing"
 ACTION, BONUS, SURGE, ATTACKS, FOE_ATTACKS = (
     "action",
@@ -836,7 +837,7 @@ def _note_hex(table: Table, args: dict) -> tuple[Table, str]:
     after = replace(
         table, hexes={**table.hexes, here: updated}, touched=table.touched | {here}
     )
-    return after, f"noted at {here[0]},{here[1]}{ASIDE}: {text}"
+    return after, f"{NOTED} {here[0]},{here[1]}{ASIDE}: {text}"
 
 
 @tool(
