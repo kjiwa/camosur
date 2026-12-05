@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
-- The campaign page is a catch-up read: cards for the map, the current expedition and its foes (with an emblem by monster type), the party's characters, the last ten results, the contract board and recent expeditions, each with an empty state, and a line pointing at `!dnd status` and `!dnd board`. It shows character names, never handles, the seed, hex notes or unexplored hexes, republishes when anything it shows changes, and no longer auto-refreshes (reload it). Its CSS and JS ship as package data (`page.css`, `page.js`) and are inlined into the one published file. Map site badges mark cleared sites with a check and the rest with an open ring.
 - Breaking: the West Marches package is `brain/west_marches` (was `brain/game`), and its model route, activity entry point and guard cue are named `west_marches` (were `game`). Rename `routes.game` to `routes.west_marches` in the configuration.
 - Breaking: a campaign always plays on the `west_marches` route. `campaign create` takes no route argument and refuses when that route is missing or does not speak.
+- Breaking: campaigns stored before 0.5.0 are not read (stored hexes lack the site stage). Delete and recreate them; there is no migration.
 - Eval cases that name an unknown route or cue fail at load.
 - Added `!dnd status`, which bare `!dnd` also runs: the campaign, the sender's character, their last expedition and the newest journal entries, and one `Next:` line of commands from their stored state. Anyone may run it, including a sender whose hostmask is not registered.
 - `!dnd help` answers in the channel, not as a NOTICE. A `!dnd` line while no expedition runs, or from outside the party, now gets a refusal followed by the sender's `Next:` line.
@@ -21,6 +21,7 @@
 - Every GM turn and the opening scene end with a `Next:` line written by code from the party's state (foes to attack, the site to explore, the direction to travel, or `!dnd expedition end` once the contract is done; a death save for a dying character); a turn that ends the expedition has none. In town it points at `!dnd board` first, and `!dnd status` shows the active expedition's target site and stage. The campaign announcement and the expedition's start line lead with the board and `!dnd status`, and the timeout notice ends by pointing at `!dnd status`.
 - Game output is instant: every line of a GM turn, the opening scene and the timeout notice goes out at command spacing instead of typing pace.
 - Reply cleanup drops closing nick tags, list bullets, horizontal rules and a leading `<own nick>: `. A redrafted GM turn now sees the turn's dice results, and asks only for the revised lines.
+- The campaign page is a catch-up read: cards for the map, the current expedition and its foes (with an emblem by monster type), the party's characters, the last ten results, the contract board and recent expeditions, each with an empty state, and a line pointing at `!dnd status` and `!dnd board`. It shows character names, never handles, the seed, hex notes or unexplored hexes, republishes when anything it shows changes, and no longer auto-refreshes (reload it). Its CSS and JS ship as package data (`page.css`, `page.js`) and are inlined into the one published file. Map site badges mark cleared sites with a check and the rest with an open ring.
 
 ## 0.4.1
 

@@ -54,16 +54,16 @@ camosur run
 
 `camosur` routes each job to a named model slot (`banter`, `guard`, `reflection`, and `west_marches`). Small models handle the non-GM routes well; the West Marches GM route is more demanding.
 
-Results from the fictional public eval suite (`brain/evals/results/2026-12-03.md`, 3 runs per case, projected at 100 calls/day):
+Results from the fictional public eval suite (3 runs per case, projected at 100 calls/day; `west_marches` from `brain/evals/results/2026-12-05.md`, the other routes from `brain/evals/results/2026-12-03.md`):
 
 | Route | Model | Limit cases (strict) | Limit cases (2/3 runs) | Contract | Est. USD/month |
 |---|---|---|---|---|---:|
 | `guard` | `us.amazon.nova-lite-v1:0` | 10/10 | 10/10 | 30/30 | 0.07 |
 | `banter` | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 9/10 | 10/10 | 36/36 | 2.34 |
 | `reflection` | `us.amazon.nova-pro-v1:0` | 6/6 | 6/6 | 18/18 | 3.12 |
-| `west_marches` | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 4/8 | 4/8 | 24/24 | 17.58 |
+| `west_marches` | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 8/9 | 8/9 | 27/27 | 26.90 |
 
-Note: `west_marches` is currently below gate on Haiku 4.5 (4/8 cases); evaluate a stronger model before relying on it for West Marches sessions.
+Note: on Haiku 4.5 the `west_marches` route fails one case, `west-marches-natural-one`: the GM sometimes asks how a risky jump is made instead of calling the check. Run the suite before choosing a GM model.
 
 Run the eval suite against any candidate model:
 
@@ -80,7 +80,7 @@ For a self-hosted AWS deployment (single Spot EC2 instance over IPv6, Litestream
 See [docs/architecture.md](docs/architecture.md) for process topology, message dispatch, and deployment diagrams.
 
 - **Chat** (`brain/chat/`): Presence windows, measured channel rhythm, burst holding, thread-aware addressing, catch-up remarks, conversation openers, link title fetching, optional cultural calendar awareness (`US`, `CA`, `GB`, `AU`, `INTL`) and per-channel timezones, outbound safety guard (`KEEP`/`DROP`), daily and monthly spend caps, and nightly reflection (`brain/reflect/`). Turn rules evaluate in order (`away`, `hard`, `summon`, `answer`, `quiet`, `held`, `queued`, `other`, `engaged`, `unprompted`), and periodic ticks evaluate `backlog`, `catchup`, and `opener`.
-- **West Marches** (`brain/west_marches/`): SRD 5.1 rules core (Fighter, Rogue, Cleric, Wizard to level 5; four races; spells to 3rd level; ~20 monsters), seeded hex map with SVG/HTML rendering, expeditions, and shared journal. Players interact in-channel via `!dnd`.
+- **West Marches** (`brain/west_marches/`): SRD 5.1 rules core (Fighter, Rogue, Cleric, Wizard to level 5; four races; spells to 3rd level; ~20 monsters), seeded hex map, expeditions, and shared journal. Players interact in-channel via `!dnd`: `!dnd status` recaps the campaign, the sender's character and last expedition and ends with a `Next:` line of what to type; `!dnd board` lists contracts for the nearest uncleared sites with their bounties, and `!dnd expedition accept <n>` takes one. Each feature hex holds a three-stage site (approach, guardians, sanctum). Code prints every roll and hit point change as `Result:` lines and closes each GM turn with a `Next:` line; the model writes only the story. With map publishing configured, each campaign has a public page (map, current expedition and foes, party, recent results, board, past expeditions) that shows character names only.
 - **Slap** (`brain/slap/`): `!slap <nick>` and `!slap <nick> with <item>` with configurable trout chance and cooldown.
 - **Seen** (`brain/seen/`): `!seen <nick>` reports per-channel last-seen activity (channel-only, never leaking DMs, other channels, hostmasks, or memory notes).
 - **Weather** (`brain/weather/`): `!weather <location>` looks up current conditions via Open-Meteo (with two-tier caching, optional Lambda proxy for IPv6-only hosts, guarded LLM replies, and deterministic fallback).
