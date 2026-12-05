@@ -37,7 +37,7 @@ def test_every_case_loads_and_builds_the_production_prompt(persona):
 def test_focus_skips_own_lines_and_keeps_transcript_order():
     case = BY_NAME["banter-reply-in-flight"]
     assert [e["text"] for e in cases.focus_of(case)] == [
-        "no really, they announced that four minutes is the new standard and four hours was a mistake all along"
+        "the reason is that the new yeast works better at four minutes than at four hours"
     ]
     both = replace(case, focus=2)
     assert [e["source"] for e in cases.focus_of(both)] == ["ada!u@example.invalid"] * 2
