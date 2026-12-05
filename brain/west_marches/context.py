@@ -109,7 +109,11 @@ def build(
         return "\n\n".join(s for s in sections if s)
 
     message = context.fit_events(
-        system, render_body, talk, TALK_LINES, max_context_tokens
+        system,
+        render_body,
+        context.reading_order(talk, heard),
+        TALK_LINES,
+        max_context_tokens,
     )
     return system, [{"role": "user", "content": message}]
 

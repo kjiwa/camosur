@@ -4,10 +4,30 @@ from brain.limits import LIMITS
 from brain.tests.test_west_marches_tools import KOBOLD, make, pc
 from brain.west_marches import context, hexmap, sites
 
-HEARD = [{"kind": "say", "source": "ada!u@h", "text": "I open the door", "self": False}]
+HEARD = [
+    {
+        "sk": "EV#2026-11-21T04:03:00.000Z#3",
+        "kind": "say",
+        "source": "ada!u@h",
+        "text": "I open the door",
+        "self": False,
+    }
+]
 TALK = [
-    {"kind": "say", "source": "bob!u@h", "text": "careful", "self": False},
-    {"kind": "say", "source": "", "text": "The hall is dark.", "self": True},
+    {
+        "sk": "EV#2026-11-21T04:01:00.000Z#1",
+        "kind": "say",
+        "source": "bob!u@h",
+        "text": "careful",
+        "self": False,
+    },
+    {
+        "sk": "EV#2026-11-21T04:02:00.000Z#2",
+        "kind": "say",
+        "source": "",
+        "text": "The hall is dark.",
+        "self": True,
+    },
 ]
 
 
@@ -127,7 +147,12 @@ def test_a_gm_line_after_the_first_heard_line_reads_before_it_in_the_table_talk(
 def test_max_context_tokens_trims_oldest_table_talk_while_keeping_heard(persona):
     board = make()
     many = [
-        {"kind": "say", "source": "bob!u@h", "text": f"talk{i:02d} " + "y" * 60}
+        {
+            "sk": f"EV#2026-11-21T03:{i:02d}:00.000Z#{i}",
+            "kind": "say",
+            "source": "bob!u@h",
+            "text": f"talk{i:02d} " + "y" * 60,
+        }
         for i in range(10)
     ]
     system, full = context.build(persona, board, HEARD, many, "camosur")

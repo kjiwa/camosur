@@ -188,10 +188,15 @@ def test_transcript_keeps_only_the_last_fifty():
 
 def test_max_context_tokens_trims_oldest_transcript_lines_while_keeping_focus():
     many = [
-        {"kind": "say", "source": "a!u@h", "text": f"hist{i:02d} " + "x" * 60}
+        {
+            "sk": f"EV#2026-11-21T03:{i:02d}:00.000Z#{i}",
+            "kind": "say",
+            "source": "a!u@h",
+            "text": f"hist{i:02d} " + "x" * 60,
+        }
         for i in range(10)
     ]
-    focus = [{"kind": "say", "source": "a!u@h", "text": "focus line"}]
+    focus = [say(5, "a!u@h", "focus line")]
     system, unlimited = context.build(
         PERSONA, many, "You are online.", [], "#c", False, "camosur", focus, True
     )
@@ -310,7 +315,7 @@ def test_an_opener_turn_with_no_people_uses_room_only_cue():
 
 
 def test_a_cue_with_focus_lines_follows_them_and_replaces_the_lead():
-    focus = [{"kind": "say", "source": "a!u@h", "text": "the focus line"}]
+    focus = [say(5, "a!u@h", "the focus line")]
     _, messages = context.build(
         PERSONA,
         TRANSCRIPT,
@@ -330,7 +335,7 @@ def test_a_cue_with_focus_lines_follows_them_and_replaces_the_lead():
 
 
 def test_focus_lines_follow_the_transcript_and_are_capped():
-    old = [{"kind": "say", "source": "a!u@h", "text": f"q{i}"} for i in range(8)]
+    old = [say(i, "a!u@h", f"q{i}") for i in range(8)]
     _, messages = context.build(
         PERSONA, old, "n", [], "#c", False, "camosur", old, True
     )

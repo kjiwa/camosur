@@ -194,9 +194,24 @@ def build(
         )
 
     message = fit_events(
-        system, render_body, transcript, MAX_EVENTS, max_context_tokens
+        system,
+        render_body,
+        reading_order(transcript, focus),
+        MAX_EVENTS,
+        max_context_tokens,
     )
     return system, [{"role": "user", "content": message}]
+
+
+def reading_order(events: list[dict], focus: list[dict]) -> list[dict]:
+    """`events` with the own lines and everything before the first focus line ahead of
+    the rest; camosur wrote its own lines before it read the focus, so they come first."""
+    if not focus:
+        return events
+    first = min(e["sk"] for e in focus)
+    ahead = [e for e in events if e["sk"] < first or e.get("self")]
+    behind = [e for e in events if not (e["sk"] < first or e.get("self"))]
+    return ahead + behind
 
 
 def fit_events(
