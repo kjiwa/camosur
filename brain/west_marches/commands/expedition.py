@@ -29,6 +29,7 @@ from brain.west_marches.expedition import (
 from brain.west_marches.store import campaign_store
 
 NOT_IN_ONE = 'you are in no expedition; "!dnd expedition propose <goal...>" makes one'
+NOT_ALLOWED_TO_START = "only the owner or the expedition's leader can start it"
 CHANGED = 'expeditions changed; "!dnd expedition list" shows them'
 
 
@@ -57,7 +58,7 @@ def _party_names(gs, campaign: str, party: tuple[str, ...]) -> str:
 )
 def list_(ctx: Context) -> list[str]:
     gs = campaign_store(ctx.store)
-    campaign = campaign_of(ctx, require_pc=False)
+    campaign = campaign_of(ctx)
     open_ones = [e for e in gs.expeditions(campaign).values() if e.status != DONE]
     lines = [
         f"{e.id}: {e.goal} [{e.status}] {_party_names(gs, campaign, e.party)}"
@@ -77,6 +78,7 @@ def list_(ctx: Context) -> list[str]:
 def propose(ctx: Context, goal: str) -> list[str]:
     gs = campaign_store(ctx.store)
     campaign = campaign_of(ctx)
+    character(ctx, campaign)
     others = list(gs.expeditions(campaign).values())
     with refusing(ExpeditionError):
         proposal = expedition.propose("", ctx.sender, goal, others)
@@ -97,6 +99,7 @@ def propose(ctx: Context, goal: str) -> list[str]:
 def join(ctx: Context, n: int) -> list[str]:
     gs = campaign_store(ctx.store)
     campaign = campaign_of(ctx)
+    name = character(ctx, campaign).name
     exp = gs.expedition(campaign, _id(n))
     if exp is None:
         raise CommandError(f'no expedition {n}; "!dnd expedition list" shows them')
@@ -105,7 +108,7 @@ def join(ctx: Context, n: int) -> list[str]:
         joined = expedition.join(exp, ctx.sender, others)
     if not gs.save_expedition(campaign, joined, {}):
         raise CommandError(CHANGED)
-    return [f"{character(ctx, campaign).name} joined expedition {exp.id}"]
+    return [f"{name} joined expedition {exp.id}"]
 
 
 @DND_REGISTRY.command(
@@ -183,11 +186,12 @@ def _proposed_for_start(ctx: Context, campaign: str, n: int | None) -> Expeditio
     "start a proposed expedition",
     types=(number,),
     audience=PLAYER,
-    owner_only=True,
 )
 def start(ctx: Context, n: int | None = None) -> Reply:
-    campaign = campaign_of(ctx, require_pc=False)
+    campaign = campaign_of(ctx)
     exp = _proposed_for_start(ctx, campaign, n)
+    if ctx.sender not in (owner(ctx), exp.leader):
+        raise CommandError(NOT_ALLOWED_TO_START)
     gs = campaign_store(ctx.store)
     pcs = {
         handle: Character.from_item(item)
@@ -237,7 +241,7 @@ def _blocked(ctx: Context, campaign: str) -> str:
 )
 def end(ctx: Context) -> list[str]:
     is_owner = ctx.sender == owner(ctx)
-    campaign = campaign_of(ctx, require_pc=not is_owner)
+    campaign = campaign_of(ctx)
     exp = my_expedition(ctx, campaign)
     if exp is None and is_owner:
         exp = gm.active(ctx.store, campaign)

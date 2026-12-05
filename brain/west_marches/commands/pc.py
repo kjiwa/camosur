@@ -50,6 +50,27 @@ def show(ctx: Context) -> list[str]:
     return _sheet(character(ctx, campaign_of(ctx)))
 
 
+def _seat(ctx: Context, campaign: str, built: Character) -> bool:
+    """Stores the new character; a dead one is replaced unless it is still in an
+    open expedition. False when a living character is there."""
+    gs = campaign_store(ctx.store)
+    with ctx.store.transaction():
+        item = gs.pc(campaign, ctx.sender)
+        if not item:
+            return gs.create_pc(campaign, ctx.sender, built.item())
+        old = Character.from_item(item)
+        if old.status != characters.DEAD:
+            return False
+        open_one = gs.open_expedition(campaign, ctx.sender)
+        if open_one is not None:
+            raise CommandError(
+                f"{old.name} is dead and still in expedition {open_one.id}; "
+                '"!dnd expedition leave" first'
+            )
+        gs.put_pc(campaign, ctx.sender, built.item())
+    return True
+
+
 @DND_REGISTRY.command(
     "character",
     "new",
@@ -59,7 +80,7 @@ def show(ctx: Context) -> list[str]:
     audience=PLAYER,
 )
 def new(ctx: Context, name: str, class_: str, race: str) -> list[str]:
-    campaign = campaign_of(ctx, new=True)
+    campaign = campaign_of(ctx)
     if not NAME.fullmatch(name) or contains_identifier(name):
         raise CommandError(NAME_RULE)
     sheet = srd()
@@ -70,7 +91,7 @@ def new(ctx: Context, name: str, class_: str, race: str) -> list[str]:
             _canonical(sheet.races, race),
             _canonical(sheet.classes, class_),
         )
-    if not campaign_store(ctx.store).create_pc(campaign, ctx.sender, built.item()):
+    if not _seat(ctx, campaign, built):
         raise CommandError(
             f'you already have a character in {campaign}; "!dnd character" shows it'
         )

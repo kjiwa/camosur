@@ -5,7 +5,6 @@ from collections.abc import Callable, Sequence
 from typing import NamedTuple
 
 from brain import LOG, budget, guard, llm, outbox
-from brain.activity import Output
 from brain.limits import screen_reason
 from brain.lines import HUMAN_KINDS, nicks_in, sk_of
 from brain.store import LockBusy, Store
@@ -21,6 +20,7 @@ from brain.west_marches import (
     ROUTE,
     context,
     expedition,
+    post,
     rules,
     speaking_route,
     table,
@@ -34,15 +34,7 @@ from shared.events import SAY
 
 MAX_ROUNDS = 3
 LAST_CALL = "No more tools this turn. Answer the players now with what happened."
-OUTPUT = Output(
-    ROUTE,
-    context.MAX_LINES,
-    False,
-    guard.WEST_MARCHES,
-    outbox.GAME_PACE,
-    activity=ACTIVITY,
-    retry=True,
-)
+RESULT = "Result:"
 DND_PREFIX = re.compile(r"^!dnd(?:\s+|$)", re.IGNORECASE)
 NUMBER = re.compile(r"\d+")
 
@@ -54,6 +46,7 @@ class Call(NamedTuple):
     args: dict
     ok: bool
     line: str
+    public: str
 
 
 class Played(NamedTuple):
@@ -114,8 +107,8 @@ def _run_tools(
 ) -> tuple[Table, list[llm.ToolResult]]:
     results = []
     for use in uses:
-        board, line, ok = tools.run(board, use.name, use.input)
-        calls.append(Call(use.name, use.input, ok, line))
+        board, line, ok, public = tools.run(board, use.name, use.input)
+        calls.append(Call(use.name, use.input, ok, line, public))
         results.append(llm.ToolResult(use.id, use.name, line, ok))
     return board, results
 
@@ -147,22 +140,23 @@ def _auto_death_saves(board: Table) -> tuple[Table, list[Call]]:
         pc = board.pcs.get(handle)
         if pc is None or pc.status != rules.DYING or handle in board.death_saved:
             continue
-        board, line, ok = tools.run(board, "death_save", {"pc": handle})
-        auto_calls.append(Call("death_save", {"pc": handle}, ok, line))
+        board, line, ok, public = tools.run(board, "death_save", {"pc": handle})
+        auto_calls.append(Call("death_save", {"pc": handle}, ok, line, public))
     return board, auto_calls
 
 
-def turn(session: Session, heard: list[Heard]) -> None:
-    """Plays the active expedition's batch of party lines; a campaign with none is left."""
+def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
+    """Plays the active expedition's batch of party lines; a campaign with none is left.
+    Returns the next outbox step after `step`."""
     if not heard:
-        return
+        return step
     store = session.store
     gs = campaign_store(store)
     campaign = gs.campaign_at(session.pk)
     exp = active(store, campaign) if campaign else None
     if exp is None or speaking_route(session.app.config) is None:
         LOG.info("west_marches turn result=idle")
-        return
+        return step
     at = table.load(
         store,
         campaign,
@@ -185,33 +179,36 @@ def turn(session: Session, heard: list[Heard]) -> None:
     if auto_calls:
         played = played._replace(calls=(*auto_calls, *played.calls))
     result = _settle(session, played)
-    sent = 0
     turn_result = "budget" if played.stopped else result
-    if result == "ok" and not played.stopped:
-        extra_nicks = nicks_in(h.event for h in heard)
+    spoken = result == "ok" and not played.stopped
+    ledger = _ledger(played.calls) if spoken else []
+    step = post.queue(session, session.target, ledger, step)
+    mark_answered(session, sk_of(heard[-1].event))
+    if played.stopped:
+        _camp(session)
+    story: list[outbox.Line] = []
+    if spoken:
         known = known_numbers(system, messages, played.calls)
-        lines, turn_result = _deliver_turn(
+        story, turn_result = _story_lines(
             session,
             system,
             messages,
-            at,
             played,
             known,
             heard[-1].event,
             talk,
-            extra_nicks,
+            nicks_in(h.event for h in heard),
+            bool(ledger),
         )
-        sent = len(lines)
-    if played.stopped:
-        _camp(session)
-    mark_answered(session, sk_of(heard[-1].event))
+        step = post.queue(session, session.target, story, step)
     LOG.info(
         "west_marches turn rounds=%d tools=%d lines=%d result=%s",
         played.asked,
         len(played.calls),
-        sent,
+        len(ledger) + len(story),
         turn_result,
     )
+    return step
 
 
 def _camp(session: Session) -> None:
@@ -267,14 +264,15 @@ def _settle(session: Session, played: Played) -> str:
     return "ok"
 
 
-def open_scene(session: Session, exp: Expedition) -> list[outbox.Line]:
-    """Narrates the opening scene right after an expedition starts."""
+def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
+    """Narrates the opening scene right after an expedition starts; returns the next
+    outbox step after `step`."""
     store = session.store
     gs = campaign_store(store)
     campaign = gs.campaign_at(session.pk)
     meta = gs.campaign(campaign) if campaign else {}
     if not campaign or speaking_route(session.app.config) is None:
-        return []
+        return step
     at = table.load(
         store,
         campaign,
@@ -305,7 +303,7 @@ def open_scene(session: Session, exp: Expedition) -> list[outbox.Line]:
     )
     if reply is None:
         _camp(session)
-        return []
+        return step
     talk = _talk(session, exp, None)
     known = known_numbers(system, messages, ())
     if reply.filtered:
@@ -316,10 +314,7 @@ def open_scene(session: Session, exp: Expedition) -> list[outbox.Line]:
         redraft = _redraft_call(session, system, messages, reply.raw_text, reason)
         if redraft is not None and not redraft.filtered and redraft.text:
             lines, _, _ = _narrate(session, redraft.text, known, None, talk)
-    if lines:
-        scene = Scene(session.target, None, talk, build_people(session, talk))
-        shared.deliver(session, scene, lines, OUTPUT.pace, OUTPUT.activity)
-    return lines
+    return post.queue(session, session.target, lines, step)
 
 
 def _talk(session: Session, exp: Expedition, last: dict | None) -> list[dict]:
@@ -344,11 +339,35 @@ def _talk(session: Session, exp: Expedition, last: dict | None) -> list[dict]:
     return events[-context.TALK_LINES :]
 
 
-def _deliver_turn(
+def _ledger(calls: tuple[Call, ...]) -> list[outbox.Line]:
+    return [outbox.Line(SAY, f"{RESULT} {c.public}") for c in calls if c.ok]
+
+
+def _story_lines(
     session: Session,
     system: str,
     messages: list,
-    at: Table,
+    played: Played,
+    known: set[str],
+    last: dict,
+    talk: list[dict],
+    extra_nicks: set[str],
+    ledgered: bool,
+) -> tuple[list[outbox.Line], str]:
+    """The guarded story, or the unchanged-state line when there is neither a story nor a
+    ledger."""
+    story, outcome = _story(
+        session, system, messages, played, known, last, talk, extra_nicks
+    )
+    if story or outcome == "budget":
+        return story, "ok"
+    return ([] if ledgered else _unchanged(played.table)), "fallback"
+
+
+def _story(
+    session: Session,
+    system: str,
+    messages: list,
     played: Played,
     known: set[str],
     last: dict,
@@ -363,22 +382,15 @@ def _deliver_turn(
         )
     else:
         lines, outcome, reason = [], "empty", "empty reply"
-    turn_result = "ok"
     if not lines and outcome not in ("budget", "error"):
-        redraft = _redraft_call(session, system, messages, played.raw_text, reason)
+        redraft = _redraft_call(
+            session, system, messages, played.raw_text, reason, played.calls
+        )
         if redraft is not None and not redraft.filtered and redraft.text:
             lines, outcome, _ = _narrate(
                 session, redraft.text, known, last, talk, extra_nicks=extra_nicks
             )
-    if not lines and outcome != "budget":
-        lines = _fallback_summary(at, played)
-        turn_result = "fallback"
-    status = _status_lines(at, played.table)
-    out = [*lines, *status]
-    if out:
-        scene = Scene(session.target, last, talk, build_people(session, talk))
-        shared.deliver(session, scene, out, OUTPUT.pace, OUTPUT.activity)
-    return out, turn_result
+    return lines, outcome
 
 
 def _redraft_call(
@@ -387,10 +399,13 @@ def _redraft_call(
     messages: list,
     raw_text: str,
     reason: str,
+    calls: tuple[Call, ...] = (),
 ) -> llm.Reply | None:
     if not session.store.renew_lock(session.pk, session.holder):
         raise LockBusy
-    retry_messages = shared._redraft_messages(messages, raw_text, reason)
+    retry_messages = shared._redraft_messages(
+        _with_results(messages, calls), raw_text, reason
+    )
     return budget.call(
         session.store,
         session.local,
@@ -403,51 +418,25 @@ def _redraft_call(
     )
 
 
-def _fallback_summary(at: Table, played: Played) -> list[outbox.Line]:
-    if played.table.ending:
-        return [outbox.Line(SAY, "Expedition returned to town.")]
-    q, r = played.table.expedition.hex
-    ok_lines = [c.line for c in played.calls if c.ok]
-    if ok_lines:
-        body = "; ".join(ok_lines)
-        if played.table.expedition.hex != at.expedition.hex:
-            body = f"{body}; party at {q},{r}"
-        return [outbox.Line(SAY, body[:350])]
-    goal = played.table.expedition.goal
+def _with_results(messages: list, calls: tuple[Call, ...]) -> list:
+    """`messages` with the turn's successful result lines in the last user message, so
+    a text-only redraft can state what the dice did."""
+    lines = [c.line for c in calls if c.ok]
+    if not lines:
+        return messages
+    *head, last = messages
+    results = "Results this turn:\n" + "\n".join(f"- {line}" for line in lines)
+    return [*head, {**last, "content": f"{last['content']}\n\n{results}"}]
+
+
+def _unchanged(board: Table) -> list[outbox.Line]:
+    q, r = board.expedition.hex
     return [
-        outbox.Line(SAY, f"Party at {q},{r} ({goal}). Action noted; state unchanged.")
+        outbox.Line(
+            SAY,
+            f"Party at {q},{r} ({board.expedition.goal}). Action noted; state unchanged.",
+        )
     ]
-
-
-def _status_lines(before: Table, after: Table) -> list[outbox.Line]:
-    lines: list[outbox.Line] = []
-    for handle, pc in after.pcs.items():
-        prev = before.pcs.get(handle)
-        if prev is not None and (
-            prev.hp,
-            prev.hp_max,
-            prev.status,
-            prev.death_successes,
-            prev.death_failures,
-        ) == (
-            pc.hp,
-            pc.hp_max,
-            pc.status,
-            pc.death_successes,
-            pc.death_failures,
-        ):
-            continue
-        text = f"{pc.name} {pc.hp}/{pc.hp_max} hp"
-        if pc.status == rules.DYING:
-            s_word = "success" if pc.death_successes == 1 else "successes"
-            f_word = "failure" if pc.death_failures == 1 else "failures"
-            text += (
-                f", dying: {pc.death_successes} {s_word}, {pc.death_failures} {f_word}"
-            )
-        elif pc.status != rules.ALIVE:
-            text += f", {pc.status}"
-        lines.append(outbox.Line(SAY, text))
-    return lines
 
 
 def _narrate(
@@ -460,7 +449,10 @@ def _narrate(
 ) -> tuple[list[outbox.Line], str, str]:
     known_nicks = nicks_in(talk) | extra_nicks | set(session.nicks)
     drafted = outbox.parse_reply(
-        text, OUTPUT.max_lines, OUTPUT.narration, nicks=known_nicks
+        text,
+        context.MAX_LINES,
+        nicks=known_nicks,
+        self_nick=session.nick,
     )
     lines: list[outbox.Line] = []
     drop_reasons: list[str] = []
@@ -479,4 +471,4 @@ def _narrate(
         reason = drop_reasons[0] if drop_reasons else "empty narration"
         return [], "empty", reason
     scene = Scene(session.target, last, talk, build_people(session, talk))
-    return shared.check_guard(session, lines, scene, OUTPUT.cue)
+    return shared.check_guard(session, lines, scene, guard.WEST_MARCHES)

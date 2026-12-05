@@ -5,11 +5,11 @@ import re
 
 from brain import LOG, commands, identity, outbox
 from brain.lines import sk_of
+from brain.outbox import COMMAND_STEP
 from brain.turn.marks import mark_answered
 from brain.turn.session import Heard, Session
 from shared.events import SAY
 
-COMMAND_STEP = 0.1
 CLAIM_FAIL_COOLDOWN = 60.0
 HANDLE_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 _claim_failures: dict[tuple[str, str], float] = {}

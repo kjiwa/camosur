@@ -1,7 +1,19 @@
-"""How-to text for West Marches tables, built from the command registry."""
+"""How-to text for West Marches tables, built from the command registry and stored state."""
+
+from datetime import datetime
+from urllib.parse import quote
 
 from brain.commands.registry import PLAYER, Command, display_summary
+from brain.config import Config
+from brain.store import Store
+from brain.west_marches import expedition, hexmap, journal
+from brain.west_marches.characters import DEAD, Character
 from brain.west_marches.commands import DND_REGISTRY, register_channel_commands
+from brain.west_marches.expedition import ACTIVE, DONE, PROPOSED, Expedition
+from brain.west_marches.store import CampaignStore, campaign_store
+
+JOURNAL_SHOWN = 2
+START = "!dnd expedition start"
 
 GUIDE_COMMANDS = (
     ("character", "new"),
@@ -45,7 +57,7 @@ def expedition_started(exp, town: str, names: tuple[str, ...] = ()) -> list[str]
     party = ", ".join(names or exp.party)
     return [
         f"Expedition {exp.id} sets out from {town}: {exp.goal}. Party: {party}.",
-        "Act with !dnd <action> in this channel; the GM tracks rolls, hexes and HP.",
+        "Act by typing !dnd followed by what you do; the GM tracks rolls, hexes and HP.",
     ]
 
 
@@ -59,3 +71,145 @@ def table_note(campaign: str, town: str, nick: str) -> str:
         "someone asks how to play or start, tell them no expedition is active and quote "
         f"the exact command `!dnd character new` from this list:\n{how}"
     )
+
+
+def map_url(config: Config, meta: dict, campaign: str, network: str) -> str | None:
+    """The campaign's published map page, when the map is configured."""
+    if config.map is None:
+        return None
+    channel_network = str(meta.get("channel", "")).split("#", 1)[0] or network
+    return f"{config.map.url}/{quote(channel_network, safe='')}/{quote(campaign, safe='')}/map.html"
+
+
+def _usage(noun: str, verb: str) -> str:
+    return DND_REGISTRY.usage_of(_lookup(noun, verb))
+
+
+def _id(exp: Expedition) -> int:
+    return int(exp.id)
+
+
+def _new_character() -> str:
+    cmd = _lookup("character", "new")
+    return f"Next: {DND_REGISTRY.usage_of(cmd)} ({display_summary(cmd)})"
+
+
+def _dead_in_expedition() -> str:
+    return f"Next: {_usage('expedition', 'leave')} | then {_usage('character', 'new')}"
+
+
+def _in_town(gs: CampaignStore, campaign: str) -> str:
+    proposed = sorted(
+        (e for e in gs.expeditions(campaign).values() if e.status == PROPOSED),
+        key=_id,
+    )
+    steps = [f"!dnd expedition join {_id(e)}" for e in proposed]
+    return "Next: " + " | ".join([*steps, _usage("expedition", "propose")])
+
+
+def _leader_name(gs: CampaignStore, campaign: str, exp: Expedition) -> str:
+    return gs.pc(campaign, exp.leader).get("name", "the leader")
+
+
+def _waiting(gs: CampaignStore, campaign: str, exp: Expedition, handle: str) -> str:
+    leave = _usage("expedition", "leave")
+    if exp.leader == handle:
+        return f"Next: {START} | {leave}"
+    return f"Next: wait for {_leader_name(gs, campaign, exp)} to run {START} | {leave}"
+
+
+def next_step(store: Store, campaign: str, handle: str | None) -> str:
+    """One `Next:` line of runnable commands for the player's stored state; `handle` is
+    None for a sender with no registered identity."""
+    if handle is None:
+        return (
+            "Next: ask the owner to register your IRC hostmask (person add / mask add)"
+        )
+    gs = campaign_store(store)
+    item = gs.pc(campaign, handle)
+    if not item:
+        return _new_character()
+    mine = gs.open_expedition(campaign, handle)
+    if Character.from_item(item).status == DEAD:
+        return _new_character() if mine is None else _dead_in_expedition()
+    if mine is None:
+        return _in_town(gs, campaign)
+    if mine.status == ACTIVE:
+        return (
+            "Next: act with !dnd followed by what you do, for example !dnd look around"
+        )
+    return _waiting(gs, campaign, mine, handle)
+
+
+def _campaign_line(
+    gs: CampaignStore, config: Config, campaign: str, network: str
+) -> str:
+    meta = gs.campaign(campaign)
+    line = (
+        f"Campaign {campaign}: town {meta.get('town', 'town')}, "
+        f"{hexmap.explored(len(gs.hexes(campaign)))}."
+    )
+    url = map_url(config, meta, campaign, network)
+    return f"{line} Map: {url}" if url else line
+
+
+def _where(gs: CampaignStore, campaign: str, handle: str) -> str:
+    mine = gs.open_expedition(campaign, handle)
+    if mine is None:
+        return "in town"
+    named = f"expedition {_id(mine)} ({mine.goal})"
+    if mine.status == ACTIVE:
+        return f"on {named}"
+    return f"in town, in proposed {named}"
+
+
+def _sheet_line(gs: CampaignStore, campaign: str, pc: Character, handle: str) -> str:
+    state = "" if pc.status == "alive" else f", {pc.status}"
+    return (
+        f"{pc.name}: level {pc.level} {pc.race} {pc.class_}, hp {pc.hp}/{pc.hp_max}, "
+        f"{pc.xp} xp, {_where(gs, campaign, handle)}{state}."
+    )
+
+
+def _last_expedition(
+    gs: CampaignStore, config: Config, campaign: str, handle: str
+) -> str | None:
+    done = [
+        e
+        for e in gs.expeditions(campaign).values()
+        if e.status == DONE and handle in e.party
+    ]
+    if not done:
+        return None
+    last = max(done, key=_id)
+    returned = datetime.fromtimestamp(last.ended, config.zone).strftime("%Y-%m-%d")
+    return f"Your last expedition: {expedition.summary(last)} Returned {returned}."
+
+
+def _player_lines(
+    gs: CampaignStore, config: Config, campaign: str, handle: str
+) -> list[str]:
+    item = gs.pc(campaign, handle)
+    sheet = (
+        _sheet_line(gs, campaign, Character.from_item(item), handle)
+        if item
+        else "You have no character yet."
+    )
+    last = _last_expedition(gs, config, campaign, handle)
+    entries = gs.journal(campaign, JOURNAL_SHOWN)
+    return [
+        sheet,
+        *([last] if last else []),
+        *(f"Journal: {journal.line(e, e['at'], config.zone)}" for e in entries),
+    ]
+
+
+def status(
+    store: Store, config: Config, campaign: str, handle: str | None, network: str
+) -> list[str]:
+    """The `!dnd status` recap: the campaign, the sender, what happened, the next step."""
+    gs = campaign_store(store)
+    lines = [_campaign_line(gs, config, campaign, network)]
+    if handle is not None:
+        lines += _player_lines(gs, config, campaign, handle)
+    return [*lines, next_step(store, campaign, handle)]

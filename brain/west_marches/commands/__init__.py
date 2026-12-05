@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from brain.commands import Result
 
 DND_REGISTRY = CommandRegistry(prefix="!dnd")
+GUEST = "(guest)"
 
 _CHANNEL_REGISTERED = False
 _OWNER_REGISTERED: set[int] = set()
@@ -25,13 +26,13 @@ def register_channel_commands() -> None:
     from brain.commands.help import register_help
 
     # isort: off
-    from brain.west_marches.commands import pc, expedition, map, journal, town  # noqa: F401
+    from brain.west_marches.commands import status, pc, expedition, map, journal, town  # noqa: F401
 
     # isort: on
 
     register_help(
         DND_REGISTRY,
-        footer='during an expedition, "!dnd <action>" plays in character',
+        footer='during an expedition, "!dnd" followed by what you do plays in character',
     )
 
 

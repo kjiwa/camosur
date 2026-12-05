@@ -143,16 +143,19 @@ def rm(ctx: Context, found: str) -> list[str]:
             f'{found} is the owner; "person forget {found}" clears notes, follow-ups, stats and characters'
         )
     with ctx.store.transaction():
-        _forget_all(ctx, found)
+        removed = _forget_all(ctx, found)
         keys = [{"pk": i["pk"], "sk": i["sk"]} for i in ctx.store.person_items(found)]
         keys += [{"pk": MASK, "sk": i["sk"]} for i in mask_ids(ctx, found).values()]
         ctx.store.delete_items(keys)
-    return [f"removed {found} and everything stored about them"]
+    return [f"removed {found} and everything stored about them", *removed]
 
 
-def _forget_all(ctx: Context, found: str) -> None:
-    for activity in activities.ACTIVITIES:
-        activity.forget(ctx.store, found)
+def _forget_all(ctx: Context, found: str) -> list[str]:
+    return [
+        line
+        for activity in activities.ACTIVITIES
+        for line in activity.forget(ctx.store, found)
+    ]
 
 
 @command(
@@ -164,5 +167,5 @@ def _forget_all(ctx: Context, found: str) -> None:
 )
 def forget(ctx: Context, found: str) -> list[str]:
     with ctx.store.transaction():
-        _forget_all(ctx, found)
-    return [f"cleared notes, follow-ups, stats and characters for {found}"]
+        removed = _forget_all(ctx, found)
+    return [f"cleared notes, follow-ups, stats and characters for {found}", *removed]

@@ -1924,7 +1924,7 @@ def test_west_marches_activity_events_are_isolated_from_banter_and_farewells(
     assert "Expedition 0001" not in prompt
 
 
-def test_in_channel_dnd_commands_owner_start_and_opening_scene(
+def test_in_channel_dnd_commands_leader_start_and_opening_scene(
     app, here, feed, bedrock, db, store
 ):
     db.put(
@@ -1946,17 +1946,11 @@ def test_in_channel_dnd_commands_owner_start_and_opening_scene(
     deliver(app, feed.line(PK, ALICE, "!dnd character new Aldric Fighter Human", ago=9))
     deliver(app, feed.line(PK, ALICE, "!dnd expedition propose Scout the mill", ago=8))
 
-    prev = {i["sk"] for i in outbox(db)}
-    deliver(app, feed.line(PK, ALICE, "!dnd expedition start", ago=7))
-    assert [i["text"] for i in outbox(db) if i["sk"] not in prev] == [
-        "only the owner can run !dnd expedition start [id]"
-    ]
-
     bedrock.text = (
         "The mist curls off Oakby's gate as you set out. Which road do you take?"
     )
     prev = {i["sk"] for i in outbox(db)}
-    deliver(app, feed.line(PK, OWNER_DM, "!dnd expedition start", ago=6))
+    deliver(app, feed.line(PK, ALICE, "!dnd expedition start", ago=6))
     new_items = [i for i in outbox(db) if i["sk"] not in prev]
     assert any("Expedition 0001 sets out from Oakby" in i["text"] for i in new_items)
     assert any("The mist curls off Oakby's gate" in i["text"] for i in new_items)

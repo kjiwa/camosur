@@ -62,8 +62,9 @@ class Activity(Protocol):
         """Periodic work, run under the channel's lock."""
         ...
 
-    def forget(self, store: Store, handle: str) -> None:
-        """Deletes what this activity stores about the person."""
+    def forget(self, store: Store, handle: str) -> list[str]:
+        """Deletes what this activity stores about the person; one line per thing it
+        deleted that the owner would not expect, empty when there was none."""
         ...
 
     def channel_note(self, session: Session) -> str:

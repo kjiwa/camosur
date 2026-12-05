@@ -1,10 +1,15 @@
+from dataclasses import replace
+
+import pytest
+
 from brain.commands.registry import PLAYER, listed
 from brain.tests.commands_support import CONFIG, LOCAL, ask
 from brain.tests.west_marches_support import CAMPAIGN, open_campaign
-from brain.west_marches import expedition
+from brain.west_marches import expedition, journal
 from brain.west_marches.characters import Character
 from brain.west_marches.commands import (
     DND_REGISTRY,
+    GUEST,
     register_channel_commands,
     run_dnd,
 )
@@ -12,7 +17,7 @@ from brain.west_marches.store import campaign_store
 
 register_channel_commands()
 
-PLAYER_NOUNS = ("character", "expedition", "map", "journal", "town")
+PLAYER_NOUNS = ("status", "character", "expedition", "map", "journal", "town")
 
 
 def as_(store, handle, text):
@@ -57,7 +62,11 @@ def test_a_players_help_lists_only_player_nouns_each_within_one_line(store):
     lines = as_(store, "ada", "help")
     assert [line.partition(":")[0] for line in lines[:-2]] == list(PLAYER_NOUNS)
     assert lines[-2] == '"!dnd help <noun>" shows its commands'
-    assert lines[-1] == 'during an expedition, "!dnd <action>" plays in character'
+    assert (
+        lines[-1]
+        == 'during an expedition, "!dnd" followed by what you do plays in character'
+    )
+    assert not any("!dnd <" in line for line in lines)
     for noun in (*PLAYER_NOUNS, "help"):
         for line in as_(store, "ada", f"help {noun}"):
             assert len(line.encode()) < 400
@@ -69,13 +78,13 @@ def test_a_players_help_lists_only_player_nouns_each_within_one_line(store):
     ]
 
 
-def test_the_owners_help_lists_player_nouns_and_owner_tags(store):
+def test_the_owners_help_lists_the_player_nouns(store):
     lines = run_dnd(store, CONFIG, LOCAL, "help").lines
     shown = [line.partition(":")[0] for line in lines[:-2]]
     assert shown == list(PLAYER_NOUNS)
     exp_help = run_dnd(store, CONFIG, LOCAL, "help expedition").lines
     assert any(
-        line == "!dnd expedition start [id]: start a proposed expedition [owner]"
+        line == "!dnd expedition start [id]: start a proposed expedition"
         for line in exp_help
     )
     assert (
@@ -86,15 +95,12 @@ def test_the_owners_help_lists_player_nouns_and_owner_tags(store):
     assert run_dnd(store, CONFIG, LOCAL, "character").lines == ["no open campaigns"]
 
 
-def test_a_player_cannot_run_an_owner_noun_or_owner_only_verb(store):
+def test_a_player_cannot_run_an_owner_noun(store):
     assert as_(store, "ada", "person list") == [
         'no command "person"; "!dnd help" lists nouns'
     ]
     assert as_(store, "ada", "campaign create a #b") == [
         'no command "campaign"; "!dnd help" lists nouns'
-    ]
-    assert as_(store, "ada", "expedition start") == [
-        "only the owner can run !dnd expedition start [id]"
     ]
 
 
@@ -159,6 +165,47 @@ def test_character_new_refusals(store):
     ]
 
 
+def _kill(store, handle):
+    gs = campaign_store(store)
+    gs.put_pc(CAMPAIGN, handle, replace(sheet(store, handle), status="dead").item())
+
+
+def test_a_dead_character_in_town_is_replaced_by_character_new(store):
+    roster(store, "ada")
+    _kill(store, "ada")
+    (line,) = as_(store, "ada", "character new Bea Rogue Human")
+    assert line.startswith("created Bea, Human Rogue")
+    pc = sheet(store, "ada")
+    assert (pc.name, pc.status, pc.expedition) == ("Bea", "alive", None)
+    assert campaign_store(store).pc_campaigns("ada") == [CAMPAIGN]
+
+
+def test_a_dead_character_in_an_open_expedition_must_leave_it_first(store):
+    started(store, "ada", "bob")
+    _kill(store, "ada")
+    refusal = [
+        'Ada is dead and still in expedition 0001; "!dnd expedition leave" first'
+    ]
+    assert as_(store, "ada", "character new Bea Rogue Human") == refusal
+    assert sheet(store, "ada").name == "Ada"
+    assert as_(store, "ada", "expedition leave") == [
+        "Ada left expedition 0001 and is back in town with no xp from it"
+    ]
+    exp = campaign_store(store).expedition(CAMPAIGN, "0001")
+    assert (exp.status, exp.party) == (expedition.ACTIVE, ("bob",))
+    assert as_(store, "ada", "character new Bea Rogue Human")[0].startswith(
+        "created Bea"
+    )
+
+
+def test_a_dead_character_in_a_proposed_expedition_must_leave_it_first(store):
+    party(store, "ada", "bob")
+    _kill(store, "ada")
+    assert as_(store, "ada", "character new Bea Rogue Human") == [
+        'Ada is dead and still in expedition 0001; "!dnd expedition leave" first'
+    ]
+
+
 def test_character_new_takes_any_case_for_class_and_race(store):
     open_campaign(store)
     assert as_(store, "ada", "character new Ada fighter hill dwarf")[0].startswith(
@@ -201,11 +248,12 @@ def test_propose_without_a_character_names_character_new(store):
     assert "character new" in as_(store, "zed", "expedition join 1")[0]
 
 
-def test_start_is_owner_only_and_marks_party_away(store):
+NOT_ALLOWED_TO_START = "only the owner or the expedition's leader can start it"
+
+
+def test_start_marks_party_away(store):
     party(store, "ada", "bob")
-    assert as_(store, "bob", "expedition start") == [
-        "only the owner can run !dnd expedition start [id]"
-    ]
+    assert as_(store, "bob", "expedition start") == [NOT_ALLOWED_TO_START]
     assert run_dnd(store, CONFIG, LOCAL, "expedition start").lines == [
         "expedition 0001 started"
     ]
@@ -216,6 +264,34 @@ def test_start_is_owner_only_and_marks_party_away(store):
     assert as_(store, "ada", "expedition list") == [
         "0001: find the tower [active] Ada, Bob"
     ]
+
+
+def test_the_leader_starts_their_own_expedition_and_the_owner_any(store):
+    roster(store, "ada", "bob", "cy")
+    arrive(store)
+    as_(store, "ada", "expedition propose a")
+    as_(store, "bob", "expedition propose b")
+    assert as_(store, "ada", "expedition start 2") == [NOT_ALLOWED_TO_START]
+    assert as_(store, "cy", "expedition start 1") == [NOT_ALLOWED_TO_START]
+    assert as_(store, "cy", "expedition start") == [
+        'multiple proposed expeditions; use "!dnd expedition start <id>"'
+    ]
+    assert as_(store, "bob", "expedition start") == ["expedition 0002 started"]
+    assert sheet(store, "bob").expedition == "0002"
+    assert as_(store, "ada", "expedition start") == [
+        'expedition 0002 is active; "!dnd expedition list" shows it'
+    ]
+    assert run_dnd(store, CONFIG, LOCAL, "expedition end").ok
+    assert run_dnd(store, CONFIG, LOCAL, "expedition start 1").lines == [
+        "expedition 0001 started"
+    ]
+
+
+def test_a_bystander_cannot_start_the_only_proposal(store):
+    party(store, "ada", "bob")
+    as_(store, "cy", "character new Cy Fighter Human")
+    assert as_(store, "cy", "expedition start") == [NOT_ALLOWED_TO_START]
+    assert as_(store, "ada", "expedition start") == ["expedition 0001 started"]
 
 
 def test_start_succeeds_while_camosur_is_away(store):
@@ -468,7 +544,8 @@ def test_person_rm_leaves_no_campaign_item_holding_the_handle(store, db):
     seed_world(store, db)
     assert holders(db, "ada")
     assert ask(store, "person rm ada") == [
-        "removed ada and everything stored about them"
+        "removed ada and everything stored about them",
+        "deleted character Ada in west",
     ]
     assert holders(db, "ada") == []
     shared = campaign_store(store).expedition(CAMPAIGN, "0002")
@@ -501,7 +578,139 @@ def test_forgetting_the_last_member_ends_the_expedition_with_a_journal_line(stor
 
 
 def test_west_marches_registry_recognises_game_nouns():
-    for noun in ("character", "expedition", "map", "journal", "town", "help"):
+    for noun in ("status", "character", "expedition", "map", "journal", "town", "help"):
         assert DND_REGISTRY.has_noun(noun)
     assert not DND_REGISTRY.has_noun("person")
     assert not DND_REGISTRY.has_noun("more")
+
+
+NO_CHARACTER = (
+    'you have no character; "!dnd character new <name> <class> <race...>" makes one'
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "status",
+        "map",
+        "journal",
+        "journal show",
+        "town",
+        "town show",
+        "expedition",
+        "expedition list",
+    ],
+)
+def test_a_command_that_only_reads_answers_a_sender_with_no_character(store, text):
+    open_campaign(store)
+    result = run_dnd(store, CONFIG, LOCAL, text, sender="zed")
+    assert result.ok, result.lines
+    assert result.lines != [NO_CHARACTER]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "character",
+        "expedition propose find the tower",
+        "expedition join 1",
+        "journal add hello",
+        "town inn",
+        "town buy dagger",
+    ],
+)
+def test_a_command_that_acts_as_a_character_needs_one(store, text):
+    open_campaign(store)
+    assert as_(store, "zed", text) == [NO_CHARACTER]
+
+
+def test_status_for_a_sender_with_no_registered_identity(store):
+    open_campaign(store)
+    assert as_(store, GUEST, "status") == [
+        "Campaign west: town Oakby, 0 hexes explored.",
+        "Next: ask the owner to register your IRC hostmask (person add / mask add)",
+    ]
+
+
+def test_status_for_a_registered_sender_with_no_character(store):
+    open_campaign(store)
+    lines = as_(store, "zed", "status")
+    assert lines[1] == "You have no character yet."
+    assert lines[2].startswith("Next: !dnd character new <name> <class> <race...>")
+    assert len(lines) == 3
+
+
+def test_status_in_town_shows_the_sheet_and_the_next_step(store):
+    roster(store, "ada")
+    assert as_(store, "ada", "status") == [
+        "Campaign west: town Oakby, 0 hexes explored.",
+        "Ada: level 1 Human Fighter, hp 12/12, 0 xp, in town.",
+        "Next: !dnd expedition propose <goal...>",
+    ]
+
+
+def test_status_after_an_expedition_recalls_its_outcome_and_the_two_newest_entries(
+    store,
+):
+    started(store, "ada")
+    gs = campaign_store(store)
+    for age, text in ((3600, "first"), (1800, "second"), (900, "third")):
+        gs.add_journal(
+            CAMPAIGN,
+            LOCAL.timestamp() - age,
+            journal.entry("Ada", text, "0001", author_handle="ada"),
+        )
+    as_(store, "ada", "expedition end")
+    log = len(gs.expedition(CAMPAIGN, "0001").log)
+    lines = as_(store, "ada", "status")
+    assert lines[1].startswith("Ada: level 1 Human Fighter, hp 12/12, 0 xp, in town")
+    assert lines[2] == (
+        "Your last expedition: Expedition 0001: find the tower. "
+        f"1 in the party, {log} log entries, 0 xp. Returned 2026-11-20."
+    )
+    assert lines[3:5] == [
+        f"Journal: 11-20 20:00 camosur: {expedition.summary(gs.expedition(CAMPAIGN, '0001'))}",
+        "Journal: 11-20 19:45 Ada: third",
+    ]
+    assert lines[-1].startswith("Next: !dnd expedition propose")
+
+
+def test_status_says_where_the_sender_stands_in_an_open_expedition(store):
+    party(store, "ada", "bob")
+    for handle, name in (("ada", "Ada"), ("bob", "Bob")):
+        assert as_(store, handle, "status")[1] == (
+            f"{name}: level 1 Human Fighter, hp 12/12, 0 xp, "
+            "in town, in proposed expedition 1 (find the tower)."
+        )
+    assert not any(
+        line.startswith("Your last expedition") for line in as_(store, "ada", "status")
+    )
+    run_dnd(store, CONFIG, LOCAL, "expedition start")
+    lines = as_(store, "bob", "status")
+    assert lines[1] == (
+        "Bob: level 1 Human Fighter, hp 12/12, 0 xp, on expedition 1 (find the tower)."
+    )
+    assert not any(line.startswith("Your last expedition") for line in lines)
+
+
+def test_status_names_the_map_when_one_is_configured(store):
+    from dataclasses import replace
+
+    from brain.config import MapConfig
+
+    roster(store, "ada")
+    cfg = replace(CONFIG, map=MapConfig(url="https://example.com/map", bucket="b"))
+    lines = run_dnd(store, cfg, LOCAL, "status", sender="ada").lines
+    assert lines[0] == (
+        "Campaign west: town Oakby, 0 hexes explored. "
+        f"Map: https://example.com/map/{CONFIG.default_network}/{CAMPAIGN}/map.html"
+    )
+
+
+def test_status_lines_fit_one_irc_line(store):
+    started(store, "ada", "bob")
+    for handle in ("ada", "bob", "zed", GUEST):
+        for line in as_(store, handle, "status"):
+            assert line.isascii()
+            assert 0 < len(line.encode()) < 400

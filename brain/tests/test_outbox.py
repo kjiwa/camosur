@@ -58,12 +58,14 @@ def test_chat_pace_keeps_the_numbers_chat_always_had():
     assert outbox.CHAT_PACE == outbox.Pace((2, 8), 25, 6, True)
 
 
-def test_west_marches_pace_thinks_briefly_reads_and_types_fast_and_ignores_the_hour():
-    assert outbox.GAME_PACE == outbox.Pace((1, 3), 50, 15, False)
-    lines = [Line("say", "x" * 60), Line("say", "y" * 30)]
-    times = outbox.delays("r" * 250, lines, random.Random(3), outbox.GAME_PACE)
-    assert 1 + 5 + 4 <= times[0] <= 3 + 5 + 4
-    assert times[1] - times[0] == 30 / 15
+def test_every_command_step_is_the_one_in_outbox():
+    import brain.activities  # noqa: F401 - breaks the help import cycle
+    from brain.help import activity as help_activity
+    from brain.turn import owner
+    from brain.west_marches import post
+
+    for module in (owner, help_activity, post):
+        assert module.COMMAND_STEP is outbox.COMMAND_STEP
 
 
 def test_delays_cap_each_line():
@@ -247,3 +249,81 @@ def test_items_carries_reply_to_when_set():
 def test_parse_reply_restores_canonical_nick_case(raw, expected):
     nicks = ("grace", "daVE|", "camosur")
     assert outbox.parse_reply(raw, nicks=nicks) == [Line("say", expected)]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("</daVE|>", []),
+        ("The door opens.</daVE|>", [Line("say", "The door opens.")]),
+        ("<zed|>The door opens.</zed|>", [Line("say", "The door opens.")]),
+        (
+            "- The door opens.\n- It is dark.",
+            [Line("say", "The door opens."), Line("say", "It is dark.")],
+        ),
+        ("* hp: 5\n* ac: 12", [Line("say", "hp: 5"), Line("say", "ac: 12")]),
+        (
+            "1. The door opens.\n12. It is dark.",
+            [Line("say", "The door opens."), Line("say", "It is dark.")],
+        ),
+        (
+            "1990. that was the year it came out",
+            [Line("say", "1990. that was the year it came out")],
+        ),
+        ("- 5 outside right now", [Line("say", "- 5 outside right now")]),
+        ("* hp: 5", [Line("say", "* hp: 5")]),
+        (
+            "- see you\nthat was fun",
+            [Line("say", "- see you"), Line("say", "that was fun")],
+        ),
+        ("---", []),
+        ("***", []),
+        ("___", []),
+        ("* * *", []),
+        (
+            "The door opens.\n---\nIt is dark.",
+            [Line("say", "The door opens."), Line("say", "It is dark.")],
+        ),
+        ("camosur: The door opens.", [Line("say", "The door opens.")]),
+        ("Camosur:  The door opens.", [Line("say", "The door opens.")]),
+        (
+            "- camosur: The door opens.\n- It is dark.",
+            [Line("say", "The door opens."), Line("say", "It is dark.")],
+        ),
+        ("camosur, the door opens.", [Line("say", "camosur, the door opens.")]),
+        ("camosurs: the door opens.", [Line("say", "camosurs: the door opens.")]),
+    ],
+)
+def test_no_line_leaves_parse_reply_carrying_scaffolding(raw, expected):
+    assert outbox.parse_reply(raw, nicks=("daVE|",), self_nick="camosur") == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "<3",
+        "I <3 this door",
+        "a < b",
+        "hp < 5 and ac > 10",
+        "-5 hp",
+        "2.5 gold",
+        "a - b",
+        "*their",
+        "**",
+        "--",
+    ],
+)
+def test_legitimate_text_survives_the_scaffolding_strip(text):
+    assert outbox.parse_reply(text, self_nick="camosur") == [Line("say", text)]
+
+
+def test_a_bullet_never_turns_dropped_narration_into_a_sent_line():
+    assert outbox.parse_reply("* camosur waves", self_nick="camosur") == []
+    assert outbox.parse_reply("* The door creaks open.") == []
+    assert outbox.parse_reply("* camosur waves\n- hello") == [Line("say", "hello")]
+
+
+def test_narration_kept_when_allowed_is_not_unbulleted():
+    assert outbox.parse_reply("* camosur waves", narration=True) == [
+        Line("say", "* camosur waves")
+    ]

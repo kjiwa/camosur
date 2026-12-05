@@ -2,8 +2,9 @@
 
 import dataclasses
 import re
+from collections.abc import Callable
 
-from brain import LOG, identity, outbox
+from brain import LOG, identity
 from brain.activity import CommandSpec
 from brain.commands.registry import CommandRegistry
 from brain.lines import HUMAN_KINDS, sk_of
@@ -11,9 +12,10 @@ from brain.store import Store
 from brain.turn.marks import mark_answered
 from brain.turn.people import resolve
 from brain.turn.session import Heard, Session
-from brain.west_marches import ACTIVITY, expedition, gm, guide, table
+from brain.west_marches import expedition, gm, guide, post, table
 from brain.west_marches.commands import (
     DND_REGISTRY,
+    GUEST,
     register_channel_commands,
     run_dnd,
 )
@@ -21,10 +23,10 @@ from brain.west_marches.commands import (
     register_owner_commands as register_campaign_owner_commands,
 )
 from brain.west_marches.store import campaign_store
-from shared.events import NOTICE, SAY
 
-COMMAND_STEP = 0.1
 DND_PREFIX = re.compile(r"^!dnd(?:\s+|$)", re.IGNORECASE)
+OPEN_TO_ANYONE = ("help", "status")
+WORD_MAX = 30
 
 
 def _strip_dnd(text: str) -> str:
@@ -49,23 +51,49 @@ def _sender_handle(session: Session, heard: Heard) -> str | None:
     return None
 
 
-def _queue_lines(
+def _not_a_command(heard: Heard) -> str:
+    word = heard.event["text"].split(None, 1)[0]
+    if not all("!" <= c <= "~" for c in word):
+        return "that is not a command, and no expedition is running"
+    return f'"{word[:WORD_MAX]}" is not a command, and no expedition is running'
+
+
+def _first_per_sender(session: Session, actions: list[Heard]) -> dict[str, Heard]:
+    first: dict[str, Heard] = {}
+    for h in actions:
+        first.setdefault(session.transport.display_name(h.event["source"]), h)
+    return first
+
+
+def _tell_senders(
     session: Session,
-    target: str,
-    lines: list[str],
-    step: int = 0,
-    kind: str = SAY,
+    campaign: str,
+    actions: list[Heard],
+    refusal: Callable[[Heard], str],
+    step: int,
 ) -> int:
-    if not lines:
-        return step
-    out = [outbox.Line(kind, text) for text in lines]
-    times = [COMMAND_STEP * (step + i) for i in range(len(out))]
-    session.store.put_outbox(
-        outbox.items(
-            session.network, target, out, times, session.now, activity=ACTIVITY
+    """Each sender's refusal, led by their nick, then the next step for their own state."""
+    for nick, h in _first_per_sender(session, actions).items():
+        step = post.say(
+            session,
+            session.target,
+            [
+                f"{nick}: {refusal(h)}",
+                guide.next_step(session.store, campaign, _sender_handle(session, h)),
+            ],
+            step,
         )
-    )
-    return step + len(out)
+    return step
+
+
+def _no_expedition(
+    session: Session, campaign: str | None, actions: list[Heard], step: int
+) -> int:
+    if campaign is None:
+        return post.say(
+            session, session.target, ["no open campaign in this channel"], step
+        )
+    return _tell_senders(session, campaign, actions, _not_a_command, step)
 
 
 register_channel_commands()
@@ -114,10 +142,11 @@ class WestMarches:
     def _run_command(self, session: Session, heard: Heard, body: str, step: int) -> int:
         app = session.app
         owner = session.owner
-        head = body.split(None, 1)[0].lower() if body else "help"
+        body = body or "status"
+        head = body.split(None, 1)[0].lower()
         sender = _sender_handle(session, heard)
-        if head != "help" and sender is None:
-            return _queue_lines(
+        if head not in OPEN_TO_ANYONE and sender is None:
+            return post.say(
                 session,
                 session.target,
                 [
@@ -131,8 +160,8 @@ class WestMarches:
             session.store,
             config,
             aware,
-            body or "help",
-            sender or "guest",
+            body,
+            sender or GUEST,
             channel_pk=session.pk,
             network=session.network,
         )
@@ -144,18 +173,17 @@ class WestMarches:
             len(result.lines),
         )
         if result.posts:
-            for post in result.posts:
-                step = _queue_lines(session, post.target, post.lines, step)
-        elif head == "help":
-            nick = session.transport.display_name(heard.event["source"])
-            step = _queue_lines(session, nick, result.lines, step, kind=NOTICE)
+            for reply in result.posts:
+                step = post.say(session, reply.target, reply.lines, step)
         else:
-            step = _queue_lines(session, session.target, result.lines, step)
+            step = post.say(session, session.target, result.lines, step)
         if result.ok and result.noun == "expedition" and result.verb == "start":
+            # A lock lost in the scene's model call must not replay the start.
+            mark_answered(session, sk_of(heard.event))
             campaign = campaign_store(session.store).campaign_at(session.pk)
             exp = gm.active(session.store, campaign) if campaign else None
             if exp is not None:
-                gm.open_scene(session, exp)
+                step = gm.open_scene(session, exp, step)
         return step
 
     def _flush_actions(self, session: Session, actions: list[Heard], step: int) -> int:
@@ -164,28 +192,18 @@ class WestMarches:
         campaign = campaign_store(session.store).campaign_at(session.pk)
         exp = gm.active(session.store, campaign) if campaign else None
         if exp is None:
-            return _queue_lines(
-                session,
-                session.target,
-                ['no active expedition; "!dnd help" lists commands'],
-                step,
-            )
-        party_actions: list[Heard] = []
-        rejected = False
-        for h in actions:
-            sender = _sender_handle(session, h)
-            if sender in exp.party:
-                party_actions.append(h)
-            elif not rejected:
-                rejected = True
-                step = _queue_lines(
-                    session,
-                    session.target,
-                    [f"you are not in expedition {exp.id}"],
-                    step,
-                )
+            return _no_expedition(session, campaign, actions, step)
+        party_actions = [h for h in actions if _sender_handle(session, h) in exp.party]
+        outsiders = [h for h in actions if h not in party_actions]
+        step = _tell_senders(
+            session,
+            campaign,
+            outsiders,
+            lambda _: f"you are not in expedition {exp.id}",
+            step,
+        )
         if party_actions:
-            gm.turn(session, party_actions)
+            step = gm.turn(session, party_actions, step)
         return step
 
     def holds(self, session: Session) -> bool:
@@ -203,7 +221,7 @@ class WestMarches:
                 table.bring_home(
                     session.store, campaign, exp, session.now, author=session.nick
                 )
-                _queue_lines(
+                post.say(
                     session,
                     session.target,
                     [f"Expedition {exp.id} timed out and returned to {town_name}."],
@@ -223,16 +241,24 @@ class WestMarches:
         if heard:
             self.turn(session, heard)
 
-    def forget(self, store: Store, handle: str) -> None:
+    def forget(self, store: Store, handle: str) -> list[str]:
         """Deletes the player's characters and scrubs the handle; the others play on,
         and a party the handle was alone in goes home first."""
         gs = campaign_store(store)
+        lines: list[str] = []
         with store.transaction():
             for campaign in gs.pc_campaigns(handle):
+                name = gs.pc(campaign, handle).get("name", handle)
                 for exp in gs.expeditions(campaign).values():
-                    if exp.status == expedition.ACTIVE and exp.party == (handle,):
-                        table.bring_home(store, campaign, exp, store.clock())
+                    if exp.status != expedition.DONE and exp.party == (handle,):
+                        if exp.status == expedition.ACTIVE:
+                            table.bring_home(store, campaign, exp, store.clock())
+                        lines.append(
+                            f"ended expedition {exp.id} in {campaign}: nobody else was in it"
+                        )
+                lines.append(f"deleted character {name} in {campaign}")
             gs.forget_player(handle)
+        return lines
 
     def channel_note(self, session: Session) -> str:
         if session.is_dm:

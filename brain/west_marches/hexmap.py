@@ -90,15 +90,18 @@ def _neighbour_label(discovered: dict, coord: tuple[int, int]) -> str:
     return "-"
 
 
+def explored(count: int) -> str:
+    return f"{count} {'hex' if count == 1 else 'hexes'} explored"
+
+
 def summary(
     discovered: dict, here: tuple[int, int] | None, town_name: str = "town"
 ) -> list[str]:
     """Font-free two-line map summary around `here` (or town when not on expedition)."""
-    count = len(discovered)
-    noun = "hex" if count == 1 else "hexes"
+    tally = explored(len(discovered))
     if here is None or here == TOWN_HEX:
         pos = TOWN_HEX
-        head = f"At {town_name} (0,0), ring 0. {count} {noun} explored."
+        head = f"At {town_name} (0,0), ring 0. {tally}."
     else:
         pos = here
         q, r = here
@@ -106,7 +109,7 @@ def summary(
         place = TERRAIN_NAMES[info["terrain"]] if info else "unexplored"
         if info and info.get("feature"):
             place = f"{place} ({info['feature']})"
-        head = f"Party at {q},{r}: {place}, ring {distance(here)}. {count} {noun} explored."
+        head = f"Party at {q},{r}: {place}, ring {distance(here)}. {tally}."
     around = ", ".join(
         f"{heading} {_neighbour_label(discovered, coord)}"
         for heading, coord in neighbours(*pos).items()

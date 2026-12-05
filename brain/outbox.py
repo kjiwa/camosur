@@ -13,6 +13,7 @@ from shared.events import SAY
 from shared.keys import outbox_sk
 
 MAX_LINES = 2
+COMMAND_STEP = 0.1
 NOTICE_SECONDS = (30, 180)
 MAX_LINE_SECONDS = 90
 HOUR = 3600
@@ -22,7 +23,9 @@ ECHO = re.compile(rf"^{CLOCK}<[{NICK_CHARS}]+>(?:\s+|$)")
 NARRATION = re.compile(
     rf"^(?:/me(?:\s|$)|\*[^*]+\*$|{CLOCK}\*\s+[{NICK_CHARS}]+\s)", re.IGNORECASE
 )
-XML_TAG = re.compile(r"</?[a-zA-Z][a-zA-Z0-9_-]*>")
+XML_TAG = re.compile(rf"</?[a-zA-Z][{NICK_CHARS}]*>")
+RULE = re.compile(r"([-*_])(?:\s*\1){2,}")
+BULLET = re.compile(r"^(?:[-*]|\d+\.)\s+")
 _URL = r"https?://\S+"
 
 
@@ -37,7 +40,6 @@ class Pace(NamedTuple):
 
 
 CHAT_PACE = Pace((2, 8), 25, 6, True)
-GAME_PACE = Pace((1, 3), 50, 15, False)
 
 
 class Line(NamedTuple):
@@ -83,14 +85,31 @@ def restore_nick_case(line: str, nicks: Collection[str]) -> str:
     )
 
 
+def _is_list(lines: list[str]) -> bool:
+    return sum(bool(BULLET.match(x)) and not RULE.fullmatch(x) for x in lines) >= 2
+
+
+def _unscaffold(line: str, self_nick: str, listed: bool) -> str:
+    """`line` without a rule, a bullet of a list reply or the speaker's own `nick: ` prefix."""
+    if RULE.fullmatch(line):
+        return ""
+    if listed:
+        line = BULLET.sub("", line, count=1)
+    if self_nick:
+        line = re.sub(rf"^{re.escape(self_nick)}:\s+", "", line, flags=re.IGNORECASE)
+    return line.strip()
+
+
 def parse_reply(
     text: str,
     max_lines: int = MAX_LINES,
     narration: bool = False,
     nicks: Collection[str] = (),
+    self_nick: str = "",
 ) -> list[Line]:
     """Sendable lines, at most `max_lines`. A line holding the silence marker never goes
-    out; narration goes out only when `narration` is set."""
+    out; narration goes out only when `narration` is set, and then as written. Lists,
+    rules and a leading `self_nick:` are scaffolding, not speech."""
     lines = [
         restore_nick_case(
             XML_TAG.sub("", unwrap_nicks(ECHO.sub("", raw.strip()).strip(), nicks)),
@@ -99,15 +118,20 @@ def parse_reply(
         for raw in text.splitlines()
     ]
     lines = [raw for raw in lines if raw]
+    listed = _is_list(lines)
     spoken: list[str] = []
     for raw in lines:
         if SILENCE in raw.lower():
             LOG.debug("outbox drop reason=silence")
             continue
-        if not narration and NARRATION.match(raw):
-            LOG.debug("outbox drop reason=narration")
+        if NARRATION.match(raw):
+            if narration:
+                spoken.append(raw)
+            else:
+                LOG.debug("outbox drop reason=narration")
             continue
-        spoken.append(raw)
+        if bare := _unscaffold(raw, self_nick, listed):
+            spoken.append(bare)
     if len(spoken) > max_lines:
         LOG.info(
             "outbox truncate kept=%d dropped=%d", max_lines, len(spoken) - max_lines

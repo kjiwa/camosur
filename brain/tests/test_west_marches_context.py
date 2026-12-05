@@ -21,7 +21,7 @@ def test_the_system_text_carries_the_voice_the_format_the_limits_and_the_rules(p
     assert persona.west_marches in system
     assert LIMITS in system
     assert context.RULES in system
-    assert "State no number that a tool result" in system
+    assert "State no numbers" in system
 
 
 def test_the_message_holds_the_party_the_place_and_the_lines(persona):
@@ -116,3 +116,34 @@ def test_gm_prompts_include_identity_and_west_marches_but_exclude_chat_style(per
             persona.samples[0],
         ):
             assert excluded not in system
+
+
+def test_no_gm_prompt_or_table_line_carries_a_dnd_placeholder(persona):
+    from brain.west_marches import expedition, guide
+
+    board = make()
+    opening = context.build_opening(persona, board, "Oakhaven", ["wolves"])
+    turn = context.build(persona, board, HEARD, TALK, "camosur")
+    exp = expedition.propose("0001", "ada", "find the tower", [])
+    texts = [
+        opening[0],
+        opening[1][0]["content"],
+        turn[0],
+        turn[1][0]["content"],
+        *guide.expedition_started(exp, "Oakhaven"),
+    ]
+    for text in texts:
+        assert "!dnd <" not in text
+
+
+def test_the_gm_writes_two_short_lines_and_leaves_rolls_and_numbers_to_the_code(
+    persona,
+):
+    assert context.MAX_LINES == 2
+    system, _ = build(make(), persona)
+    assert "at most 2 short lines" in system
+    assert "prints every roll, damage number and HP total" in system
+    assert "never ask a player to roll" in system
+    assert "what to roll" not in system
+    _, (opening,) = context.build_opening(persona, make(), "Oakby", [])
+    assert "in 2 short lines" in opening["content"]
