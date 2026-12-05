@@ -2,7 +2,7 @@ from dataclasses import replace
 
 from brain.limits import LIMITS
 from brain.tests.test_west_marches_tools import KOBOLD, make, pc
-from brain.west_marches import context, hexmap
+from brain.west_marches import context, hexmap, sites
 
 HEARD = [{"kind": "say", "source": "ada!u@h", "text": "I open the door", "self": False}]
 TALK = [
@@ -40,7 +40,8 @@ def test_the_message_holds_the_party_the_place_and_the_lines(persona):
 
 
 def test_a_hex_the_party_has_entered_shows_its_terrain_feature_and_notes(persona):
-    item = {"terrain": "F", "feature": "ruins", "notes": ["a cold spring"]}
+    item = {**hexmap.hex_item(7, 1, 0, "2026-11-23", "0001"), "stage": 1}
+    item = {**item, "terrain": "F", "feature": "ruins", "notes": ["a cold spring"]}
     board = make(here=(1, 0))
     board = replace(
         board, hexes={(1, 0): item, (2, 0): {**item, "terrain": "M", "notes": []}}
@@ -48,6 +49,18 @@ def test_a_hex_the_party_has_entered_shows_its_terrain_feature_and_notes(persona
     text = build(board, persona)[1][0]["content"]
     assert "at 1,0: forest, ruins; notes: a cold spring, ring 1 from town." in text
     assert "e mountains" in text
+
+
+def test_a_site_hex_shows_the_site_name_and_its_stage(persona):
+    spot = (-1, 1)
+    item = {**hexmap.hex_item(7, *spot, "2026-11-23", "0001"), "stage": 2}
+    board = replace(make(here=spot), hexes={spot: item})
+    text = build(board, persona)[1][0]["content"]
+    assert f"({sites.site(7, *spot).name}, stage 2/3)" in text
+
+
+def test_the_rules_route_investigating_a_site_to_explore():
+    assert "explore" in context.RULES
 
 
 def test_status_slots_and_results_show_when_there_are_any(persona):

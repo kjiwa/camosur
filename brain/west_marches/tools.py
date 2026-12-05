@@ -12,7 +12,7 @@ from fractions import Fraction
 
 from brain import LOG, llm
 from brain.memory import contains_identifier
-from brain.west_marches import dice, expedition, hexmap, rules
+from brain.west_marches import dice, expedition, hexmap, loot, rules, sites
 from brain.west_marches.characters import ALIVE, DEAD, DYING, STABLE, Character
 from brain.west_marches.srd import ABILITIES, DAMAGE_TYPES
 from brain.west_marches.table import Table, srd
@@ -34,9 +34,10 @@ ACTION, BONUS, SURGE, ATTACKS, FOE_ATTACKS = (
 )
 CAST_ACTION = "1 action"
 CAST_BONUS = "1 bonus action"
-LOOT_DICE = {1: "2d6", 2: "4d6", 3: "6d6"}
-LOOT_CP = 100
 ENCOUNTER = "encounter"
+GUARDIANS = "guardians"
+SANCTUM = sites.KINDS.index("sanctum")
+APPROACH_CHECK = "Perception"
 REST = "rest:"
 SINGLE_CR = Fraction(1, 4)
 PAIR_CR = Fraction(1)
@@ -291,6 +292,11 @@ def _roll(table: Table, args: dict) -> tuple[Table, str]:
     )
 
 
+def _check_line(character: Character, label: str, result: rules.Check, dc: int) -> str:
+    roll = _d20(result.rolls, result.kept)
+    return f"{character.name} {label}: d20 {roll}{result.bonus:+d}={result.total}{_vs(dc)}{_outcome(result.success)}"
+
+
 @tool(
     "check",
     "A character's ability check, skill check or saving throw against a DC you set: 10 easy, 15 "
@@ -321,11 +327,7 @@ def _check(table: Table, args: dict) -> tuple[Table, str]:
         _, character = _actor(table, args)
         label = _named(test, (*ABILITIES, *rules.SKILLS), "test")
         result = rules.check(srd(), character, label, table.rng, _mode(args), dc)
-    roll = _d20(result.rolls, result.kept)
-    return (
-        table,
-        f"{character.name} {label}: d20 {roll}{result.bonus:+d}={result.total}{_vs(dc)}{_outcome(result.success)}",
-    )
+    return table, _check_line(character, label, result, dc)
 
 
 def _hurt_foe(table: Table, foe: dict, amount: int) -> tuple[Table, str]:
@@ -340,7 +342,8 @@ def _hurt_foe(table: Table, foe: dict, amount: int) -> tuple[Table, str]:
     foes = tuple(f for f in exp.foes if f["id"] != foe["id"])
     xp = srd().monsters[foe["name"]]["xp"]
     searches = exp.loots + (0 if foes else 1)
-    after = _put_expedition(table, foes=foes, xp=exp.xp + xp, loots=searches)
+    after = _put_expedition(table, foes=foes, loots=searches)
+    after = replace(after, expedition=expedition.add_xp(after.expedition, xp))
     return after, f"{foe['id']} hp 0/{foe['hp_max']} down, +{xp} xp"
 
 
@@ -668,6 +671,21 @@ def _crowd(cr: Fraction, rng) -> int:
     return rng.randint(1, 2) if cr <= PAIR_CR else 1
 
 
+def _roster(foes: tuple) -> str:
+    return ", ".join(
+        f"{f['id']} hp {f['hp']}/{f['hp_max']} AC {_foe_ac(f)}" for f in foes
+    )
+
+
+def _hex_foes(table: Table) -> tuple:
+    """Foes fitted to the tier of the party's hex."""
+    ceiling = hexmap.max_cr(hexmap.distance(table.expedition.hex))
+    eligible = sorted(n for n in srd().monsters if _monster_cr(n) <= ceiling)
+    name = eligible[table.rng.randint(1, len(eligible)) - 1]
+    count = _crowd(_monster_cr(name), table.rng)
+    return tuple(spawn(name, n) for n in range(1, count + 1))
+
+
 @tool(
     "encounter",
     "Roll an encounter for the current hex: monsters fitted to how far it is from town. "
@@ -679,15 +697,8 @@ def _encounter(table: Table, args: dict) -> tuple[Table, str]:
         raise ToolError("an encounter is refused in town")
     _no_foes(table, "an encounter")
     spent = _spend(table, ENCOUNTER, "an encounter")
-    ceiling = hexmap.max_cr(hexmap.distance(table.expedition.hex))
-    eligible = sorted(n for n in srd().monsters if _monster_cr(n) <= ceiling)
-    name = eligible[table.rng.randint(1, len(eligible)) - 1]
-    count = _crowd(_monster_cr(name), table.rng)
-    foes = tuple(spawn(name, n) for n in range(1, count + 1))
-    shown = ", ".join(
-        f"{f['id']} hp {f['hp']}/{f['hp_max']} AC {_foe_ac(f)}" for f in foes
-    )
-    return _put_expedition(table, foes=foes, spent=spent), f"encounter: {shown}"
+    foes = _hex_foes(table)
+    return _put_expedition(table, foes=foes, spent=spent), f"encounter: {_roster(foes)}"
 
 
 @tool(
@@ -700,22 +711,91 @@ def _loot(table: Table, args: dict) -> tuple[Table, str]:
     _no_foes(table, "looting")
     if table.expedition.loots < 1:
         raise ToolError("nothing left to loot")
+    after, line = _pay_loot(table)
+    return _put_expedition(after, loots=table.expedition.loots - 1), line
+
+
+def _pay_loot(table: Table) -> tuple[Table, str]:
     tier = hexmap.max_cr(hexmap.distance(table.expedition.hex))
-    total = dice.roll(dice.parse(LOOT_DICE[tier]), table.rng).total * LOOT_CP
-    living = [h for h, c in table.pcs.items() if c.status != DEAD]
-    if not living:
+    total = loot.roll_cp(tier, table.rng)
+    split = loot.share(table.pcs, total)
+    if not split.heirs:
         raise ToolError("no one is alive to share the loot")
-    share, extra = divmod(total, len(living))
-    paid = {
-        h: replace(
-            table.pcs[h], money=table.pcs[h].money + share + (extra if i == 0 else 0)
-        )
-        for i, h in enumerate(living)
-    }
-    after = _put_expedition(
-        replace(table, pcs={**table.pcs, **paid}), loots=table.expedition.loots - 1
+    return (
+        replace(table, pcs=split.pcs),
+        f"loot {total} cp, {split.each} cp each to {split.heirs}",
     )
-    return after, f"loot {total} cp, {share} cp each to {len(living)}"
+
+
+def _approach(table: Table, handle: str, character: Character, severity: int):
+    dc = sites.dc(severity)
+    result = rules.check(srd(), character, APPROACH_CHECK, table.rng, "normal", dc)
+    line = _check_line(character, APPROACH_CHECK, result, dc)
+    if result.success:
+        return table, line
+    dice_ = sites.hazard(character.level, severity)
+    total = dice.roll(dice.parse(dice_), table.rng).total
+    hurt = rules.take_damage(character, total)
+    return _put_pc(table, handle, hurt), f"{line}; takes {total}; {_hp(hurt)}"
+
+
+def _challenge(table: Table, handle: str, character: Character, severity: int):
+    foes = _hex_foes(table)
+    spent = (*table.expedition.spent, GUARDIANS)
+    return _put_expedition(table, foes=foes, spent=spent), f"guardians {_roster(foes)}"
+
+
+def _sanctum(table: Table, handle: str, character: Character, severity: int):
+    after, line = _pay_loot(table)
+    return after, f"{line}; site cleared"
+
+
+def _stage(table: Table) -> int:
+    """The stage to run. The sanctum opens only to a party that met the guardians this visit."""
+    done = table.hexes[table.expedition.hex]["stage"]
+    if done == SANCTUM and GUARDIANS not in table.expedition.spent:
+        return SANCTUM - 1
+    return done
+
+
+def _advance(table: Table, stage: int) -> Table:
+    here = table.expedition.hex
+    item = {**table.hexes[here], "stage": stage}
+    table = replace(
+        table, hexes={**table.hexes, here: item}, touched=table.touched | {here}
+    )
+    if stage == len(sites.KINDS) and table.expedition.target == here:
+        table = _put_expedition(table, done=True)
+    return table
+
+
+@tool(
+    "explore",
+    "Investigate, enter or search the site at the party's hex, one stage at a time: the "
+    "approach (a check, with a hazard on a failure), the guardians, then the sanctum and "
+    "its loot. Costs the speaker's action. Refused while foes stand or where there is no site. "
+    "Guardians return to a site the party walked away from.",
+    {"pc": PC},
+    ["pc"],
+)
+def _explore(table: Table, args: dict) -> tuple[Table, str]:
+    handle, character = _actor(table, args)
+    _no_foes(table, "exploring")
+    here = table.expedition.hex
+    found = sites.site(table.seed, *here) if here in table.hexes else None
+    if found is None:
+        raise ToolError("there is no site here")
+    done = _stage(table)
+    if done >= len(sites.KINDS):
+        raise ToolError(f"{found.name} is already cleared")
+    severity = hexmap.max_cr(hexmap.distance(here))
+    run_stage = (_approach, _challenge, _sanctum)[done]
+    after, line = run_stage(
+        _take_action(table, handle, character), handle, character, severity
+    )
+    head = f"{found.name} {done + 1}/{len(sites.KINDS)} {sites.KINDS[done]}"
+    line = f"{head}: {line}{ASIDE} scene: {found.stages[done]}"
+    return _advance(after, done + 1), line
 
 
 @tool(

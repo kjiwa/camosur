@@ -1,9 +1,10 @@
-"""The town: lodging, healing, the market and the rumor board."""
+"""The town: lodging, healing, the market, the rumor board and the contract board."""
 
 import hashlib
-from dataclasses import replace
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 
-from brain.west_marches import hexmap, rules
+from brain.west_marches import hexmap, loot, rules, sites
 from brain.west_marches.characters import DEAD, Character, armor_class
 from brain.west_marches.srd import Srd
 
@@ -114,17 +115,52 @@ def _hexes_by_distance() -> list:
     return sorted(ring, key=lambda h: (hexmap.distance(h), h))
 
 
+def _features(seed: int, wanted: Callable[[tuple], bool]) -> list:
+    return [h for h in _hexes_by_distance() if hexmap.feature(seed, *h) and wanted(h)]
+
+
+def _bearing(h: tuple) -> str:
+    n = hexmap.distance(h)
+    unit = "hex" if n == 1 else "hexes"
+    return f"{n} {unit} {hexmap.direction(hexmap.TOWN_HEX, h)}"
+
+
 def rumors(seed: int, discovered, count: int = 3) -> list[str]:
-    found = [
-        h
-        for h in _hexes_by_distance()
-        if h not in discovered and hexmap.feature(seed, *h)
+    found = _features(seed, lambda h: h not in discovered)
+    return [f"{hexmap.feature(seed, *h)} {_bearing(h)}" for h in found[:count]]
+
+
+@dataclass(frozen=True)
+class Contract:
+    hex: tuple
+    site: str
+    bearing: str
+
+    @property
+    def goal(self) -> str:
+        return f"Clear the {self.site}"
+
+
+@dataclass(frozen=True)
+class Bounty:
+    xp: int
+    cp: int
+
+
+def board(seed: int, discovered: Mapping, taken: set, count: int = 3) -> list[Contract]:
+    """The nearest sites not cleared and not the target of an open expedition."""
+
+    def open_(h: tuple) -> bool:
+        return h not in taken and not sites.cleared(discovered.get(h))
+
+    return [
+        Contract(h, sites.site(seed, *h).name, _bearing(h))
+        for h in _features(seed, open_)[:count]
     ]
-    lines = []
-    for h in found[:count]:
-        n = hexmap.distance(h)
-        unit = "hex" if n == 1 else "hexes"
-        lines.append(
-            f"{hexmap.feature(seed, *h)} {n} {unit} {hexmap.direction(hexmap.TOWN_HEX, h)}"
-        )
-    return lines
+
+
+def bounty(srd: Srd, hex_: tuple) -> Bounty:
+    """What clearing the site at `hex_` pays: the SRD xp of the ring's CR ceiling and the
+    mean of the ring's loot roll."""
+    tier = hexmap.max_cr(hexmap.distance(hex_))
+    return Bounty(srd.monster_xp(tier), loot.mean_cp(tier))

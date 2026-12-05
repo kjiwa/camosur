@@ -126,4 +126,5 @@ def hex_item(seed: int, q: int, r: int, date: str, expedition: str) -> dict:
         "date": date,
         "expedition": expedition,
         "notes": [],
+        "stage": 0,
     }

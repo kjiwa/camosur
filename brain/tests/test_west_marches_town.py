@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from brain.west_marches import characters, hexmap, town
+from brain.west_marches import characters, hexmap, loot, sites, town
 from brain.west_marches.characters import build
 from brain.west_marches.srd import SRD_DIR, Srd
 
@@ -166,3 +166,68 @@ def test_rumors_skip_discovered_hexes():
 
 def test_rumors_empty_when_all_discovered():
     assert town.rumors(5, {h for _, h in featured(5)}) == []
+
+
+def cleared(*hexes):
+    return {h: {"stage": len(sites.KINDS)} for h in hexes}
+
+
+def test_board_offers_the_nearest_features_as_contracts_with_their_site():
+    contracts = town.board(5, {}, set())
+    assert [c.hex for c in contracts] == [h for _, h in featured(5)[:3]]
+    for c in contracts:
+        assert c.site == sites.site(5, *c.hex).name
+        assert c.goal == f"Clear the {c.site}"
+        assert (
+            c.bearing
+            == town.rumors(5, set(), count=21)[
+                [h for _, h in featured(5)].index(c.hex)
+            ].split(" ", 1)[1]
+        )
+        assert c.goal.isascii()
+
+
+def test_board_counts_what_it_is_asked_for():
+    assert len(town.board(5, {}, set(), count=2)) == 2
+
+
+def test_board_leaves_off_the_hexes_an_open_expedition_targets():
+    first, second = (h for _, h in featured(5)[:2])
+    offered = [c.hex for c in town.board(5, {}, {first})]
+    assert first not in offered
+    assert offered[0] == second
+    assert len(offered) == 3
+
+
+def test_board_offers_a_discovered_site_until_it_is_cleared():
+    first, second = (h for _, h in featured(5)[:2])
+    walked = {first: {"stage": 1}, second: {"stage": len(sites.KINDS)}}
+    offered = [c.hex for c in town.board(5, walked, set())]
+    assert offered[0] == first
+    assert second not in offered
+
+
+def test_board_never_offers_a_cleared_site():
+    every = [h for _, h in featured(5)]
+    assert town.board(5, cleared(*every), set()) == []
+    assert town.board(5, {}, set(every)) == []
+
+
+def test_bounty_xp_is_the_srd_xp_of_the_rings_cr_ceiling():
+    for hex_ in ((1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (6, 0)):
+        ceiling = hexmap.max_cr(hexmap.distance(hex_))
+        assert town.bounty(srd, hex_).xp == srd.monster_xp(ceiling)
+    assert town.bounty(srd, (1, 0)).xp == 200
+    assert town.bounty(srd, (6, 0)).xp == 700
+
+
+def test_bounty_coin_is_the_mean_of_the_tiers_loot_roll():
+    for hex_ in ((1, 0), (3, 0), (5, 0)):
+        tier = hexmap.max_cr(hexmap.distance(hex_))
+        assert town.bounty(srd, hex_).cp == loot.mean_cp(tier)
+    assert town.bounty(srd, (1, 0)).cp == 700
+
+
+def test_the_town_has_no_bounty():
+    with pytest.raises(hexmap.HexError):
+        town.bounty(srd, hexmap.TOWN_HEX)

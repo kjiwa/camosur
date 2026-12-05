@@ -1,4 +1,4 @@
-"""expeditions: propose, join, start, leave and end"""
+"""expeditions: propose, accept, join, start, leave and end"""
 
 from dataclasses import replace
 
@@ -10,13 +10,14 @@ from brain.commands.registry import (
     Post,
     Reply,
 )
-from brain.west_marches import ACTIVITY, expedition, gm, guide, table
-from brain.west_marches.characters import Character
+from brain.west_marches import ACTIVITY, expedition, gm, guide, sites, table
+from brain.west_marches.characters import DEAD, Character
 from brain.west_marches.commands import DND_REGISTRY
 from brain.west_marches.commands.play import (
     campaign_of,
     character,
     my_expedition,
+    open_contracts,
     refusing,
 )
 from brain.west_marches.expedition import (
@@ -26,10 +27,11 @@ from brain.west_marches.expedition import (
     Expedition,
     ExpeditionError,
 )
-from brain.west_marches.store import campaign_store
+from brain.west_marches.store import CampaignStore, campaign_store
 
 NOT_IN_ONE = 'you are in no expedition; "!dnd expedition propose <goal...>" makes one'
 NOT_ALLOWED_TO_START = "only the owner or the expedition's leader can start it"
+NO_CONTRACT = 'no contract on the board with that number; "!dnd board" lists them'
 CHANGED = 'expeditions changed; "!dnd expedition list" shows them'
 
 
@@ -67,6 +69,29 @@ def list_(ctx: Context) -> list[str]:
     return lines or ["no open expeditions"]
 
 
+def _require_alive(ctx: Context, campaign: str) -> None:
+    leader = character(ctx, campaign)
+    if leader.status == DEAD:
+        raise CommandError(f"{leader.name} is dead")
+
+
+def _create(
+    ctx: Context, campaign: str, goal: str, target: tuple | None = None
+) -> Expedition:
+    gs = campaign_store(ctx.store)
+    others = list(gs.expeditions(campaign).values())
+    with refusing(ExpeditionError):
+        proposal = expedition.propose("", ctx.sender, goal, others, target)
+    return gs.create_expedition(campaign, proposal)
+
+
+def _proposed(created: Expedition) -> str:
+    return (
+        f"proposed expedition {created.id}: {created.goal}; "
+        f'others "!dnd expedition join {int(created.id)}"'
+    )
+
+
 @DND_REGISTRY.command(
     "expedition",
     "propose",
@@ -76,16 +101,28 @@ def list_(ctx: Context) -> list[str]:
     audience=PLAYER,
 )
 def propose(ctx: Context, goal: str) -> list[str]:
-    gs = campaign_store(ctx.store)
     campaign = campaign_of(ctx)
-    character(ctx, campaign)
-    others = list(gs.expeditions(campaign).values())
-    with refusing(ExpeditionError):
-        proposal = expedition.propose("", ctx.sender, goal, others)
-    created = gs.create_expedition(campaign, proposal)
-    return [
-        f'proposed expedition {created.id}: {created.goal}; others "!dnd expedition join {int(created.id)}"'
-    ]
+    _require_alive(ctx, campaign)
+    return [_proposed(_create(ctx, campaign, goal))]
+
+
+@DND_REGISTRY.command(
+    "expedition",
+    "accept",
+    "<1-3>",
+    'take a contract from "!dnd board" and lead its expedition',
+    types=(number,),
+    audience=PLAYER,
+)
+def accept(ctx: Context, n: int) -> list[str]:
+    campaign = campaign_of(ctx)
+    _require_alive(ctx, campaign)
+    contracts = open_contracts(ctx, campaign)
+    if not 1 <= n <= len(contracts):
+        raise CommandError(NO_CONTRACT)
+    contract = contracts[n - 1]
+    created = _create(ctx, campaign, contract.goal, contract.hex)
+    return [f'{_proposed(created)}, then the leader runs "!dnd expedition start"']
 
 
 @DND_REGISTRY.command(
@@ -193,6 +230,7 @@ def start(ctx: Context, n: int | None = None) -> Reply:
     if ctx.sender not in (owner(ctx), exp.leader):
         raise CommandError(NOT_ALLOWED_TO_START)
     gs = campaign_store(ctx.store)
+    _require_uncleared_target(gs, campaign, exp)
     pcs = {
         handle: Character.from_item(item)
         for handle, item in gs.campaign_pcs(campaign).items()
@@ -223,6 +261,18 @@ def start(ctx: Context, n: int | None = None) -> Reply:
         else ()
     )
     return Reply([f"expedition {exp.id} started"], posts)
+
+
+def _require_uncleared_target(
+    gs: CampaignStore, campaign: str, exp: Expedition
+) -> None:
+    """Another expedition can clear a contract's site while it waits to start."""
+    if exp.target is None or not sites.cleared(gs.hexes(campaign).get(exp.target)):
+        return
+    name = sites.site(gs.campaign(campaign)["seed"], *exp.target).name
+    raise CommandError(
+        f'the {name} is already cleared; "!dnd expedition leave", then "!dnd board"'
+    )
 
 
 def _blocked(ctx: Context, campaign: str) -> str:
@@ -259,4 +309,8 @@ def end(ctx: Context) -> list[str]:
         raise CommandError(
             f'expedition {exp.id} changed; "!dnd expedition list" shows it'
         )
-    return [f"expedition {exp.id} ended; the party is back in town"]
+    ended = campaign_store(ctx.store).expedition(campaign, exp.id)
+    return [
+        f"expedition {exp.id} ended; the party is back in town",
+        expedition.summary(table.srd(), ended),
+    ]

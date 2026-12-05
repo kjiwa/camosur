@@ -4,8 +4,8 @@ import pytest
 
 from brain.commands.registry import PLAYER, listed
 from brain.tests.commands_support import CONFIG, LOCAL, ask
-from brain.tests.west_marches_support import CAMPAIGN, open_campaign
-from brain.west_marches import expedition, journal
+from brain.tests.west_marches_support import CAMPAIGN, SRD, open_campaign
+from brain.west_marches import expedition, hexmap, journal, sites
 from brain.west_marches.characters import Character
 from brain.west_marches.commands import (
     DND_REGISTRY,
@@ -17,7 +17,15 @@ from brain.west_marches.store import campaign_store
 
 register_channel_commands()
 
-PLAYER_NOUNS = ("status", "character", "expedition", "map", "journal", "town")
+PLAYER_NOUNS = (
+    "status",
+    "character",
+    "expedition",
+    "map",
+    "journal",
+    "town",
+    "board",
+)
 
 
 def as_(store, handle, text):
@@ -367,10 +375,13 @@ def test_the_last_member_leaving_brings_the_expedition_home(store):
 
 def test_end_brings_the_party_home_by_any_member(store):
     started(store, "ada", "bob")
-    assert as_(store, "bob", "expedition end") == [
-        "expedition 0001 ended; the party is back in town"
+    reply = as_(store, "bob", "expedition end")
+    saved = campaign_store(store).expedition(CAMPAIGN, "0001")
+    assert saved.status == expedition.DONE
+    assert reply == [
+        "expedition 0001 ended; the party is back in town",
+        expedition.summary(SRD, saved),
     ]
-    assert campaign_store(store).expedition(CAMPAIGN, "0001").status == expedition.DONE
     assert sheet(store, "ada").expedition is None
     assert [e["author"] for e in campaign_store(store).journal(CAMPAIGN, 5)] == [
         "camosur"
@@ -500,7 +511,16 @@ def test_town_is_refused_on_an_active_expedition(store):
 
 def test_every_player_reply_fits_one_line(store):
     started(store, "ada", "bob")
-    texts = ["character", "map", "journal", "town", "expedition", "help", "town inn"]
+    texts = [
+        "character",
+        "map",
+        "journal",
+        "town",
+        "board",
+        "expedition",
+        "help",
+        "town inn",
+    ]
     for text in texts:
         for line in as_(store, "bob", text):
             assert line.isascii()
@@ -646,7 +666,7 @@ def test_status_in_town_shows_the_sheet_and_the_next_step(store):
     assert as_(store, "ada", "status") == [
         "Campaign west: town Oakby, 0 hexes explored.",
         "Ada: level 1 Human Fighter, hp 12/12, 0 xp, in town.",
-        "Next: !dnd expedition propose <goal...>",
+        "Next: !dnd board | !dnd expedition propose <goal...>",
     ]
 
 
@@ -670,10 +690,10 @@ def test_status_after_an_expedition_recalls_its_outcome_and_the_two_newest_entri
         f"1 in the party, {log} log entries, 0 xp. Returned 2026-11-20."
     )
     assert lines[3:5] == [
-        f"Journal: 11-20 20:00 camosur: {expedition.summary(gs.expedition(CAMPAIGN, '0001'))}",
+        f"Journal: 11-20 20:00 camosur: {expedition.summary(SRD, gs.expedition(CAMPAIGN, '0001'))}",
         "Journal: 11-20 19:45 Ada: third",
     ]
-    assert lines[-1].startswith("Next: !dnd expedition propose")
+    assert lines[-1].startswith("Next: !dnd board | !dnd expedition propose")
 
 
 def test_status_says_where_the_sender_stands_in_an_open_expedition(store):
@@ -714,3 +734,115 @@ def test_status_lines_fit_one_irc_line(store):
         for line in as_(store, handle, "status"):
             assert line.isascii()
             assert 0 < len(line.encode()) < 400
+
+
+BOARD = [
+    "1. Hollow Shrine 1 hex sw: bounty 200 xp and 700 cp; !dnd expedition accept 1",
+    "2. Hollow Lair 2 hexes w: bounty 200 xp and 700 cp; !dnd expedition accept 2",
+    "3. Broken Ruins 2 hexes se: bounty 200 xp and 700 cp; !dnd expedition accept 3",
+]
+
+
+def clear_every_site(store):
+    gs = campaign_store(store)
+    for q in range(-6, 7):
+        for r in range(-6, 7):
+            if hexmap.feature(7, q, r):
+                item = hexmap.hex_item(7, q, r, "2026-11-20", "0001")
+                gs.put_hex(CAMPAIGN, q, r, {**item, "stage": len(sites.KINDS)})
+
+
+def test_board_lists_three_numbered_contracts_without_a_character(store):
+    open_campaign(store)
+    assert as_(store, "zed", "board") == BOARD
+    assert as_(store, GUEST, "board") == BOARD
+
+
+def test_board_lines_stay_short_with_the_longest_names(store):
+    open_campaign(store)
+    for line in as_(store, "zed", "board"):
+        assert line.isascii()
+        assert len(line.encode()) < 400
+
+
+def test_board_says_so_in_one_line_when_nothing_is_left(store):
+    open_campaign(store)
+    clear_every_site(store)
+    assert as_(store, "zed", "board") == ["no contracts on the board"]
+
+
+def test_accept_proposes_the_contract_led_by_the_sender_and_names_join_and_start(store):
+    roster(store, "ada")
+    assert as_(store, "ada", "expedition accept 2") == [
+        "proposed expedition 0001: Clear the Hollow Lair; "
+        'others "!dnd expedition join 1", then the leader runs "!dnd expedition start"'
+    ]
+    exp = campaign_store(store).expedition(CAMPAIGN, "0001")
+    assert (exp.leader, exp.party, exp.status) == ("ada", ("ada",), "proposed")
+    assert exp.goal == "Clear the Hollow Lair"
+    assert exp.target == (-2, 0)
+
+
+def test_an_accepted_contract_leaves_the_board_while_it_is_open(store):
+    roster(store, "ada")
+    as_(store, "ada", "expedition accept 1")
+    assert [line.split()[1:3] for line in as_(store, "zed", "board")] == [
+        ["Hollow", "Lair"],
+        ["Broken", "Ruins"],
+        ["Iron", "Ruins"],
+    ]
+    as_(store, "ada", "expedition leave")
+    assert as_(store, "zed", "board") == BOARD
+
+
+def test_accept_goes_through_the_proposal_path(store):
+    roster(store, "ada", "bob")
+    as_(store, "ada", "expedition accept 1")
+    assert as_(store, "bob", "expedition join 1") == ["Bob joined expedition 0001"]
+    arrive(store)
+    assert as_(store, "ada", "expedition start") == ["expedition 0001 started"]
+    exp = campaign_store(store).expedition(CAMPAIGN, "0001")
+    assert exp.target == (-1, 1)
+
+
+def test_accept_refusals_reuse_the_proposal_wording(store):
+    roster(store, "ada", "bob")
+    assert as_(store, "zed", "expedition accept 1") == as_(
+        store, "zed", "expedition propose x"
+    )
+    as_(store, "ada", "expedition accept 1")
+    assert as_(store, "ada", "expedition accept 2") == [
+        "ada is already in an expedition"
+    ]
+    _kill(store, "bob")
+    assert as_(store, "bob", "expedition accept 2") == ["Bob is dead"]
+
+
+def test_accept_refuses_a_bad_number_and_a_stale_board(store):
+    roster(store, "ada")
+    for n in ("0", "4"):
+        assert as_(store, "ada", f"expedition accept {n}") == [
+            'no contract on the board with that number; "!dnd board" lists them'
+        ]
+    assert as_(store, "ada", "expedition accept x") == ['bad id "x"; ids are numbers']
+    clear_every_site(store)
+    assert as_(store, "ada", "expedition accept 1") == [
+        'no contract on the board with that number; "!dnd board" lists them'
+    ]
+
+
+def test_a_dead_character_cannot_propose_either(store):
+    roster(store, "ada")
+    _kill(store, "ada")
+    assert as_(store, "ada", "expedition propose find the tower") == ["Ada is dead"]
+
+
+def test_a_contract_whose_site_was_cleared_meanwhile_cannot_start(store):
+    roster(store, "ada")
+    as_(store, "ada", "expedition accept 1")
+    name = sites.site(7, -1, 1).name
+    clear_every_site(store)
+    assert as_(store, "ada", "expedition start") == [
+        f'the {name} is already cleared; "!dnd expedition leave", then "!dnd board"'
+    ]
+    assert campaign_store(store).expedition(CAMPAIGN, "0001").status == "proposed"

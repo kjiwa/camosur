@@ -224,7 +224,10 @@ class WestMarches:
                 post.say(
                     session,
                     session.target,
-                    [f"Expedition {exp.id} timed out and returned to {town_name}."],
+                    [
+                        f"Expedition {exp.id} timed out and returned to {town_name}; "
+                        "!dnd status shows how it went."
+                    ],
                     0,
                 )
         self._play_unanswered(session)

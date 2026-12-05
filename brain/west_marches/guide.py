@@ -6,17 +6,20 @@ from urllib.parse import quote
 from brain.commands.registry import PLAYER, Command, display_summary
 from brain.config import Config
 from brain.store import Store
-from brain.west_marches import expedition, hexmap, journal
-from brain.west_marches.characters import DEAD, Character
+from brain.west_marches import expedition, hexmap, journal, sites
+from brain.west_marches.characters import DEAD, DYING, STABLE, Character
 from brain.west_marches.commands import DND_REGISTRY, register_channel_commands
 from brain.west_marches.expedition import ACTIVE, DONE, PROPOSED, Expedition
 from brain.west_marches.store import CampaignStore, campaign_store
+from brain.west_marches.table import srd
 
 JOURNAL_SHOWN = 2
 START = "!dnd expedition start"
 
 GUIDE_COMMANDS = (
     ("character", "new"),
+    ("board", ""),
+    ("status", ""),
     ("expedition", "propose"),
     ("expedition", "join"),
     ("expedition", "start"),
@@ -57,7 +60,8 @@ def expedition_started(exp, town: str, names: tuple[str, ...] = ()) -> list[str]
     party = ", ".join(names or exp.party)
     return [
         f"Expedition {exp.id} sets out from {town}: {exp.goal}. Party: {party}.",
-        "Act by typing !dnd followed by what you do; the GM tracks rolls, hexes and HP.",
+        "Act by typing !dnd followed by what you do; the GM tracks rolls, hexes and HP. "
+        f"{_usage('status', '')} shows where you stand; {_usage('board', '')} lists the contracts.",
     ]
 
 
@@ -104,7 +108,9 @@ def _in_town(gs: CampaignStore, campaign: str) -> str:
         key=_id,
     )
     steps = [f"!dnd expedition join {_id(e)}" for e in proposed]
-    return "Next: " + " | ".join([*steps, _usage("expedition", "propose")])
+    return "Next: " + " | ".join(
+        [_usage("board", ""), *steps, _usage("expedition", "propose")]
+    )
 
 
 def _leader_name(gs: CampaignStore, campaign: str, exp: Expedition) -> str:
@@ -116,6 +122,37 @@ def _waiting(gs: CampaignStore, campaign: str, exp: Expedition, handle: str) -> 
     if exp.leader == handle:
         return f"Next: {START} | {leave}"
     return f"Next: wait for {_leader_name(gs, campaign, exp)} to run {START} | {leave}"
+
+
+def _site_here(gs: CampaignStore, campaign: str, exp: Expedition):
+    """The site at the party's hex and its stored hex item, or None."""
+    item = gs.hexes(campaign).get(exp.hex)
+    found = sites.site(gs.campaign(campaign)["seed"], *exp.hex) if item else None
+    return (found, item) if found else None
+
+
+def _downed(pc: Character) -> str | None:
+    """The step for a character at 0 hp, who can neither attack nor explore."""
+    if pc.status == DYING:
+        return "Next: !dnd death save"
+    if pc.status == STABLE:
+        end = DND_REGISTRY.usage_of(_lookup("expedition", "end"))
+        return f"Next: wait to be healed | {end}"
+    return None
+
+
+def _afield(gs: CampaignStore, campaign: str, exp: Expedition) -> str:
+    if exp.foes:
+        return "Next: " + " | ".join(f"!dnd attack {f['id']}" for f in exp.foes)
+    here = _site_here(gs, campaign, exp)
+    if here and not sites.cleared(here[1]):
+        return f"Next: !dnd explore the {here[0].name}"
+    if exp.done:
+        end = _lookup("expedition", "end")
+        return f"Next: {DND_REGISTRY.usage_of(end)} (go home and collect the bounty)"
+    if exp.target is not None and exp.target != exp.hex:
+        return f"Next: !dnd go {hexmap.direction(exp.hex, exp.target)}"
+    return "Next: act with !dnd followed by what you do, for example !dnd look around"
 
 
 def next_step(store: Store, campaign: str, handle: str | None) -> str:
@@ -130,15 +167,14 @@ def next_step(store: Store, campaign: str, handle: str | None) -> str:
     if not item:
         return _new_character()
     mine = gs.open_expedition(campaign, handle)
-    if Character.from_item(item).status == DEAD:
+    pc = Character.from_item(item)
+    if pc.status == DEAD:
         return _new_character() if mine is None else _dead_in_expedition()
     if mine is None:
         return _in_town(gs, campaign)
-    if mine.status == ACTIVE:
-        return (
-            "Next: act with !dnd followed by what you do, for example !dnd look around"
-        )
-    return _waiting(gs, campaign, mine, handle)
+    if mine.status != ACTIVE:
+        return _waiting(gs, campaign, mine, handle)
+    return _downed(pc) or _afield(gs, campaign, mine)
 
 
 def _campaign_line(
@@ -171,6 +207,17 @@ def _sheet_line(gs: CampaignStore, campaign: str, pc: Character, handle: str) ->
     )
 
 
+def _target_line(gs: CampaignStore, campaign: str, handle: str) -> str | None:
+    mine = gs.open_expedition(campaign, handle)
+    if mine is None or mine.status != ACTIVE or mine.target is None:
+        return None
+    q, r = mine.target
+    item = gs.hexes(campaign).get(mine.target)
+    stage = item["stage"] if item else 0
+    name = sites.site(gs.campaign(campaign)["seed"], q, r).name
+    return f"Target: {name} at {q},{r}, stage {stage}/{len(sites.KINDS)}."
+
+
 def _last_expedition(
     gs: CampaignStore, config: Config, campaign: str, handle: str
 ) -> str | None:
@@ -183,7 +230,9 @@ def _last_expedition(
         return None
     last = max(done, key=_id)
     returned = datetime.fromtimestamp(last.ended, config.zone).strftime("%Y-%m-%d")
-    return f"Your last expedition: {expedition.summary(last)} Returned {returned}."
+    return (
+        f"Your last expedition: {expedition.summary(srd(), last)} Returned {returned}."
+    )
 
 
 def _player_lines(
@@ -195,10 +244,12 @@ def _player_lines(
         if item
         else "You have no character yet."
     )
+    target = _target_line(gs, campaign, handle)
     last = _last_expedition(gs, config, campaign, handle)
     entries = gs.journal(campaign, JOURNAL_SHOWN)
     return [
         sheet,
+        *([target] if target else []),
         *([last] if last else []),
         *(f"Journal: {journal.line(e, e['at'], config.zone)}" for e in entries),
     ]

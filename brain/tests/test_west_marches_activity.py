@@ -267,11 +267,11 @@ def test_tick_plays_the_unanswered_party_dnd_lines(
     last = feed.line(PK, ALICE, "!dnd I open the door")
     feed.line(PK, CAROL, "who is that")
     WEST_MARCHES.tick(held(west_marches_app))
-    assert [i["text"] for i in outbox(db)] == ["The door creaks open."]
+    assert [i["text"] for i in outbox(db)][0] == "The door creaks open."
     assert west_marches_app.store.pk_state(PK)["answered"] == last["sk"]
     west_marches_app.store.release_lock(PK, "test")
     WEST_MARCHES.tick(held(west_marches_app))
-    assert len(outbox(db)) == 1
+    assert len(outbox(db)) == 2
 
 
 def test_tick_leaves_answered_lines_and_an_away_camosur_alone(
@@ -314,7 +314,7 @@ def test_tick_ends_a_timed_out_expedition_and_brings_the_party_home(app, here, c
         assert back.xp == 150
     (entry,) = gs.journal("west", 10)
     assert entry["author"] == "camosur"
-    assert entry["text"] == expedition.summary(done)
+    assert entry["text"] == expedition.summary(SRD, done)
     assert entry["expedition"] == exp.id
 
 
@@ -392,15 +392,13 @@ def test_west_marches_actions_and_tick_run_while_camosur_is_away(
     llm.use(ScriptedBedrock(says("The door opens."), says("You see a dusty hall.")))
 
     deliver(west_marches_app, feed.line(PK, ALICE, "!dnd I open the door"))
-    assert [i["text"] for i in outbox(db)] == ["The door opens."]
+    assert [i["text"] for i in outbox(db)][0] == "The door opens."
 
     feed.line(PK, ALICE, "!dnd I look inside", ago=-1)
     clock.now += 5
     WEST_MARCHES.tick(held(west_marches_app))
-    assert [i["text"] for i in outbox(db)] == [
-        "The door opens.",
-        "You see a dusty hall.",
-    ]
+    stories = [i["text"] for i in outbox(db) if not i["text"].startswith("Next: ")]
+    assert stories == ["The door opens.", "You see a dusty hall."]
 
 
 def test_west_marches_narration_does_not_mark_chat_session_opened_or_caught_up(
@@ -472,12 +470,13 @@ def test_the_opening_scene_follows_the_start_lines_at_command_spacing(
     llm.use(ScriptedBedrock(says("The mist curls off the gate.")))
     deliver(west_marches_app, feed.line(PK, ALICE, "!dnd expedition start"))
     new = [i for i in outbox(db) if i["sk"] not in known]
-    assert [i["text"] for i in new][-1] == "The mist curls off the gate."
-    assert len(new) == 3
+    assert [i["text"] for i in new][-2] == "The mist curls off the gate."
+    assert [i["text"] for i in new][-1].startswith("Next: ")
+    assert len(new) == 4
     now = west_marches_app.store.clock()
     offsets = [outbox_epoch(i["sk"]) - now for i in new]
     steps = [(b - a) for a, b in zip(offsets, offsets[1:], strict=False)]
-    assert steps == pytest.approx([COMMAND_STEP] * 2, abs=1e-3)
+    assert steps == pytest.approx([COMMAND_STEP] * 3, abs=1e-3)
     assert offsets[0] < 1
 
 
@@ -513,4 +512,5 @@ def test_the_timeout_notice_is_queued_without_the_attendance_delay(
     WEST_MARCHES.tick(opened)
     (item,) = outbox(db)
     assert item["text"].startswith("Expedition 0001 timed out")
+    assert item["text"].endswith("; !dnd status shows how it went.")
     assert outbox_epoch(item["sk"]) - opened.now == pytest.approx(0, abs=1e-3)

@@ -69,7 +69,7 @@ def test_bring_home_ends_the_expedition_returns_the_party_and_writes_the_journal
     assert done.status == expedition.DONE
     assert Character.from_item(gs.pc(CAMPAIGN, "bob")).expedition is None
     (entry,) = gs.journal(CAMPAIGN, 5)
-    assert entry["text"] == expedition.summary(done)
+    assert entry["text"] == expedition.summary(SRD, done)
     assert entry["author"] == "GM"
 
 
@@ -78,3 +78,66 @@ def test_bring_home_uses_explicit_author(store):
     table.bring_home(store, CAMPAIGN, t.expedition, NOW, author="Guest123")
     (entry,) = campaign_store(store).journal(CAMPAIGN, 5)
     assert entry["author"] == "Guest123"
+
+
+def contracted(store, done, **kwargs):
+    t = loaded(store, **kwargs)
+    exp = replace(t.expedition, target=(1, 0), done=done, xp=100)
+    assert campaign_store(store).save_expedition(CAMPAIGN, exp, {})
+    return exp
+
+
+def test_bring_home_pays_the_bounty_of_a_done_contract_to_the_living(store):
+    exp = contracted(store, True, party=("ada", "bob", "cy"))
+    gs = campaign_store(store)
+    dead = replace(Character.from_item(gs.pc(CAMPAIGN, "cy")), status="dead")
+    gs.put_pc(CAMPAIGN, "cy", dead.item())
+    before = {h: Character.from_item(gs.pc(CAMPAIGN, h)) for h in ("ada", "bob", "cy")}
+
+    assert table.bring_home(store, CAMPAIGN, exp, NOW)
+
+    after = {h: Character.from_item(gs.pc(CAMPAIGN, h)) for h in before}
+    assert after["ada"].xp - before["ada"].xp == (100 + 200) // 2
+    assert after["bob"].xp - before["bob"].xp == (100 + 200) // 2
+    assert after["cy"].xp == before["cy"].xp
+    assert after["ada"].money - before["ada"].money == 350
+    assert after["bob"].money - before["bob"].money == 350
+    assert after["cy"].money == before["cy"].money
+    saved = gs.expedition(CAMPAIGN, exp.id)
+    assert saved.xp == 300
+    (entry,) = gs.journal(CAMPAIGN, 5)
+    assert entry["text"] == expedition.summary(SRD, saved)
+    assert "Contract completed: the bounty paid 200 xp and 700 cp." in entry["text"]
+
+
+def test_bring_home_pays_a_contract_that_was_not_done_nothing(store):
+    exp = contracted(store, False)
+    gs = campaign_store(store)
+    before = Character.from_item(gs.pc(CAMPAIGN, "ada"))
+
+    assert table.bring_home(store, CAMPAIGN, exp, NOW)
+
+    after = Character.from_item(gs.pc(CAMPAIGN, "ada"))
+    assert after.xp - before.xp == 100 // 2
+    assert after.money == before.money
+    saved = gs.expedition(CAMPAIGN, exp.id)
+    assert saved.xp == 100
+    (entry,) = gs.journal(CAMPAIGN, 5)
+    assert "ontract" not in entry["text"]
+    assert "bounty" not in entry["text"]
+
+
+def test_a_done_contract_pays_nothing_when_nobody_comes_home_alive(store):
+    exp = contracted(store, True, party=("ada", "bob"))
+    gs = campaign_store(store)
+    for handle in exp.party:
+        dead = replace(Character.from_item(gs.pc(CAMPAIGN, handle)), status="dead")
+        gs.put_pc(CAMPAIGN, handle, dead.item())
+
+    assert table.bring_home(store, CAMPAIGN, exp, NOW)
+
+    saved = gs.expedition(CAMPAIGN, exp.id)
+    assert saved.xp == 100
+    (entry,) = gs.journal(CAMPAIGN, 5)
+    assert "bounty" not in entry["text"]
+    assert not saved.done
