@@ -106,7 +106,7 @@ Layout:
 - `brain/`: Activity dispatch, chat presence/rhythm/guard/budget, nightly reflection, West Marches GM, owner commands, and evals.
 - `shared/`: Shared SQLite store, key encoding, event helpers, and package version lookup.
 - `runner/`: CLI (`camosur`), `camosur.toml`/URL config, CloudWatch/status/map wiring.
-- `scripts/`: Utility scripts (`models.py`, `transcript.py`, `corpus.py`, `migrate_state.py`, `denylist.sh`).
+- `scripts/`: Utility scripts (`models.py`, `transcript.py`, `corpus.py`, `migrate_state.py`).
 
 ## License
 
