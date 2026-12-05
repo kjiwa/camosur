@@ -43,18 +43,17 @@ def answer(
     by_person: dict[str, list[Heard]] = {}
     for item in heard:
         by_person.setdefault(item.who.handle, []).append(item)
-    done = ""
     said = 0
+    answered = False
     for lines in sorted(by_person.values(), key=lambda ls: sk_of(ls[-1].event)):
         queued = reply(session, lines[-PENDING_LINES:], directed, other)
         if queued is None:
             break
         said += queued
-        done = max(done, sk_of(lines[-1].event))
-    if done:
-        mark_answered(session, done)
-        if directed:
-            stay(session)
+        mark_answered(session, sk_of(lines[-1].event))
+        answered = True
+    if answered and directed:
+        stay(session)
     return said
 
 
