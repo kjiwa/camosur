@@ -11,6 +11,7 @@ from camosur.irc.ctcp import CtcpAnswerer, name_of
 from camosur.irc.ratelimit import RateLimiter
 
 SIGNOFF = "shutting down"
+CLOSED = "server closed the connection"
 CHANTYPES = "#&"
 PRIVMSG = "PRIVMSG"
 ACTION = "ACTION"
@@ -75,6 +76,7 @@ class Client:
         self.accounts: dict[str, str] = {}
         self._sasl_sent = False
         self.pinged = False
+        self.last_error = ""
         self.limiter = RateLimiter(timing.send_burst, timing.send_interval)
         self.ctcp = CtcpAnswerer(version, timing.ctcp_interval)
 
@@ -163,13 +165,13 @@ class Client:
                 )
             except TimeoutError:
                 if self.pinged:
-                    raise ConnectionError("server silent") from None
+                    raise ConnectionError(self.last_error or "server silent") from None
                 self.pinged = True
                 self.send("PING", self.nick)
                 await self.flush()
                 continue
             if not raw:
-                raise ConnectionError("server closed the connection")
+                raise ConnectionError(self.last_error or CLOSED)
             self.pinged = False
             self.handle(message.parse(raw.decode(errors="replace")))
             await self.writer.drain()
@@ -192,6 +194,7 @@ class Client:
         "ACCOUNT": "on_account",
         "TOPIC": "on_topic",
         "PRIVMSG": "on_privmsg",
+        "ERROR": "on_error",
         numerics.RPL_WELCOME: "on_welcome",
         numerics.RPL_ISUPPORT: "on_isupport",
         numerics.RPL_ISON: "on_ison",
@@ -214,6 +217,10 @@ class Client:
             getattr(self, method_name)(msg)
         except IndexError:
             LOG.warning("ignored short %s line", msg.command)
+
+    def on_error(self, msg: message.Message) -> None:
+        self.last_error = msg.params[-1]
+        LOG.warning("server error reason=%s", self.last_error)
 
     def on_ping(self, msg: message.Message) -> None:
         self.send("PONG", *msg.params[-1:])

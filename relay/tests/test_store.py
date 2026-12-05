@@ -1,5 +1,6 @@
 import pytest
 
+from camosur.irc import CLOSED
 from relay.store import Store
 from shared.keys import chan_pk, iso, net_pk
 from shared.sqlite import Db
@@ -110,3 +111,38 @@ def test_due_outbox_filters_by_network(store, db, clock):
 def test_put_nick_stores_under_network(store, db):
     store.put_nick("efnet", "Guest123")
     assert db.get(net_pk("efnet"), "NICK")["nick"] == "Guest123"
+
+
+def link(db):
+    return db.get(net_pk("efnet"), "LINK")
+
+
+def test_put_link_up_and_down_record_state_and_time(store, db, clock):
+    store.put_link("efnet", False, "Closing Link: x (G-lined: test reason)", clock.now)
+    assert link(db)["connected"] is False
+    assert link(db)["error"] == "Closing Link: x (G-lined: test reason)"
+    assert link(db)["since"] == iso(clock.now)
+    store.put_link("efnet", True, "", clock.now + 5)
+    assert link(db)["connected"] is True
+    assert link(db)["error"] == ""
+    assert link(db)["since"] == iso(clock.now + 5)
+
+
+def test_a_silent_close_keeps_the_stored_reason_and_time(store, db, clock):
+    store.put_link("efnet", False, "Closing Link: x (G-lined: test reason)", clock.now)
+    store.put_link("efnet", False, CLOSED, clock.now + 60)
+    assert link(db)["error"] == "Closing Link: x (G-lined: test reason)"
+    assert link(db)["since"] == iso(clock.now)
+
+
+def test_a_silent_close_after_an_up_row_is_recorded(store, db, clock):
+    store.put_link("efnet", True, "", clock.now)
+    store.put_link("efnet", False, CLOSED, clock.now + 60)
+    assert link(db)["error"] == CLOSED
+    assert link(db)["since"] == iso(clock.now + 60)
+
+
+def test_a_new_reason_replaces_the_stored_one(store, db, clock):
+    store.put_link("efnet", False, "first", clock.now)
+    store.put_link("efnet", False, "OSError", clock.now + 60)
+    assert link(db)["error"] == "OSError"

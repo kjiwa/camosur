@@ -35,6 +35,7 @@ class FakeStore:
         self.events = []
         self.members = {}
         self.nicks = {}
+        self.links = []
         self.joined = set()
         self.outbox = []
         self.public_commands = ()
@@ -51,6 +52,9 @@ class FakeStore:
 
     def put_nick(self, network, nick):
         self.nicks[network] = nick
+
+    def put_link(self, network, connected, error, epoch):
+        self.links.append((network, connected, error))
 
     def commands(self):
         return tuple(self.public_commands)

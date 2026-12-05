@@ -2,6 +2,8 @@ import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from brain import statuspage
 from brain.config import Budget, Config, NetworkConfig, Route
 from camosur.irc import casefold
@@ -359,3 +361,94 @@ def test_multi_network_channels_are_labeled_with_network(store):
     store.put_channel("tilde", "#bots", {"joined": True})
     rows = statuspage.build(store, multi, NOW)["channels"]["rows"]
     assert [row["label"] for row in rows] == ["efnet / #lobby", "tilde / #bots"]
+
+
+def multi_config():
+    from dataclasses import replace
+
+    return replace(
+        CONFIG,
+        networks={
+            "efnet": NetworkConfig("efnet", ("camosur",), ("*!*o@h",)),
+            "libera": NetworkConfig("libera", ("camosur",), ("*!*o@h",)),
+        },
+    )
+
+
+def put_link(store, network="efnet", **fields):
+    store.db.put(
+        f"NET#{network}",
+        "LINK",
+        {"connected": True, "since": "2027-01-15T07:00:00.000Z", "error": "", **fields},
+    )
+
+
+def link_rows(sections):
+    return [r for r in sections["presence"]["rows"] if "ink" in r["label"]]
+
+
+def test_no_link_row_before_the_first_write(store):
+    assert link_rows(build(store)) == []
+
+
+def test_one_network_shows_a_link_row_after_the_activity_rows(store):
+    put_link(store)
+    rows = build(store)["presence"]["rows"]
+    assert rows[-1]["label"] == "Link"
+    assert rows[-1]["value"] == "connected"
+    assert "efnet" in rows[-1]["caption"]
+
+
+def test_a_down_link_shows_the_time_and_only_the_closing_reason(store):
+    put_link(
+        store,
+        connected=False,
+        error="Closing Link: bot[192.0.2.1] (G-lined: test reason)",
+    )
+    row = link_rows(build(store))[0]
+    assert row["value"] == "disconnected since 2027-01-14 23:00"
+    assert 'last error: "G-lined: test reason"' in row["caption"]
+    assert "192.0.2.1" not in json.dumps(statuspage.document(build(store), CONFIG, NOW))
+
+
+def test_a_reason_that_is_not_a_closing_link_is_published_whole(store):
+    put_link(store, connected=False, error="TimeoutError")
+    row = link_rows(build(store))[0]
+    assert 'last error: "TimeoutError"' in row["caption"]
+
+
+def test_a_down_link_without_a_reason_has_no_last_error(store):
+    put_link(store, connected=False)
+    assert "last error" not in link_rows(build(store))[0]["caption"]
+
+
+def test_two_networks_get_labeled_rows_and_one_without_a_row_gets_none(store):
+    put_link(store, "efnet")
+    config = multi_config()
+    rows = link_rows(statuspage.build(store, config, NOW))
+    assert [r["label"] for r in rows] == ["efnet link"]
+    put_link(store, "libera", connected=False, error="OSError")
+    rows = link_rows(statuspage.build(store, config, NOW))
+    assert [r["label"] for r in rows] == ["efnet link", "libera link"]
+    assert rows[1]["value"].startswith("disconnected since")
+
+
+@pytest.mark.parametrize(
+    ("error", "published"),
+    [
+        ("Closing link: (bot@203.0.113.7) [G-Lined: spam]", "G-Lined: spam"),
+        ("Closing Link: bot by irc.test (G-lined (spam))", "G-lined (spam)"),
+        ("Closing Link: 198.51.100.1 (K-lined: *@198.51.100.7)", "K-lined: (address)"),
+        (
+            "Closing Link: bot[2001:db8::1] (Ping timeout: 240 seconds)",
+            "Ping timeout: 240 seconds",
+        ),
+        (
+            "[Errno 111] Connect call failed ('203.0.113.5', 6697)",
+            "[Errno 111] Connect call failed ('(address)', 6697)",
+        ),
+    ],
+)
+def test_published_errors_carry_no_mask_or_address(store, error, published):
+    put_link(store, connected=False, error=error)
+    assert f'last error: "{published}"' in link_rows(build(store))[0]["caption"]

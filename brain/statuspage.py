@@ -4,6 +4,7 @@ Sections carry counts, states and times only: never message text, nicks, masks o
 person keys.
 """
 
+import re
 from collections import Counter
 from datetime import datetime
 
@@ -16,6 +17,11 @@ from brain.transport import fold as casefold
 from shared.keys import chan_pk, iso
 
 ACTIVITY_DAYS = 7
+_OPENER_OF = {")": "(", "]": "["}
+_ADDRESS = re.compile(
+    r"\S*@\S+|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}\b",
+    re.IGNORECASE,
+)
 
 
 def build(
@@ -72,11 +78,54 @@ def _stored_row(label: str, stored: str, caption: str) -> dict:
 
 
 def presence(store: Store, config: Config, now: float, local: datetime) -> dict:
+    section = {"title": "Presence", "rows": []}
     for act in activities.ACTIVITIES:
         hook = getattr(act, "presence_section", None)
         if hook:
-            return hook(store, config, now, local)
-    return {"title": "Presence", "rows": []}
+            section = hook(store, config, now, local)
+            break
+    links = [_link_row(store, config, name) for name in config.networks]
+    rows = [*section["rows"], *(row for row in links if row)]
+    return {**section, "rows": rows}
+
+
+def _closing_reason(error: str) -> str:
+    """The last bracketed group of a `Closing Link:` line, else the whole error."""
+    text = error.strip()
+    opener = _OPENER_OF.get(text[-1:])
+    if not text.lower().startswith("closing link:") or opener is None:
+        return error
+    depth = 0
+    for index in range(len(text) - 1, -1, -1):
+        depth += (text[index] == text[-1]) - (text[index] == opener)
+        if depth == 0:
+            return text[index + 1 : -1]
+    return error
+
+
+def _public_reason(error: str) -> str:
+    """The error as published: the closing reason with masks and addresses removed."""
+    return _ADDRESS.sub("(address)", _closing_reason(error))
+
+
+def _link_row(store: Store, config: Config, network: str) -> dict | None:
+    link = store.link(network)
+    if not link:
+        return None
+    label = f"{network} link" if len(config.networks) > 1 else "Link"
+    caption = f"Connection to the {network} server"
+    if link["connected"]:
+        return {"label": label, "value": "connected", "caption": caption}
+    since = _clock(
+        local_time(config, datetime.fromisoformat(link["since"]).timestamp())
+    )
+    if link["error"]:
+        caption += f'; last error: "{_public_reason(link["error"])}"'
+    return {
+        "label": label,
+        "value": f"disconnected since {since}",
+        "caption": caption,
+    }
 
 
 def _share(spent: float, cap: float) -> str:

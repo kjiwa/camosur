@@ -6,7 +6,7 @@ from pathlib import Path
 from camosur.irc.tests.support import FakeServer, scenario, wait_for
 from relay.config import Config, NetworkConfig
 from relay.store import Store
-from relay.supervisor import Relay
+from relay.supervisor import STOPPED, Relay
 from relay.tests.support import CONFIG, FAST, LINK, FakeStore, running
 from shared.sqlite import Db
 
@@ -256,5 +256,68 @@ def test_multi_network_relay_connects_both_routes_outbox_and_reports_site_up():
             await asyncio.wait_for(task, 5)
             await efnet_srv.stop()
             await tilde_srv.stop()
+
+    scenario(body)
+
+
+def test_the_log_names_the_peer_and_the_servers_reason(caplog):
+    reason = "Closing Link: bot[192.0.2.1] (G-lined: test reason)"
+
+    async def body():
+        store, server = FakeStore(), FakeServer()
+        async with running(store, server):
+            await server.until(lambda: server.welcomed)
+            server.send(f"ERROR :{reason}")
+            server.writer.close()
+            await wait_for(lambda: "session ended" in caplog.text)
+
+    caplog.set_level("INFO", logger="relay")
+    scenario(body)
+    assert "connected network=efnet host=one.test peer=127.0.0.1" in caplog.text
+    assert f"session ended network=efnet error=ConnectionError detail={reason}" in (
+        caplog.text
+    )
+
+
+def test_welcome_writes_the_link_up_and_a_failed_session_writes_it_down():
+    async def body():
+        store, server = FakeStore(), FakeServer()
+        async with running(store, server):
+            await server.until(lambda: server.welcomed)
+            await wait_for(lambda: ("efnet", True, "") in store.links)
+            server.send("ERROR :Closing Link: x (G-lined: test reason)")
+            server.writer.close()
+            await wait_for(lambda: any(not link[1] for link in store.links))
+        down = [link for link in store.links if not link[1]]
+        assert down[0] == (
+            "efnet",
+            False,
+            "Closing Link: x (G-lined: test reason)",
+        )
+
+    scenario(body)
+
+
+def test_a_failure_without_a_message_is_named_by_its_type():
+    async def body():
+        store = FakeStore()
+
+        async def opener(network, host):
+            raise TimeoutError
+
+        async with running(store, FakeServer(), opener):
+            await wait_for(lambda: store.links)
+        assert store.links[0] == ("efnet", False, "TimeoutError")
+
+    scenario(body)
+
+
+def test_a_clean_stop_writes_the_link_down():
+    async def body():
+        store, server = FakeStore(), FakeServer()
+        async with running(store, server):
+            await server.until(lambda: server.welcomed)
+            await wait_for(lambda: ("efnet", True, "") in store.links)
+        assert store.links[-1] == ("efnet", False, STOPPED)
 
     scenario(body)

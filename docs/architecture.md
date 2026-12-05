@@ -26,7 +26,7 @@ flowchart LR
   CloudWatch["CloudWatch Logs and Metrics (SiteUp, SpendToday)"]
 
   IRC <-->|"TLS / plain IRC + Ident"| Relay
-  Relay <-->|"EV#, MEMBERS, OUTBOX, CHAN#/META, NET#/CTCP#, SELF/COMMANDS"| DB
+  Relay <-->|"EV#, MEMBERS, OUTBOX, CHAN#/META, NET#/CTCP#, NET#/LINK, SELF/COMMANDS"| DB
   DB <-->|"EV#, SELF/*, NET#*, CHAN#*, PRIV#*, PERSON#, CAMPAIGN#, OUTBOX"| Brain
   DB <-->|"continuous replication / boot restore"| Litestream
   Litestream <--> DataBucket
