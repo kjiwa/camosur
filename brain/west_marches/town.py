@@ -130,6 +130,10 @@ def rumors(seed: int, discovered, count: int = 3) -> list[str]:
     return [f"{hexmap.feature(seed, *h)} {_bearing(h)}" for h in found[:count]]
 
 
+def contract_goal(site: str) -> str:
+    return f"Clear the {site}"
+
+
 @dataclass(frozen=True)
 class Contract:
     hex: tuple
@@ -138,7 +142,7 @@ class Contract:
 
     @property
     def goal(self) -> str:
-        return f"Clear the {self.site}"
+        return contract_goal(self.site)
 
 
 @dataclass(frozen=True)

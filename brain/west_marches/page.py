@@ -61,12 +61,12 @@ class Past:
     started: str
     returned: str
     outcome: str
-    names: tuple
 
 
 @dataclass(frozen=True)
 class Snapshot:
-    """Everything the page shows and nothing else: character names, never handles."""
+    """Everything the page shows and nothing else. The only text a player wrote is a
+    character's name: never a handle, and never a goal typed in the channel."""
 
     campaign: str
     town: str
@@ -75,6 +75,7 @@ class Snapshot:
     current: Current | None
     party: tuple
     results: tuple
+    results_of: int | None
     board: tuple
     past: tuple
 
@@ -198,11 +199,12 @@ def _party(party: tuple, afield: bool) -> str:
     return _card("Party", f'<p class="caption">{caption}</p>{body}')
 
 
-def _results(results: tuple) -> str:
+def _results(results: tuple, expedition: int | None) -> str:
     if not results:
         return _card("Recent results", _empty("No results yet."))
+    caption = f'<p class="caption">From expedition {expedition}.</p>'
     rows = "".join(f"<li>{_e(line)}</li>" for line in results)
-    return _card("Recent results", f'<ul class="results">{rows}</ul>')
+    return _card("Recent results", f'{caption}<ul class="results">{rows}</ul>')
 
 
 def _offer(n: int, offer: Offer) -> str:
@@ -220,13 +222,11 @@ def _board(board: tuple) -> str:
 
 
 def _past_one(past: Past) -> str:
-    names = ", ".join(_e(n) for n in past.names) or "no one on record"
     return f"<h3>Expedition {past.number}</h3>" + _stats(
         _stat("Goal", _e(past.goal), wide=True),
         _stat("Started", _e(past.started)),
         _stat("Returned", _e(past.returned)),
         _stat("Outcome", _e(past.outcome), wide=True),
-        _stat("Party", names, wide=True),
     )
 
 
@@ -291,7 +291,7 @@ def render_page(snapshot: Snapshot) -> str:
             _map(snapshot),
             _current(snapshot.current),
             _party(snapshot.party, snapshot.current is not None),
-            _results(snapshot.results),
+            _results(snapshot.results, snapshot.results_of),
             _board(snapshot.board),
             _past(snapshot.past),
         )

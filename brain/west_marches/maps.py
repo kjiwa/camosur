@@ -26,6 +26,7 @@ from brain.west_marches.table import srd
 
 RESULTS_SHOWN = 10
 PAST_SHOWN = 5
+FREE_GOAL = "An expedition without a contract"
 
 
 def _fingerprint(
@@ -80,13 +81,20 @@ def _member(item: dict) -> page.Member:
     )
 
 
+def _goal(exp: Expedition, seed: int) -> str:
+    """The goal as the page words it: a goal typed by a player can name anyone."""
+    if exp.target is None:
+        return FREE_GOAL
+    return town.contract_goal(sites.site(seed, *exp.target).name)
+
+
 def _current(exp: Expedition, hexes: dict, seed: int, town_name: str) -> page.Current:
     target, stage = None, 0
     if exp.target is not None:
         target = sites.site(seed, *exp.target).name
         stage = hexes.get(exp.target, {}).get("stage", 0)
     return page.Current(
-        exp.goal,
+        _goal(exp, seed),
         target,
         stage,
         _party_line(hexes, exp.hex, town_name),
@@ -102,6 +110,7 @@ def _party(gs: CampaignStore, campaign: str, exp: Expedition | None) -> tuple:
 
 
 def _results(exp: Expedition | None) -> tuple:
+    """The newest results of the expedition under way, else of the last one home."""
     if exp is None:
         return ()
     lines = [line for line in exp.log if not line.startswith(tools.NOTED)]
@@ -120,30 +129,24 @@ def _day(stamp: float, config: Config) -> str:
     return datetime.fromtimestamp(stamp, config.zone).strftime("%Y-%m-%d")
 
 
-def _past_one(exp: Expedition, pcs: dict, config: Config) -> page.Past:
-    names = (pcs[h]["name"] for h in exp.party if h in pcs)
+def _past_one(exp: Expedition, seed: int, config: Config) -> page.Past:
     return page.Past(
         int(exp.id),
-        exp.goal,
+        _goal(exp, seed),
         _day(exp.started, config),
         _day(exp.ended, config),
         expedition.outcome(srd(), exp),
-        tuple(names),
     )
 
 
-def _past(gs: CampaignStore, config: Config, campaign: str) -> tuple:
-    returned = sorted(
-        (
-            e
-            for e in gs.expeditions(campaign).values()
-            if e.status == DONE and e.started is not None
-        ),
-        key=lambda e: int(e.id),
-        reverse=True,
+def _returned(gs: CampaignStore, campaign: str) -> list[Expedition]:
+    """The expeditions that set out and came home, newest first."""
+    home = (
+        e
+        for e in gs.expeditions(campaign).values()
+        if e.status == DONE and e.started is not None
     )
-    pcs = gs.campaign_pcs(campaign)
-    return tuple(_past_one(e, pcs, config) for e in returned[:PAST_SHOWN])
+    return sorted(home, key=lambda e: int(e.id), reverse=True)
 
 
 def snapshot(
@@ -155,6 +158,9 @@ def snapshot(
     exp = gm.active(store, campaign)
     town_name = str(meta.get("town") or "town")
     seed = meta["seed"]
+    returned = _returned(gs, campaign)
+    reported = exp or next(iter(returned), None)
+    results = _results(reported)
     return page.Snapshot(
         campaign,
         town_name,
@@ -162,9 +168,10 @@ def snapshot(
         mapsvg.render(hexes, exp.hex if exp else None, town_name, tiles=tiles),
         _current(exp, hexes, seed, town_name) if exp else None,
         _party(gs, campaign, exp),
-        _results(exp),
+        results,
+        int(reported.id) if results else None,
         _board(store, campaign),
-        _past(gs, config, campaign),
+        tuple(_past_one(e, seed, config) for e in returned[:PAST_SHOWN]),
     )
 
 

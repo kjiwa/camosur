@@ -15,7 +15,8 @@ BADGE_R = 9.5
 BADGE_DY = -HEX_RADIUS * 0.56
 TAG_DY = 2.0
 # The party marker sits between the terrain badge and the feature tag, covering neither.
-PARTY_R = 9.5
+PARTY_R = 8.5
+PARTY_STROKE = 2.0
 PARTY_DY = -7.5
 
 LIGHT_PALETTE = {
@@ -234,7 +235,8 @@ def _render_party(q: int, r: int) -> str:
     return (
         f'<g class="party-marker" aria-label="Party location">'
         f'<circle cx="{cx:.1f}" cy="{py:.1f}" r="{PARTY_R}" '
-        f'fill="var(--map-party-bg)" stroke="var(--map-party-ink)" stroke-width="2"/>'
+        f'fill="var(--map-party-bg)" stroke="var(--map-party-ink)" '
+        f'stroke-width="{PARTY_STROKE}"/>'
         f'<text x="{cx:.1f}" y="{py + 3.5:.1f}" text-anchor="middle" '
         f'font-size="10" font-weight="800" fill="var(--map-party-ink)">P*</text>'
         f"</g>"

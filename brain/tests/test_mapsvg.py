@@ -77,7 +77,8 @@ def test_render_with_tiles_embeds_clip_paths_and_images():
 
 
 def test_the_party_marker_covers_neither_the_terrain_badge_nor_the_feature_tag():
-    top = mapsvg.PARTY_DY - mapsvg.PARTY_R
-    bottom = mapsvg.PARTY_DY + mapsvg.PARTY_R
+    reach = mapsvg.PARTY_R + mapsvg.PARTY_STROKE / 2
+    top = mapsvg.PARTY_DY - reach
+    bottom = mapsvg.PARTY_DY + reach
     assert top >= mapsvg.BADGE_DY + mapsvg.BADGE_R
     assert bottom <= mapsvg.TAG_DY

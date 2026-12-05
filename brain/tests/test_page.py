@@ -151,6 +151,50 @@ def test_results_are_the_last_ten_newest_first(store):
     assert _snapshot(store).results == tuple(f"line {n}" for n in range(29, 19, -1))
 
 
+FREE_GOAL = "ZQGOAL rescue zqbob from the cave"
+
+
+@pytest.mark.parametrize("afield", [True, False])
+def test_a_goal_typed_by_a_player_never_reaches_the_page(store, afield):
+    _world(store, combat=False)
+    gs = campaign_store(store)
+    home = _expedition(
+        HANDLES, id="0001", status=DONE, ended=1_800_090_000.0, goal=FREE_GOAL
+    )
+    gs.save_expedition(CAMP, home, {})
+    if afield:
+        gs.save_expedition(CAMP, _expedition(HANDLES, goal=FREE_GOAL), {})
+    assert "ZQGOAL" not in page.render_page(_snapshot(store))
+
+
+def test_a_contract_expedition_shows_the_goal_of_its_site(store):
+    shown = _snapshot(_world(store))
+    site = town.board(SEED, {}, set())[0].site
+    assert shown.current.goal == f"Clear the {site}"
+
+
+def test_a_past_expedition_is_not_credited_to_a_replacement_character(store):
+    _world(store, combat=False)
+    replacement = build(SRD, "Zed Newcomer", "Human", "Rogue").item()
+    campaign_store(store).put_pc(CAMP, HANDLES[0], replacement)
+    assert "Zed Newcomer" not in repr(_snapshot(store).past)
+
+
+def test_results_in_town_are_those_of_the_last_expedition_home(store):
+    _world(store, combat=False)
+    home = _expedition(
+        HANDLES,
+        id="0001",
+        status=DONE,
+        ended=1_800_090_000.0,
+        log=("goblin-1 hp 0/7",),
+    )
+    campaign_store(store).save_expedition(CAMP, home, {})
+    shown = _snapshot(store)
+    assert shown.results == ("goblin-1 hp 0/7",)
+    assert "From expedition 1." in page.render_page(shown)
+
+
 @pytest.mark.parametrize("fixture", ["combat", "idle"])
 def test_page_never_carries_handles_seed_notes_or_unexplored_hexes(
     fixture, request, store
