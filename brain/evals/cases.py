@@ -329,20 +329,22 @@ def prompt(
     else:
         seeds = ()
     return context.build(
-        persona,
-        list(case.transcript),
-        PRESENCE,
-        list(case.people),
-        case.channel,
-        case.is_dm,
-        SELF_NICK,
-        focus,
-        directed,
-        cue=CUES.get(case.cue),
-        other=other,
-        followup=directed and not case.is_dm and not any_names(focus, (SELF_NICK,)),
-        table_note=table_note,
-        room_note=case.room_note,
-        recent_openers=case.recent_openers,
-        interest_seeds=seeds,
+        context.PromptInputs(
+            persona=persona,
+            transcript=list(case.transcript),
+            presence_note=PRESENCE,
+            people=list(case.people),
+            channel=case.channel,
+            is_dm=case.is_dm,
+            self_nick=SELF_NICK,
+            focus=focus,
+            directed=directed,
+            cue=CUES.get(case.cue),
+            other=other,
+            followup=directed and not case.is_dm and not any_names(focus, (SELF_NICK,)),
+            table_note=table_note,
+            room_note=case.room_note,
+            recent_openers=case.recent_openers,
+            interest_seeds=seeds,
+        )
     )

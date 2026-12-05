@@ -170,25 +170,27 @@ def build_prompt(
     note = "" if cue in (context.FAREWELL, context.OPENER) else _channel_notes(session)
     zone, local, observances = _channel_time_and_observances(session)
     return context.build(
-        app.persona,
-        transcript,
-        context.presence_note(local, observances),
-        people,
-        target,
-        session.is_dm,
-        session.nick,
-        focus,
-        directed,
-        zone,
-        cue,
-        followup,
-        other,
-        table_note=note,
-        max_context_tokens=app.config.routes[OUTPUT.route].max_context_tokens,
-        room_note=room_note,
-        recent_openers=recent_openers,
-        interest_seeds=interest_seeds,
-        link_titles=link_titles,
+        context.PromptInputs(
+            persona=app.persona,
+            transcript=transcript,
+            presence_note=context.presence_note(local, observances),
+            people=people,
+            channel=target,
+            is_dm=session.is_dm,
+            self_nick=session.nick,
+            focus=focus,
+            directed=directed,
+            tz=zone,
+            cue=cue,
+            followup=followup,
+            other=other,
+            table_note=note,
+            max_context_tokens=app.config.routes[OUTPUT.route].max_context_tokens,
+            room_note=room_note,
+            recent_openers=recent_openers,
+            interest_seeds=interest_seeds,
+            link_titles=link_titles,
+        )
     )
 
 

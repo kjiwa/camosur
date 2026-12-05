@@ -6,6 +6,7 @@ System sections give facts the next line needs and the hard limits; anything cod
 
 import re
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
@@ -113,95 +114,89 @@ class Person(NamedTuple):
     recent: tuple[str, ...] = ()
 
 
-def build(
-    persona: Persona,
-    transcript: list[dict],
-    presence_note: str,
-    people: list[Person],
-    channel: str,
-    is_dm: bool,
-    self_nick: str,
-    focus: list[dict],
-    directed: bool,
-    tz: ZoneInfo | None = None,
-    cue: str | None = None,
-    followup: bool = False,
-    other: str = "",
-    table_note: str = "",
-    max_context_tokens: int | None = None,
-    room_note: str = "",
-    recent_openers: Sequence[str] = (),
-    interest_seeds: tuple[str, ...] = (),
-    link_titles: Sequence[tuple[str, str]] = (),
-) -> tuple[str, list[dict]]:
-    style = chat_style(persona, include_interests=cue != OPENER)
-    sections = [identity(persona, self_nick), style, LIMITS, presence_note]
-    if table_note:
-        sections.append(table_note)
-    people_sys = _people_system(people)
-    if people_sys:
-        sections.append(people_sys)
-    system = "\n\n".join(sections)
-    where = "a private message" if is_dm else channel
-    contract = named(CONTRACT, self_nick)
-    active_cue = OPENER_ROOM if cue == OPENER and not people else cue
-    notes_block = _people_notes(people, room_note)
-    openers_block = _recent_openers_block(recent_openers)
-    titles_block = _link_titles_block(link_titles)
-    seeds_note = (
-        "Optional interest seeds (just two ideas, not a requirement): "
-        + "; ".join(interest_seeds)
-        + "."
-        if cue == OPENER and interest_seeds
-        else ""
-    )
+@dataclass(frozen=True)
+class PromptInputs:
+    persona: Persona
+    transcript: list[dict]
+    presence_note: str
+    people: list[Person]
+    channel: str
+    is_dm: bool
+    self_nick: str
+    focus: list[dict]
+    directed: bool
+    tz: ZoneInfo | None = None
+    cue: str | None = None
+    followup: bool = False
+    other: str = ""
+    table_note: str = ""
+    max_context_tokens: int | None = None
+    room_note: str = ""
+    recent_openers: Sequence[str] = ()
+    interest_seeds: tuple[str, ...] = ()
+    link_titles: Sequence[tuple[str, str]] = ()
+
+
+def build(inputs: PromptInputs) -> tuple[str, list[dict]]:
+    system = _system(inputs)
 
     def render_body(history_events: list[dict]) -> str:
-        history = (
-            f"Conversation in {where}:\n"
-            f"{render_transcript(history_events, self_nick, tz=tz)}"
-        )
-        if active_cue:
-            shown = render_transcript(focus, self_nick, FOCUS_LINES, tz)
-            return "\n\n".join(
-                part
-                for part in (
-                    history,
-                    notes_block,
-                    openers_block,
-                    shown,
-                    titles_block,
-                    active_cue,
-                    seeds_note,
-                    contract,
-                )
-                if part
-            )
-        middle = (
-            f"{lead(directed, followup, other)}\n"
-            f"{render_transcript(focus, self_nick, FOCUS_LINES, tz)}"
-        )
-        return "\n\n".join(
-            part
-            for part in (
-                history,
-                notes_block,
-                openers_block,
-                middle,
-                titles_block,
-                contract,
-            )
-            if part
-        )
+        return "\n\n".join(part for part in _blocks(inputs, history_events) if part)
 
     message = fit_events(
         system,
         render_body,
-        reading_order(transcript, focus),
+        reading_order(inputs.transcript, inputs.focus),
         MAX_EVENTS,
-        max_context_tokens,
+        inputs.max_context_tokens,
     )
     return system, [{"role": "user", "content": message}]
+
+
+def _system(inputs: PromptInputs) -> str:
+    style = chat_style(inputs.persona, include_interests=inputs.cue != OPENER)
+    sections = [
+        identity(inputs.persona, inputs.self_nick),
+        style,
+        LIMITS,
+        inputs.presence_note,
+    ]
+    if inputs.table_note:
+        sections.append(inputs.table_note)
+    people_sys = _people_system(inputs.people)
+    if people_sys:
+        sections.append(people_sys)
+    return "\n\n".join(sections)
+
+
+def _blocks(inputs: PromptInputs, history_events: list[dict]) -> list[str]:
+    """The user message's blocks in order; empty ones are dropped by the caller."""
+    cue = OPENER_ROOM if inputs.cue == OPENER and not inputs.people else inputs.cue
+    where = "a private message" if inputs.is_dm else inputs.channel
+    history = render_transcript(history_events, inputs.self_nick, tz=inputs.tz)
+    shown = render_transcript(inputs.focus, inputs.self_nick, FOCUS_LINES, inputs.tz)
+    if not cue:
+        shown = f"{lead(inputs.directed, inputs.followup, inputs.other)}\n{shown}"
+    return [
+        f"Conversation in {where}:\n{history}",
+        _people_notes(inputs.people, inputs.room_note),
+        _recent_openers_block(inputs.recent_openers),
+        shown,
+        _link_titles_block(inputs.link_titles),
+        cue,
+        _seeds_note(inputs),
+        named(CONTRACT, inputs.self_nick),
+    ]
+
+
+def _seeds_note(inputs: PromptInputs) -> str:
+    if inputs.cue != OPENER or not inputs.interest_seeds:
+        return ""
+    return (
+        "Optional interest seeds (just two ideas, not a requirement): "
+        + "; ".join(inputs.interest_seeds)
+        + "."
+    )
 
 
 def reading_order(events: list[dict], focus: list[dict]) -> list[dict]:
