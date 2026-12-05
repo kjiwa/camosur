@@ -4,7 +4,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from brain.commands.registry import CommandError, Context
-from brain.west_marches import town
 from brain.west_marches.characters import Character
 from brain.west_marches.expedition import Expedition
 from brain.west_marches.store import campaign_store
@@ -55,10 +54,3 @@ def character(ctx: Context, campaign: str) -> Character:
 def my_expedition(ctx: Context, campaign: str) -> Expedition | None:
     """The sender's proposed or active expedition."""
     return campaign_store(ctx.store).open_expedition(campaign, ctx.sender)
-
-
-def open_contracts(ctx: Context, campaign: str) -> list[town.Contract]:
-    """The contracts on the board: sites not cleared and not an open expedition's target."""
-    gs = campaign_store(ctx.store)
-    seed = gs.campaign(campaign)["seed"]
-    return town.board(seed, gs.hexes(campaign), gs.open_targets(campaign))

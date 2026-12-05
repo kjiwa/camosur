@@ -17,7 +17,6 @@ from brain.west_marches.commands.play import (
     campaign_of,
     character,
     my_expedition,
-    open_contracts,
     refusing,
 )
 from brain.west_marches.expedition import (
@@ -117,7 +116,7 @@ def propose(ctx: Context, goal: str) -> list[str]:
 def accept(ctx: Context, n: int) -> list[str]:
     campaign = campaign_of(ctx)
     _require_alive(ctx, campaign)
-    contracts = open_contracts(ctx, campaign)
+    contracts = table.contracts(ctx.store, campaign)
     if not 1 <= n <= len(contracts):
         raise CommandError(NO_CONTRACT)
     contract = contracts[n - 1]

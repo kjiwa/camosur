@@ -1,13 +1,23 @@
-"""Pure SVG hex map renderer and self-contained HTML page wrapper (stdlib only)."""
+"""Pure SVG hex map renderer (stdlib only)."""
 
 from math import cos, radians, sin, sqrt
 from xml.sax.saxutils import escape
 
-from brain.west_marches.hexmap import FEATURES, TERRAIN, TERRAIN_NAMES, TOWN_HEX
+from brain.west_marches import sites
+from brain.west_marches.hexmap import FEATURES, TERRAIN, TOWN_HEX
 
 HEX_RADIUS = 48.0
 VIEWBOX_PAD = 24.0
-REFRESH_SECONDS = 60
+# Keeps text off user-space zero: Chrome reports a client width for text that straddles it,
+# which flags the town label as overflowing.
+ORIGIN = 1000.0
+BADGE_R = 9.5
+BADGE_DY = -HEX_RADIUS * 0.56
+TAG_DY = 2.0
+# The party marker sits between the terrain badge and the feature tag, covering neither.
+PARTY_R = 8.5
+PARTY_STROKE = 2.0
+PARTY_DY = -7.5
 
 LIGHT_PALETTE = {
     "surface": "#ffffff",
@@ -62,8 +72,8 @@ FEATURE_GLYPHS = {
 
 def _hex_center(q: int, r: int) -> tuple[float, float]:
     return (
-        sqrt(3) * (q + r / 2.0) * HEX_RADIUS,
-        1.5 * r * HEX_RADIUS,
+        ORIGIN + sqrt(3) * (q + r / 2.0) * HEX_RADIUS,
+        ORIGIN + 1.5 * r * HEX_RADIUS,
     )
 
 
@@ -81,6 +91,20 @@ def _hex_points(
 
 def _points_attr(pts: list[tuple[float, float]]) -> str:
     return " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
+
+
+def site_mark(cleared: bool, cx: float, cy: float) -> str:
+    """A check for a cleared site, an open ring for one still to clear."""
+    if cleared:
+        return (
+            f'<polyline points="{cx - 3.5:.1f},{cy + 0.5:.1f} {cx - 1:.1f},{cy + 3.2:.1f} '
+            f'{cx + 3.5:.1f},{cy - 3:.1f}" fill="none" stroke="var(--map-badge-ink)" '
+            f'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>'
+        )
+    return (
+        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="3" fill="none" '
+        f'stroke="var(--map-badge-ink)" stroke-width="1.5"/>'
+    )
 
 
 def _terrain_glyph(code: str, cx: float, cy: float) -> str:
@@ -129,6 +153,7 @@ def _render_hex(
     badge: str,
     label: str,
     feature: str | None = None,
+    cleared: bool = False,
     tile_href: str | None = None,
     is_town: bool = False,
 ) -> tuple[list[str], list[str]]:
@@ -168,9 +193,9 @@ def _render_hex(
         parts.append(_terrain_glyph(badge, cx, cy))
 
     # Top terrain/town badge
-    badge_y = cy - HEX_RADIUS * 0.56
+    badge_y = cy + BADGE_DY
     parts.append(
-        f'<circle cx="{cx:.1f}" cy="{badge_y:.1f}" r="9.5" '
+        f'<circle cx="{cx:.1f}" cy="{badge_y:.1f}" r="{BADGE_R}" '
         f'fill="var(--map-badge-bg)" stroke="var(--map-hex-stroke)" stroke-width="1.2"/>'
     )
     parts.append(
@@ -178,14 +203,15 @@ def _render_hex(
         f'font-size="11" font-weight="700" fill="var(--map-badge-ink)">{escape(badge)}</text>'
     )
 
-    # Feature tag (e.g. ruins, cave, shrine, tower, lair)
+    # Feature tag: the site kind, marked cleared or not
     if feature:
         parts.append(
-            f'<rect x="{cx - 26:.1f}" y="{cy + 2:.1f}" width="52" height="14" rx="4" '
+            f'<rect x="{cx - 26:.1f}" y="{cy + TAG_DY:.1f}" width="52" height="14" rx="4" '
             f'fill="var(--map-badge-bg)" stroke="var(--map-hex-stroke)" stroke-width="1"/>'
         )
+        parts.append(site_mark(cleared, cx - 19, cy + 9))
         parts.append(
-            f'<text x="{cx:.1f}" y="{cy + 12.2:.1f}" text-anchor="middle" '
+            f'<text x="{cx + 6:.1f}" y="{cy + 12.2:.1f}" text-anchor="middle" '
             f'font-size="9.5" font-weight="600" fill="var(--map-badge-ink)">{escape(feature)}</text>'
         )
 
@@ -205,13 +231,14 @@ def _render_hex(
 
 def _render_party(q: int, r: int) -> str:
     cx, cy = _hex_center(q, r)
-    py = cy - 6.0
+    py = cy + PARTY_DY
     return (
         f'<g class="party-marker" aria-label="Party location">'
-        f'<circle cx="{cx:.1f}" cy="{py:.1f}" r="12.5" '
-        f'fill="var(--map-party-bg)" stroke="var(--map-party-ink)" stroke-width="2"/>'
-        f'<text x="{cx:.1f}" y="{py + 4:.1f}" text-anchor="middle" '
-        f'font-size="11" font-weight="800" fill="var(--map-party-ink)">P*</text>'
+        f'<circle cx="{cx:.1f}" cy="{py:.1f}" r="{PARTY_R}" '
+        f'fill="var(--map-party-bg)" stroke="var(--map-party-ink)" '
+        f'stroke-width="{PARTY_STROKE}"/>'
+        f'<text x="{cx:.1f}" y="{py + 3.5:.1f}" text-anchor="middle" '
+        f'font-size="10" font-weight="800" fill="var(--map-party-ink)">P*</text>'
         f"</g>"
     )
 
@@ -303,6 +330,7 @@ def render(
             badge=code,
             label=f"{coord[0]},{coord[1]}",
             feature=feature,
+            cleared=sites.cleared(item),
             tile_href=tile_map.get(code),
         )
         defs.extend(h_defs)
@@ -318,256 +346,3 @@ def render(
         f'role="img" aria-label="Hex map of {escape(town)}">'
         f"{_svg_style()}{defs_xml}{''.join(body)}</svg>"
     )
-
-
-def _legend_items() -> str:
-    terrain_items = "".join(
-        f'<div class="legend-item">'
-        f'<span class="swatch" style="background:var(--map-t-{code})">{code}</span>'
-        f"<span>{escape(TERRAIN_NAMES[code])}</span>"
-        f"</div>"
-        for code in TERRAIN
-    )
-    town_item = (
-        '<div class="legend-item">'
-        '<span class="swatch" style="background:var(--map-town)">T</span>'
-        "<span>town</span>"
-        "</div>"
-    )
-    party_item = (
-        '<div class="legend-item">'
-        '<span class="swatch swatch-party">P*</span>'
-        "<span>party</span>"
-        "</div>"
-    )
-    return terrain_items + town_item + party_item
-
-
-def render_page(
-    svg: str,
-    *,
-    campaign: str,
-    town: str,
-    explored: int,
-    party_line: str,
-) -> str:
-    """Wrap the SVG map in a responsive, light/dark-aware HTML5 page with 60 s auto-refresh."""
-    noun = "hex" if explored == 1 else "hexes"
-    title = escape(f"{campaign} — {town}")
-    party_escaped = escape(party_line)
-    return f"""<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="{REFRESH_SECONDS}">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" id="theme-color-meta" content="{LIGHT_PALETTE["surface"]}">
-<title>{title}</title>
-<style>
-:root {{
-  --sp-surface: {LIGHT_PALETTE["surface"]};
-  --sp-card: {LIGHT_PALETTE["card"]};
-  --sp-on-surface: {LIGHT_PALETTE["ink"]};
-  --sp-muted: {LIGHT_PALETTE["muted"]};
-  --sp-border: {LIGHT_PALETTE["border"]};
-  --sp-secondary: {LIGHT_PALETTE["accent"]};
-  --sp-space-1: 0.25rem;
-  --sp-space-2: 0.5rem;
-  --sp-space-3: 0.75rem;
-  --sp-space-4: 1rem;
-  --sp-space-6: 2rem;
-  --sp-touch-min: 44px;
-  color-scheme: light dark;
-}}
-@media (prefers-color-scheme: dark) {{
-  :root:not([data-theme=light]) {{
-    --sp-surface: {DARK_PALETTE["surface"]};
-    --sp-card: {DARK_PALETTE["card"]};
-    --sp-on-surface: {DARK_PALETTE["ink"]};
-    --sp-muted: {DARK_PALETTE["muted"]};
-    --sp-border: {DARK_PALETTE["border"]};
-    --sp-secondary: {DARK_PALETTE["accent"]};
-  }}
-}}
-:root[data-theme=dark] {{
-  --sp-surface: {DARK_PALETTE["surface"]};
-  --sp-card: {DARK_PALETTE["card"]};
-  --sp-on-surface: {DARK_PALETTE["ink"]};
-  --sp-muted: {DARK_PALETTE["muted"]};
-  --sp-border: {DARK_PALETTE["border"]};
-  --sp-secondary: {DARK_PALETTE["accent"]};
-  color-scheme: dark;
-}}
-:root[data-theme=light] {{
-  color-scheme: light;
-}}
-*, *::before, *::after {{ box-sizing: border-box; }}
-body {{
-  margin: 0 auto;
-  max-width: 64rem;
-  padding: var(--sp-space-4) var(--sp-space-4) var(--sp-space-6);
-  background: var(--sp-surface);
-  color: var(--sp-on-surface);
-  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-  line-height: 1.5;
-}}
-header {{
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-space-3);
-  margin-bottom: var(--sp-space-4);
-}}
-h1 {{
-  margin: 0;
-  font-size: 1.35rem;
-  line-height: 1.25;
-}}
-.meta {{
-  margin: var(--sp-space-1) 0 0;
-  color: var(--sp-muted);
-  font-size: 0.875rem;
-}}
-.theme-toggle {{
-  min-height: var(--sp-touch-min);
-  min-width: var(--sp-touch-min);
-  padding: 0 var(--sp-space-3);
-  border: 1px solid var(--sp-border);
-  border-radius: 0.5rem;
-  background: var(--sp-card);
-  color: var(--sp-on-surface);
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 600;
-  cursor: pointer;
-}}
-.theme-toggle:focus-visible {{
-  outline: 2px solid var(--sp-secondary);
-  outline-offset: 2px;
-}}
-.card {{
-  background: var(--sp-card);
-  border: 1px solid var(--sp-border);
-  border-radius: 0.6rem;
-  padding: var(--sp-space-4);
-  margin-bottom: var(--sp-space-4);
-}}
-.map-wrap {{
-  width: 100%;
-  overflow: hidden;
-}}
-.map-wrap svg {{
-  width: 100%;
-  height: auto;
-  max-height: 72vh;
-  display: block;
-}}
-.legend-title {{
-  margin: 0 0 var(--sp-space-2);
-  font-size: 0.875rem;
-  color: var(--sp-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}}
-.legend-grid {{
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
-  gap: var(--sp-space-2);
-}}
-.legend-item {{
-  display: flex;
-  align-items: center;
-  gap: var(--sp-space-2);
-  font-size: 0.875rem;
-}}
-.swatch {{
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: 0.35rem;
-  border: 1px solid var(--sp-border);
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--sp-on-surface);
-  flex-shrink: 0;
-}}
-.swatch-party {{
-  background: {LIGHT_PALETTE["party_bg"]};
-  color: {LIGHT_PALETTE["party_ink"]};
-}}
-:root[data-theme=dark] .swatch-party {{
-  background: {DARK_PALETTE["party_bg"]};
-  color: {DARK_PALETTE["party_ink"]};
-}}
-@media (prefers-color-scheme: dark) {{
-  :root:not([data-theme=light]) .swatch-party {{
-    background: {DARK_PALETTE["party_bg"]};
-    color: {DARK_PALETTE["party_ink"]};
-  }}
-}}
-</style>
-</head>
-<body>
-<header>
-  <div>
-    <h1>{title}</h1>
-    <p class="meta">{explored} {noun} explored · {party_escaped}</p>
-  </div>
-  <button type="button" class="theme-toggle" id="theme-toggle">Theme: auto</button>
-</header>
-<main>
-  <section class="card map-wrap" aria-label="Explored hex map">
-    {svg}
-  </section>
-  <section class="card" aria-label="Map legend">
-    <h2 class="legend-title">Legend</h2>
-    <div class="legend-grid">
-      {_legend_items()}
-    </div>
-  </section>
-</main>
-<script>
-(function() {{
-  var root = document.documentElement;
-  var btn = document.getElementById("theme-toggle");
-  var meta = document.getElementById("theme-color-meta");
-  var key = "camosur-map-theme";
-  var darkMq = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
-  function updateThemeColor(mode) {{
-    var isDark = mode === "dark" || (mode !== "light" && darkMq && darkMq.matches);
-    if (meta) meta.setAttribute("content", isDark ? "{DARK_PALETTE["surface"]}" : "{LIGHT_PALETTE["surface"]}");
-  }}
-  function apply(mode) {{
-    if (mode === "light" || mode === "dark") {{
-      root.dataset.theme = mode;
-      btn.textContent = "Theme: " + mode;
-    }} else {{
-      delete root.dataset.theme;
-      btn.textContent = "Theme: auto";
-    }}
-    updateThemeColor(mode);
-  }}
-  var saved = null;
-  try {{ saved = localStorage.getItem(key); }} catch (e) {{}}
-  apply(saved);
-  if (darkMq && darkMq.addEventListener) {{
-    darkMq.addEventListener("change", function() {{ updateThemeColor(root.dataset.theme || "auto"); }});
-  }}
-  btn.addEventListener("click", function() {{
-    var cur = root.dataset.theme || "auto";
-    var next = cur === "auto" ? "light" : (cur === "light" ? "dark" : "auto");
-    try {{
-      if (next === "auto") localStorage.removeItem(key);
-      else localStorage.setItem(key, next);
-    }} catch (e) {{}}
-    apply(next);
-  }});
-}})();
-</script>
-</body>
-</html>
-"""

@@ -146,12 +146,13 @@ def returned(srd: Srd, exp: Expedition, pcs: Mapping) -> dict:
     return back
 
 
-def summary(srd: Srd, exp: Expedition) -> str:
-    text = (
-        f"Expedition {exp.id}: {exp.goal}. "
-        f"{len(exp.party)} in the party, {len(exp.log)} log entries, {exp.xp} xp."
-    )
+def outcome(srd: Srd, exp: Expedition) -> str:
+    text = f"{len(exp.party)} in the party, {len(exp.log)} log entries, {exp.xp} xp."
     if not exp.done:
         return text
     paid = town.bounty(srd, exp.target)
     return f"{text} Contract completed: the bounty paid {paid.xp} xp and {paid.cp} cp."
+
+
+def summary(srd: Srd, exp: Expedition) -> str:
+    return f"Expedition {exp.id}: {exp.goal}. {outcome(srd, exp)}"
