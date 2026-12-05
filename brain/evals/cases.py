@@ -11,8 +11,8 @@ from random import Random
 
 from brain import context, guard, identity
 from brain.chat.opener import least_recent_interests
-from brain.config import Persona
 from brain.lines import SELF, any_names, audience
+from brain.persona import Persona
 from brain.reflect import model, prompts
 from brain.rhythm import PRIOR
 from brain.transport import display_name as nick_of

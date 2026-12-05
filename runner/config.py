@@ -15,8 +15,9 @@ from brain.app import EXAMPLE_PERSONA
 from brain.chat import chattiness
 from brain.chat.schedule import Span, Week, parse_days
 from brain.config import Config as BrainConfig
-from brain.config import Persona, Route
+from brain.config import Route
 from brain.llm import split_model
+from brain.persona import Persona
 from camosur import irc
 from camosur.irc import casefold
 from relay.config import Config as RelayConfig
@@ -32,6 +33,21 @@ DEFAULT_BUDGET = {
     "soft_ratio": 0.8,
     "lines_per_hour": 30,
 }
+BRAIN_NETWORK_KEYS = (
+    "ignore_prefixes",
+    "default_chattiness",
+    "link_titles",
+    "calendars",
+)
+BRAIN_KEYS = (*BRAIN_NETWORK_KEYS, "catchup", "slap", "reflection", "map")
+RELAY_NETWORK_KEYS = (
+    "botlist",
+    "maintainer",
+    "description",
+    "botlist_commands",
+    "sasl_username",
+    "sasl_password_env",
+)
 
 
 class ParsedUrl(NamedTuple):
@@ -50,6 +66,24 @@ class RunSpec(NamedTuple):
     db_path: str
     channels: dict[str, tuple[str, ...]]
     seed_default_schedule: bool
+
+
+class Probes(NamedTuple):
+    """Seams for model detection; None selects the real environment and probes."""
+
+    env: Mapping[str, str] | None = None
+    ollama_probe: Callable[[str], list[str] | None] | None = None
+    aws_probe: Callable[[Mapping[str, str]], str | None] | None = None
+
+
+LIVE_PROBES = Probes()
+
+
+class _Network(NamedTuple):
+    brain: dict
+    relay: dict
+    channels: tuple[str, ...]
+    table: Mapping
 
 
 def effective_realname(
@@ -161,18 +195,88 @@ def _resolve_routes(
     explicit_model: str | None,
     raw_routes: dict | None,
     bedrock_region: str,
-    env: Mapping[str, str] | None,
-    ollama_probe: Callable[[str], list[str] | None] | None,
-    aws_probe: Callable[[Mapping[str, str]], str | None] | None,
+    probes: Probes,
 ) -> tuple[dict[str, dict], str]:
     if explicit_model:
         return detect.routes_for_model(explicit_model), bedrock_region or "us-west-2"
     if raw_routes is not None:
         return raw_routes, bedrock_region or "us-west-2"
     detected = detect.detect_routes(
-        env=env, ollama_probe=ollama_probe, aws_probe=aws_probe
+        env=probes.env,
+        ollama_probe=probes.ollama_probe,
+        aws_probe=probes.aws_probe,
     )
     return detected.routes, bedrock_region or detected.bedrock_region or "us-west-2"
+
+
+def _present(src: Mapping, keys: Sequence[str]) -> dict:
+    return {key: src[key] for key in keys if key in src}
+
+
+def _network(
+    table: Mapping,
+    nicks: Sequence[str],
+    servers: list[dict],
+    channels: tuple[str, ...],
+) -> _Network:
+    """Builds one network's brain and relay settings from its `[networks.<name>]` table."""
+    brain = {
+        "nicks": list(nicks),
+        "owner_masks": list(table.get("owner_masks", ())),
+        "owner_accounts": list(table.get("owner_accounts", ())),
+        **_present(table, BRAIN_NETWORK_KEYS),
+    }
+    relay = {
+        "servers": servers,
+        "nicks": list(nicks),
+        "family": table.get("family", "any"),
+        "ident": bool(table.get("ident", False)),
+        **_present(table, RELAY_NETWORK_KEYS),
+    }
+    if "botlist" in relay:
+        relay["botlist"] = bool(relay["botlist"])
+    return _Network(brain, relay, channels, table)
+
+
+def _realnames(
+    networks: Mapping[str, _Network],
+    defaults: Mapping,
+    persona_name: str,
+    routes: Mapping[str, Route],
+) -> dict[str, dict]:
+    """Returns relay settings per network, each with its disclosed realname."""
+    relay_networks: dict[str, dict] = {}
+    for name, network in networks.items():
+        table = network.table
+        realname = effective_realname(
+            table.get("realname", persona_name),
+            table.get("disclosure", defaults.get("disclosure", "on")),
+            table.get(
+                "disclosure_note",
+                defaults.get("disclosure_note", DEFAULT_DISCLOSURE_NOTE),
+            ),
+            routes,
+        )
+        relay_networks[name] = {**network.relay, "realname": realname}
+    return relay_networks
+
+
+def _run_spec(
+    settings: Mapping,
+    networks: Mapping[str, _Network],
+    defaults: Mapping,
+    persona: Persona,
+    persona_path: Path,
+    db: str,
+) -> RunSpec:
+    brain = BrainConfig.from_dict(
+        {**settings, "networks": {name: net.brain for name, net in networks.items()}}
+    )
+    relay = RelayConfig.from_dict(
+        {"networks": _realnames(networks, defaults, persona.name, brain.routes)}
+    )
+    channels = {name: net.channels for name, net in networks.items()}
+    return RunSpec(relay, brain, persona_path, db, channels, True)
 
 
 def from_urls(
@@ -183,16 +287,14 @@ def from_urls(
     nick: str | None = None,
     fingerprint: str | None = None,
     db: str = "camosur.db",
-    env: Mapping[str, str] | None = None,
-    ollama_probe: Callable[[str], list[str] | None] | None = None,
-    aws_probe: Callable[[Mapping[str, str]], str | None] | None = None,
+    probes: Probes = LIVE_PROBES,
 ) -> RunSpec:
     if not urls:
         raise ValueError("at least one IRC URL is required")
     p_path = resolve_persona_path(persona_path, Path.cwd())
     persona = Persona.load(p_path)
     nicks = _nicks_for(persona, nick)
-    routes, region = _resolve_routes(model, None, "", env, ollama_probe, aws_probe)
+    routes, region = _resolve_routes(model, None, "", probes)
 
     grouped: dict[str, tuple[ParsedUrl, list[str]]] = {}
     for url in urls:
@@ -216,43 +318,21 @@ def from_urls(
         else:
             grouped[parsed.network] = (normalized, list(parsed.channels))
 
-    brain_networks: dict[str, dict] = {}
-    relay_networks: dict[str, dict] = {}
-    channels_by_net: dict[str, tuple[str, ...]] = {}
+    networks: dict[str, _Network] = {}
     for net_name, (parsed, chans) in grouped.items():
         server: dict = {"host": parsed.host, "port": parsed.port, "tls": parsed.tls}
         if parsed.fingerprint:
             server["fingerprint"] = parsed.fingerprint
-        brain_networks[net_name] = {
-            "nicks": list(nicks),
-            "owner_masks": [],
-            "owner_accounts": [],
-        }
-        relay_networks[net_name] = {
-            "servers": [server],
-            "nicks": list(nicks),
-            "family": "any",
-            "ident": False,
-        }
-        channels_by_net[net_name] = tuple(chans)
+        networks[net_name] = _network({}, nicks, [server], tuple(chans))
 
-    brain = BrainConfig.from_dict(
-        {
-            "timezone": local_timezone(),
-            "bedrock_region": region,
-            "owner_handle": "owner",
-            "networks": brain_networks,
-            "routes": routes,
-            "budget": DEFAULT_BUDGET,
-        }
-    )
-    realname = effective_realname(
-        persona.name, "on", DEFAULT_DISCLOSURE_NOTE, brain.routes
-    )
-    for net in relay_networks.values():
-        net["realname"] = realname
-    relay = RelayConfig.from_dict({"networks": relay_networks})
-    return RunSpec(relay, brain, p_path, db, channels_by_net, True)
+    settings = {
+        "timezone": local_timezone(),
+        "bedrock_region": region,
+        "owner_handle": "owner",
+        "routes": routes,
+        "budget": DEFAULT_BUDGET,
+    }
+    return _run_spec(settings, networks, {}, persona, p_path, db)
 
 
 def from_url(
@@ -263,9 +343,7 @@ def from_url(
     nick: str | None = None,
     fingerprint: str | None = None,
     db: str = "camosur.db",
-    env: Mapping[str, str] | None = None,
-    ollama_probe: Callable[[str], list[str] | None] | None = None,
-    aws_probe: Callable[[Mapping[str, str]], str | None] | None = None,
+    probes: Probes = LIVE_PROBES,
 ) -> RunSpec:
     return from_urls(
         [url],
@@ -274,9 +352,7 @@ def from_url(
         nick=nick,
         fingerprint=fingerprint,
         db=db,
-        env=env,
-        ollama_probe=ollama_probe,
-        aws_probe=aws_probe,
+        probes=probes,
     )
 
 
@@ -293,6 +369,67 @@ def _parse_server(entry) -> dict:
     raise ValueError(f"camosur.toml: invalid server entry {entry!r}")
 
 
+def _read_toml(target: Path) -> dict:
+    try:
+        raw = tomllib.loads(target.read_text())
+    except tomllib.TOMLDecodeError as err:
+        raise ValueError(f"{target}: invalid TOML ({err})") from err
+    networks = raw.get("networks")
+    if not isinstance(networks, dict) or not networks:
+        raise ValueError(f"{target}: missing [networks.<name>] section")
+    return raw
+
+
+def _persona_path(
+    explicit: str | Path | None, configured: str | None, base_dir: Path
+) -> Path:
+    """Resolves a configured relative path against `base_dir`, an explicit one as given."""
+    chosen = explicit or configured
+    if chosen is not None and not Path(chosen).is_absolute():
+        return Path(chosen) if explicit is not None else base_dir / chosen
+    return resolve_persona_path(chosen, base_dir)
+
+
+def _owner(target: Path, raw: dict) -> tuple[str, list[str]]:
+    """Returns the owner handle and the `[owner].masks` of a single-network file."""
+    owner = raw.get("owner", {})
+    handle = raw.get("owner_handle") or owner.get("handle", "owner")
+    masks = list(owner.get("masks", []))
+    if masks and len(raw["networks"]) > 1:
+        raise ValueError(
+            f"{target}: [owner].masks cannot be used with multiple networks; set owner_masks per [networks.<name>]"
+        )
+    return handle, masks
+
+
+def _toml_network(
+    target: Path,
+    name: str,
+    table: object,
+    persona: Persona,
+    nick: str | None,
+    owner_masks: list[str],
+) -> _Network:
+    check_network(name)
+    if not isinstance(table, dict):
+        raise ValueError(f"{target}: [networks.{name}] must be a table")
+    raw_servers = table.get("servers")
+    if not isinstance(raw_servers, list) or not raw_servers:
+        raise ValueError(f"{target}: [networks.{name}] requires non-empty servers")
+    nicks = tuple(table.get("nicks") or ())
+    if nick or not nicks:
+        nicks = _nicks_for(persona, nick)
+    if "sasl_password" in table:
+        raise ValueError(
+            f"{target}: [networks.{name}] must not contain sasl_password; set sasl_password_env"
+        )
+    channels = tuple(
+        f"#{c.lstrip('#')}" for c in table.get("channels", []) if str(c).strip("# ")
+    )
+    servers = [_parse_server(s) for s in raw_servers]
+    return _network({"owner_masks": owner_masks, **table}, nicks, servers, channels)
+
+
 def load_toml(
     path: str | Path,
     *,
@@ -300,156 +437,30 @@ def load_toml(
     model: str | None = None,
     nick: str | None = None,
     db: str | None = None,
-    env: Mapping[str, str] | None = None,
-    ollama_probe: Callable[[str], list[str] | None] | None = None,
-    aws_probe: Callable[[Mapping[str, str]], str | None] | None = None,
+    probes: Probes = LIVE_PROBES,
 ) -> RunSpec:
     target = Path(path)
-    try:
-        raw = tomllib.loads(target.read_text())
-    except tomllib.TOMLDecodeError as err:
-        raise ValueError(f"{target}: invalid TOML ({err})") from err
-
-    networks = raw.get("networks")
-    if not isinstance(networks, dict) or not networks:
-        raise ValueError(f"{target}: missing [networks.<name>] section")
-
-    raw_persona = persona_path or raw.get("persona")
-    if raw_persona is not None and not Path(raw_persona).is_absolute():
-        p_path = (
-            Path(raw_persona)
-            if persona_path is not None
-            else target.parent / raw_persona
-        )
-    else:
-        p_path = resolve_persona_path(raw_persona, target.parent)
+    raw = _read_toml(target)
+    p_path = _persona_path(persona_path, raw.get("persona"), target.parent)
     persona = Persona.load(p_path)
-
     routes, region = _resolve_routes(
-        model,
-        raw.get("routes"),
-        raw.get("bedrock_region", ""),
-        env,
-        ollama_probe,
-        aws_probe,
+        model, raw.get("routes"), raw.get("bedrock_region", ""), probes
     )
-    owner = raw.get("owner", {})
-    owner_handle = raw.get("owner_handle") or owner.get("handle", "owner")
-    legacy_masks = list(owner.get("masks", []))
-    if legacy_masks and len(networks) > 1:
-        raise ValueError(
-            f"{target}: [owner].masks cannot be used with multiple networks; set owner_masks per [networks.<name>]"
-        )
-
-    brain_networks: dict[str, dict] = {}
-    relay_networks: dict[str, dict] = {}
-    channels_by_net: dict[str, tuple[str, ...]] = {}
-    for network_name, net in networks.items():
-        check_network(network_name)
-        if not isinstance(net, dict):
-            raise ValueError(f"{target}: [networks.{network_name}] must be a table")
-        raw_servers = net.get("servers")
-        if not isinstance(raw_servers, list) or not raw_servers:
-            raise ValueError(
-                f"{target}: [networks.{network_name}] requires non-empty servers"
-            )
-        raw_nicks = net.get("nicks")
-        nicks = tuple(raw_nicks) if raw_nicks else _nicks_for(persona, nick)
-        if nick:
-            nicks = _nicks_for(persona, nick)
-        if "sasl_password" in net:
-            raise ValueError(
-                f"{target}: [networks.{network_name}] must not contain sasl_password; set sasl_password_env"
-            )
-        masks = list(net.get("owner_masks", legacy_masks if len(networks) == 1 else []))
-        accounts = list(net.get("owner_accounts", []))
-        brain_networks[network_name] = {
-            "nicks": list(nicks),
-            "owner_masks": masks,
-            "owner_accounts": accounts,
-            **(
-                {"ignore_prefixes": net["ignore_prefixes"]}
-                if "ignore_prefixes" in net
-                else {}
-            ),
-            **(
-                {"default_chattiness": net["default_chattiness"]}
-                if "default_chattiness" in net
-                else {}
-            ),
-            **({"link_titles": net["link_titles"]} if "link_titles" in net else {}),
-            **({"calendars": net["calendars"]} if "calendars" in net else {}),
-        }
-        channels_by_net[network_name] = tuple(
-            f"#{c.lstrip('#')}" for c in net.get("channels", []) if str(c).strip("# ")
-        )
-        relay_networks[network_name] = {
-            "servers": [_parse_server(s) for s in raw_servers],
-            "nicks": list(nicks),
-            "family": net.get("family", "any"),
-            "ident": bool(net.get("ident", False)),
-            **({"botlist": bool(net["botlist"])} if "botlist" in net else {}),
-            **({"maintainer": net["maintainer"]} if "maintainer" in net else {}),
-            **({"description": net["description"]} if "description" in net else {}),
-            **(
-                {"botlist_commands": net["botlist_commands"]}
-                if "botlist_commands" in net
-                else {}
-            ),
-            **(
-                {"sasl_username": net["sasl_username"]}
-                if "sasl_username" in net
-                else {}
-            ),
-            **(
-                {"sasl_password_env": net["sasl_password_env"]}
-                if "sasl_password_env" in net
-                else {}
-            ),
-            "_raw": net,
-        }
-
-    budget = {**DEFAULT_BUDGET, **raw.get("budget", {})}
-    brain = BrainConfig.from_dict(
-        {
-            "timezone": raw.get("timezone") or local_timezone(),
-            "bedrock_region": region,
-            "owner_handle": owner_handle,
-            "networks": brain_networks,
-            "routes": routes,
-            "budget": budget,
-            **({"catchup": raw["catchup"]} if "catchup" in raw else {}),
-            **(
-                {"ignore_prefixes": raw["ignore_prefixes"]}
-                if "ignore_prefixes" in raw
-                else {}
-            ),
-            **({"slap": raw["slap"]} if "slap" in raw else {}),
-            **({"reflection": raw["reflection"]} if "reflection" in raw else {}),
-            **(
-                {"default_chattiness": raw["default_chattiness"]}
-                if "default_chattiness" in raw
-                else {}
-            ),
-            **({"link_titles": raw["link_titles"]} if "link_titles" in raw else {}),
-            **({"calendars": raw["calendars"]} if "calendars" in raw else {}),
-            **({"map": raw["map"]} if "map" in raw else {}),
-        }
-    )
-
-    for net_cfg in relay_networks.values():
-        net = net_cfg.pop("_raw")
-        disclosure = net.get("disclosure", raw.get("disclosure", "on"))
-        disclosure_note = net.get(
-            "disclosure_note", raw.get("disclosure_note", DEFAULT_DISCLOSURE_NOTE)
-        )
-        net_cfg["realname"] = effective_realname(
-            net.get("realname", persona.name), disclosure, disclosure_note, brain.routes
-        )
-
-    relay = RelayConfig.from_dict({"networks": relay_networks})
+    owner_handle, owner_masks = _owner(target, raw)
+    networks = {
+        name: _toml_network(target, name, table, persona, nick, owner_masks)
+        for name, table in raw["networks"].items()
+    }
+    settings = {
+        "timezone": raw.get("timezone") or local_timezone(),
+        "bedrock_region": region,
+        "owner_handle": owner_handle,
+        "routes": routes,
+        "budget": {**DEFAULT_BUDGET, **raw.get("budget", {})},
+        **_present(raw, BRAIN_KEYS),
+    }
     db_path = db or raw.get("db", "camosur.db")
-    return RunSpec(relay, brain, p_path, db_path, channels_by_net, True)
+    return _run_spec(settings, networks, raw, persona, p_path, db_path)
 
 
 def seed_startup(

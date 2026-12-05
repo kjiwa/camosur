@@ -12,9 +12,9 @@ from zoneinfo import ZoneInfo
 
 from brain import outbox
 from brain.budget import CHARS_PER_TOKEN
-from brain.config import Persona
 from brain.limits import LIMITS
 from brain.lines import HUMAN_KINDS
+from brain.persona import Persona
 from brain.transport import display_name as nick_of
 from brain.transport import fold
 from shared.events import ACT

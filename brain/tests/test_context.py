@@ -5,8 +5,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from brain import context, outbox
-from brain.config import Persona
 from brain.context import Person
+from brain.persona import Persona
 
 SNAPSHOT = Path(__file__).parent / "snapshots" / "context.txt"
 

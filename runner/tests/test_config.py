@@ -1,6 +1,6 @@
 import pytest
 
-from brain.config import Persona
+from brain.persona import Persona
 from runner import config as runner_config
 from shared.keys import SCHEDULE_KEY
 from shared.sqlite import Db
@@ -45,7 +45,7 @@ def test_effective_realname_disclosure_on_and_auto():
 def test_from_url_uses_detected_model_and_disclosure_on(tmp_path):
     spec = runner_config.from_url(
         "irc://127.0.0.1:6667/#test",
-        env={"ANTHROPIC_API_KEY": "sk-ant"},
+        probes=runner_config.Probes(env={"ANTHROPIC_API_KEY": "sk-ant"}),
         db=str(tmp_path / "c.db"),
     )
     net = spec.relay.networks["127"]
@@ -64,7 +64,7 @@ def test_from_urls_supports_multiple_networks_and_merges_same_network(tmp_path):
             "ircs://irc.efnet.org/#b",
             "ircs://irc.tilde.chat/#bots",
         ],
-        env={"ANTHROPIC_API_KEY": "sk-ant"},
+        probes=runner_config.Probes(env={"ANTHROPIC_API_KEY": "sk-ant"}),
         db=str(tmp_path / "c.db"),
     )
     assert set(spec.relay.networks) == {"efnet", "tilde"}
@@ -74,7 +74,7 @@ def test_from_urls_supports_multiple_networks_and_merges_same_network(tmp_path):
     with pytest.raises(ValueError, match="conflicting servers"):
         runner_config.from_urls(
             ["ircs://irc.efnet.org/#a", "irc://irc.efnet.org:6667/#b"],
-            env={"ANTHROPIC_API_KEY": "sk-ant"},
+            probes=runner_config.Probes(env={"ANTHROPIC_API_KEY": "sk-ant"}),
         )
 
 
@@ -86,7 +86,9 @@ def test_init_dir_and_load_toml(tmp_path):
     with pytest.raises(ValueError, match="already exist"):
         runner_config.init_dir(tmp_path)
 
-    spec = runner_config.load_toml(cfg_path, env={"OPENAI_API_KEY": "sk-open"})
+    spec = runner_config.load_toml(
+        cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
+    )
     assert list(spec.relay.networks) == ["irc"]
     assert spec.relay.networks["irc"].servers == ("irc.example.org",)
     assert spec.brain.routes["banter"].model_id == "openai:gpt-4o-mini"
@@ -109,7 +111,9 @@ def test_load_toml_wires_reflection_and_default_chattiness(tmp_path):
         'default_chattiness = "chatty"\n'
     )
     (tmp_path / "persona.toml").write_text(runner_config.EXAMPLE_PERSONA.read_text())
-    spec = runner_config.load_toml(cfg_path, env={"OPENAI_API_KEY": "sk-open"})
+    spec = runner_config.load_toml(
+        cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
+    )
     assert spec.brain.default_chattiness == 2
     assert spec.brain.default_chattiness_for("efnet") == 4
     assert spec.brain.reflection.at == "05:15"
@@ -147,7 +151,9 @@ def test_load_toml_supports_multiple_networks(tmp_path):
         'owner_masks = ["*!*k@tilde.example"]\n'
     )
     (tmp_path / "persona.toml").write_text((runner_config.EXAMPLE_PERSONA).read_text())
-    spec = runner_config.load_toml(cfg_path, env={"OPENAI_API_KEY": "sk-open"})
+    spec = runner_config.load_toml(
+        cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
+    )
     assert set(spec.relay.networks) == {"efnet", "tilde"}
     tilde = spec.relay.networks["tilde"]
     assert tilde.nicks == ("wren_tilde",)
@@ -174,7 +180,9 @@ def test_load_toml_rejects_literal_sasl_password(tmp_path):
     )
     (tmp_path / "persona.toml").write_text((runner_config.EXAMPLE_PERSONA).read_text())
     with pytest.raises(ValueError, match="sasl_password"):
-        runner_config.load_toml(cfg_path, env={"OPENAI_API_KEY": "sk-open"})
+        runner_config.load_toml(
+            cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
+        )
 
 
 def test_seed_startup_does_not_overwrite_existing_schedule():
@@ -201,7 +209,9 @@ def test_load_toml_reads_ignore_prefixes_and_per_network_override(tmp_path):
         "ignore_prefixes = []\n"
     )
     (tmp_path / "persona.toml").write_text((runner_config.EXAMPLE_PERSONA).read_text())
-    spec = runner_config.load_toml(cfg_path, env={"OPENAI_API_KEY": "sk-open"})
+    spec = runner_config.load_toml(
+        cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
+    )
     assert spec.brain.ignore_prefixes == ("!", ".", "?")
     assert spec.brain.ignore_prefixes_for("efnet") == ("!", ".", "?")
     assert spec.brain.ignore_prefixes_for("tilde") == ()
@@ -219,7 +229,9 @@ def test_load_toml_reads_slap_config(tmp_path):
         'servers = [{ host = "irc.efnet.org", port = 6697, tls = true }]\n'
     )
     (tmp_path / "persona.toml").write_text((runner_config.EXAMPLE_PERSONA).read_text())
-    spec = runner_config.load_toml(cfg_path, env={"OPENAI_API_KEY": "sk-open"})
+    spec = runner_config.load_toml(
+        cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
+    )
     assert spec.brain.slap.trout_chance == 0.25
     assert spec.brain.slap.cooldown_seconds == 30
 
@@ -236,7 +248,9 @@ def test_load_toml_reads_link_titles_global_and_per_network(tmp_path):
         'servers = [{ host = "irc.tilde.chat", port = 6697, tls = true }]\n'
     )
     (tmp_path / "persona.toml").write_text((runner_config.EXAMPLE_PERSONA).read_text())
-    spec = runner_config.load_toml(cfg_path, env={"OPENAI_API_KEY": "sk-open"})
+    spec = runner_config.load_toml(
+        cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
+    )
     assert spec.brain.link_titles is False
     assert spec.brain.link_titles_for("efnet") is True
     assert spec.brain.link_titles_for("tilde") is False
@@ -254,7 +268,9 @@ def test_load_toml_reads_calendars_global_and_per_network(tmp_path):
         'servers = [{ host = "irc.tilde.chat", port = 6697, tls = true }]\n'
     )
     (tmp_path / "persona.toml").write_text((runner_config.EXAMPLE_PERSONA).read_text())
-    spec = runner_config.load_toml(cfg_path, env={"OPENAI_API_KEY": "sk-open"})
+    spec = runner_config.load_toml(
+        cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
+    )
     assert spec.brain.calendars == ("US", "INTL")
     assert spec.brain.calendars_for("efnet") == ("CA",)
     assert spec.brain.calendars_for("tilde") == ("US", "INTL")

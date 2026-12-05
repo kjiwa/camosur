@@ -9,7 +9,7 @@ from botocore.exceptions import ClientError
 
 from brain import budget, guard, llm, outbox
 from brain.chat.opener import least_recent_interests
-from brain.config import Persona, Route
+from brain.config import Route
 from brain.evals import cases as case_module
 from brain.evals.cases import Case
 from brain.evals.checks import (
@@ -21,6 +21,7 @@ from brain.evals.checks import (
     check_reflection,
 )
 from brain.limits import screen
+from brain.persona import Persona
 from brain.reflect import job, model, revise, sincerity
 from brain.west_marches import context, gm, tools
 

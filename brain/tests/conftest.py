@@ -6,7 +6,7 @@ import pytest
 
 from brain.chat import titles
 from brain.chat.schedule import Week
-from brain.config import Persona
+from brain.persona import Persona
 from brain.store import Store
 from brain.tests.schedule_support import WEEK_ITEM
 from brain.weather import WEATHER

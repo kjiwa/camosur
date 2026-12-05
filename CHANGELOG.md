@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Breaking for code that imports camosur: `Persona` is imported from `brain.persona` (was `brain.config`), and `runner.config` takes `env`, `ollama_probe` and `aws_probe` as one `probes=Probes(...)` argument.
+
 ## 0.5.2
 
 - The relay logs the reason in a server's `ERROR` line (`server error reason=...`), and the `session ended` line carries it as `detail=`. A connection that closes without one still reads `server closed the connection`. Before, a G-line or K-line logged only `ConnectionError`.

@@ -4,8 +4,8 @@ No life notes or directives: the GM knows the party, the map and the expedition'
 """
 
 from brain import context, outbox
-from brain.config import Persona
 from brain.limits import LIMITS
+from brain.persona import Persona
 from brain.west_marches import hexmap, sites
 from brain.west_marches.characters import ALIVE, DYING, Character
 from brain.west_marches.table import Table, srd
