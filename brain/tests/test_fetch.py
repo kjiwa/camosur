@@ -62,8 +62,10 @@ def test_fetch_success_orders_ipv6_first_and_sets_safe_headers():
 
     resp = fetch.fetch(
         "https://example.com/oembed?url=a",
-        resolver=_public_v6_and_v4,
-        connect_fn=connect_fn,
+        env=fetch.FetchEnv(
+            resolver=_public_v6_and_v4,
+            connect_fn=connect_fn,
+        ),
     )
     assert resp.status == 200
     assert resp.content_type == "application/json; charset=utf-8"
@@ -91,7 +93,10 @@ def test_fetch_success_orders_ipv6_first_and_sets_safe_headers():
 def test_fetch_rejects_disallowed_urls(bad_url):
     with pytest.raises(fetch.FetchError):
         fetch.fetch(
-            bad_url, resolver=_public_v6_and_v4, connect_fn=lambda *a: FakeResponse()
+            bad_url,
+            env=fetch.FetchEnv(
+                resolver=_public_v6_and_v4, connect_fn=lambda *a: FakeResponse()
+            ),
         )
 
 
@@ -128,7 +133,8 @@ def test_fetch_refuses_non_public_addresses(family, ip):
 
     with pytest.raises(fetch.FetchError, match="non-public"):
         fetch.fetch(
-            "https://example.com/", resolver=mixed_resolver, connect_fn=connect_fn
+            "https://example.com/",
+            env=fetch.FetchEnv(resolver=mixed_resolver, connect_fn=connect_fn),
         )
     assert called is False
 
@@ -151,8 +157,10 @@ def test_fetch_follows_redirects_and_revalidates_each_hop():
 
     resp = fetch.fetch(
         "https://short.example/abc",
-        resolver=_public_v6_and_v4,
-        connect_fn=connect_fn,
+        env=fetch.FetchEnv(
+            resolver=_public_v6_and_v4,
+            connect_fn=connect_fn,
+        ),
     )
     assert resp.url == "https://www.example.com/final"
     assert resp.body == b"<html><title>Hi</title></html>"
@@ -165,8 +173,10 @@ def test_fetch_rejects_redirect_to_http_or_private_ip():
     with pytest.raises(fetch.FetchError, match="only https"):
         fetch.fetch(
             "https://example.com/start",
-            resolver=_public_v6_and_v4,
-            connect_fn=connect_fn,
+            env=fetch.FetchEnv(
+                resolver=_public_v6_and_v4,
+                connect_fn=connect_fn,
+            ),
         )
 
 
@@ -178,8 +188,10 @@ def test_fetch_detects_redirect_loop_and_cap():
     with pytest.raises(fetch.FetchError, match="loop"):
         fetch.fetch(
             "https://example.com/a",
-            resolver=_public_v6_and_v4,
-            connect_fn=loop_connect,
+            env=fetch.FetchEnv(
+                resolver=_public_v6_and_v4,
+                connect_fn=loop_connect,
+            ),
         )
 
     step = 0
@@ -193,8 +205,10 @@ def test_fetch_detects_redirect_loop_and_cap():
         fetch.fetch(
             "https://example.com/start",
             max_redirects=2,
-            resolver=_public_v6_and_v4,
-            connect_fn=chain_connect,
+            env=fetch.FetchEnv(
+                resolver=_public_v6_and_v4,
+                connect_fn=chain_connect,
+            ),
         )
 
 
@@ -204,18 +218,20 @@ def test_fetch_enforces_size_cap_and_allows_truncation_when_requested():
     with pytest.raises(fetch.FetchError, match="exceeded"):
         fetch.fetch(
             "https://example.com/",
-            max_bytes=50,
-            allow_truncate=False,
-            resolver=_public_v6_and_v4,
-            connect_fn=lambda *a: FakeResponse(200, payload),
+            policy=fetch.BodyPolicy(max_bytes=50, allow_truncate=False),
+            env=fetch.FetchEnv(
+                resolver=_public_v6_and_v4,
+                connect_fn=lambda *a: FakeResponse(200, payload),
+            ),
         )
 
     resp = fetch.fetch(
         "https://example.com/",
-        max_bytes=50,
-        allow_truncate=True,
-        resolver=_public_v6_and_v4,
-        connect_fn=lambda *a: FakeResponse(200, payload),
+        policy=fetch.BodyPolicy(max_bytes=50, allow_truncate=True),
+        env=fetch.FetchEnv(
+            resolver=_public_v6_and_v4,
+            connect_fn=lambda *a: FakeResponse(200, payload),
+        ),
     )
     assert resp.truncated is True
     assert resp.body == b"x" * 50
@@ -225,10 +241,12 @@ def test_fetch_checks_allowed_content_types():
     with pytest.raises(fetch.FetchError, match="content-type"):
         fetch.fetch(
             "https://example.com/file.bin",
-            allowed_content_types=("text/html",),
-            resolver=_public_v6_and_v4,
-            connect_fn=lambda *a: FakeResponse(
-                200, b"binary", {"Content-Type": "application/octet-stream"}
+            policy=fetch.BodyPolicy(allowed_content_types=("text/html",)),
+            env=fetch.FetchEnv(
+                resolver=_public_v6_and_v4,
+                connect_fn=lambda *a: FakeResponse(
+                    200, b"binary", {"Content-Type": "application/octet-stream"}
+                ),
             ),
         )
 
@@ -239,7 +257,9 @@ def test_fetch_enforces_timeout():
         fetch.fetch(
             "https://example.com/",
             timeout=4.0,
-            resolver=_public_v6_and_v4,
-            connect_fn=lambda *a: FakeResponse(),
-            clock=lambda: next(ticks),
+            env=fetch.FetchEnv(
+                resolver=_public_v6_and_v4,
+                connect_fn=lambda *a: FakeResponse(),
+                clock=lambda: next(ticks),
+            ),
         )

@@ -189,8 +189,10 @@ def _fetch_oembed(url: str, fetcher: Callable[..., fetch.Response]) -> LinkTitle
         resp = fetcher(
             endpoint,
             accept="application/json",
-            max_bytes=OEMBED_MAX_BYTES,
-            allowed_content_types=("application/json", "text/javascript"),
+            policy=fetch.BodyPolicy(
+                max_bytes=OEMBED_MAX_BYTES,
+                allowed_content_types=("application/json", "text/javascript"),
+            ),
         )
     except fetch.FetchError:
         return None
@@ -222,9 +224,11 @@ def _fetch_html(url: str, fetcher: Callable[..., fetch.Response]) -> LinkTitle |
         resp = fetcher(
             url,
             accept="text/html, application/xhtml+xml;q=0.9",
-            max_bytes=HTML_MAX_BYTES,
-            allow_truncate=True,
-            allowed_content_types=("text/html", "application/xhtml+xml"),
+            policy=fetch.BodyPolicy(
+                max_bytes=HTML_MAX_BYTES,
+                allow_truncate=True,
+                allowed_content_types=("text/html", "application/xhtml+xml"),
+            ),
         )
     except fetch.FetchError:
         return None

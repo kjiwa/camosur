@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Breaking for code that imports camosur: `Persona` is imported from `brain.persona` (was `brain.config`), and `runner.config` takes `env`, `ollama_probe` and `aws_probe` as one `probes=Probes(...)` argument.
+- Breaking for code that imports camosur: `Persona` is imported from `brain.persona` (was `brain.config`), and `runner.config` takes `env`, `ollama_probe` and `aws_probe` as one `probes=Probes(...)` argument. `brain.fetch.fetch` takes `max_bytes`, `allow_truncate` and `allowed_content_types` as `policy=BodyPolicy(...)`, and `resolver`, `connect_fn` and `clock` as `env=FetchEnv(...)`.
 
 ## 0.5.2
 
