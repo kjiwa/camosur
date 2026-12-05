@@ -4,6 +4,7 @@ Sections carry counts, states and times only: never message text, nicks, masks o
 person keys.
 """
 
+import re
 from collections import Counter
 from datetime import datetime
 
@@ -16,6 +17,7 @@ from brain.transport import fold as casefold
 from shared.keys import chan_pk, iso
 
 ACTIVITY_DAYS = 7
+_CLOSING_LINK = re.compile(r"Closing Link:.*\((.*)\)\s*")
 
 
 def build(
@@ -72,11 +74,41 @@ def _stored_row(label: str, stored: str, caption: str) -> dict:
 
 
 def presence(store: Store, config: Config, now: float, local: datetime) -> dict:
+    section = {"title": "Presence", "rows": []}
     for act in activities.ACTIVITIES:
         hook = getattr(act, "presence_section", None)
         if hook:
-            return hook(store, config, now, local)
-    return {"title": "Presence", "rows": []}
+            section = hook(store, config, now, local)
+            break
+    links = [_link_row(store, config, name) for name in config.networks]
+    rows = [*section["rows"], *(row for row in links if row)]
+    return {**section, "rows": rows}
+
+
+def _server_reason(error: str) -> str:
+    """The reason in a `Closing Link:` line; the line also names the bot's host and address."""
+    closing = _CLOSING_LINK.fullmatch(error)
+    return closing[1] if closing else error
+
+
+def _link_row(store: Store, config: Config, network: str) -> dict | None:
+    link = store.link(network)
+    if not link:
+        return None
+    label = f"{network} link" if len(config.networks) > 1 else "Link"
+    caption = f"Connection to the {network} server"
+    if link["connected"]:
+        return {"label": label, "value": "connected", "caption": caption}
+    since = _clock(
+        local_time(config, datetime.fromisoformat(link["since"]).timestamp())
+    )
+    if link["error"]:
+        caption += f'; server said: "{_server_reason(link["error"])}"'
+    return {
+        "label": label,
+        "value": f"disconnected since {since}",
+        "caption": caption,
+    }
 
 
 def _share(spent: float, cap: float) -> str:

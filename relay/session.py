@@ -74,6 +74,7 @@ class Session(irc.Client):
     def on_welcome(self, msg: message.Message) -> None:
         super().on_welcome(msg)
         self.relay.set_connected(self.network.name, True)
+        self.relay.emit_link(self.network.name, True)
 
     def nick_changed(self, nick: str) -> None:
         self.relay.emit_nick(self.network.name, nick)

@@ -705,3 +705,42 @@ def test_nick_changed_fires_on_fallback_welcome_and_self_rename():
             await wait_for(lambda: client.nick_changes == ["camosur_", "Guest123"])
 
     scenario(body)
+
+
+async def run_until_eof(server, *lines):
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.port)
+    client = Recorder(reader, writer, asyncio.Event())
+    task = asyncio.create_task(client.run())
+    try:
+        await server.until(lambda: server.welcomed)
+        for line in lines:
+            server.send(line)
+        server.writer.close()
+        with pytest.raises(ConnectionError) as raised:
+            await asyncio.wait_for(task, 3)
+    finally:
+        await server.stop()
+    return str(raised.value)
+
+
+def test_a_server_error_reason_rides_the_eof_and_is_logged(caplog):
+    reason = "Closing Link: bot[192.0.2.1] (G-lined: test reason)"
+
+    async def body():
+        return await run_until_eof(FakeServer(), f"ERROR :{reason}")
+
+    caplog.set_level("INFO", logger="camosur.irc")
+    assert scenario_result(body) == reason
+    assert f"server error reason={reason}" in caplog.text
+
+
+def test_a_plain_eof_raises_the_closed_message():
+    async def body():
+        return await run_until_eof(FakeServer())
+
+    assert scenario_result(body) == irc.CLOSED
+
+
+def scenario_result(coroutine):
+    return asyncio.run(coroutine())

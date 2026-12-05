@@ -5,6 +5,7 @@ from brain.store.common import LOCK_SECONDS, LockBusy, strip
 from shared.keys import (
     BUDGET_KEY,
     COMMANDS_KEY,
+    LINK_SK,
     NICK_SK,
     RUNTIME_KEY,
     net_pk,
@@ -51,6 +52,9 @@ class State(Base):
     def active_nick(self, network: str) -> str | None:
         item = self.db.get(net_pk(network), NICK_SK)
         return item.get("nick") if item else None
+
+    def link(self, network: str) -> dict:
+        return strip(self.db.get(net_pk(network), LINK_SK))
 
     def commands(self) -> tuple[str, ...]:
         """Public activity command triggers published for the relay."""

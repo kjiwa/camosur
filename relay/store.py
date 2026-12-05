@@ -4,13 +4,16 @@ import sqlite3
 import time
 from collections.abc import Callable
 
+from camosur.irc import CLOSED
 from shared.keys import (
     CHAN_PREFIX,
     COMMANDS_KEY,
+    LINK_SK,
     NICK_SK,
     OUTBOX,
     ctcp_sk,
     event_sk,
+    iso,
     net_pk,
     outbox_due_bound,
 )
@@ -46,6 +49,23 @@ class Store:
 
     def put_nick(self, network: str, nick: str) -> None:
         self.db.put(net_pk(network), NICK_SK, {"nick": nick})
+
+    def put_link(self, network: str, connected: bool, error: str, epoch: float) -> None:
+        """A silent close keeps the stored reason: a G-line is followed by bare EOFs."""
+        pk = net_pk(network)
+        stored = self.db.get(pk, LINK_SK) or {}
+        if (
+            not connected
+            and error == CLOSED
+            and stored.get("connected") is False
+            and stored.get("error")
+        ):
+            return
+        self.db.put(
+            pk,
+            LINK_SK,
+            {"connected": connected, "since": iso(epoch), "error": error},
+        )
 
     def commands(self) -> tuple[str, ...]:
         """Public activity command triggers published by the brain."""

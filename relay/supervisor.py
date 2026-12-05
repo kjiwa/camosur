@@ -17,6 +17,12 @@ from shared.events import Event
 LOG = logging.getLogger("relay")
 QUEUE_MAXSIZE = 1000
 
+
+def peer_of(writer: asyncio.StreamWriter) -> str:
+    peer = writer.get_extra_info("peername")
+    return str(peer[0]) if peer else "unknown"
+
+
 Opener = Callable[
     [NetworkConfig, str], Awaitable[tuple[asyncio.StreamReader, asyncio.StreamWriter]]
 ]
@@ -96,6 +102,9 @@ class Relay:
     def emit_nick(self, network: str, nick: str) -> None:
         self._enqueue(("nick", network, nick))
 
+    def emit_link(self, network: str, connected: bool, error: str = "") -> None:
+        self._enqueue(("link", network, connected, error, time.time()))
+
     async def run(self) -> int:
         background = [
             asyncio.create_task(self.write_events()),
@@ -138,6 +147,8 @@ class Relay:
             self.store.put_ctcp(*item[1:])
         elif item[0] == "nick":
             self.store.put_nick(*item[1:])
+        elif item[0] == "link":
+            self.store.put_link(*item[1:])
         else:
             self.store.put_members(*item[1:])
 
@@ -186,14 +197,21 @@ class Relay:
                 reader, writer = await asyncio.wait_for(
                     self.opener(network, host), timing.connect_timeout
                 )
-                LOG.info("connected network=%s host=%s", network.name, host)
+                LOG.info(
+                    "connected network=%s host=%s peer=%s",
+                    network.name,
+                    host,
+                    peer_of(writer),
+                )
                 await Session(self, network, reader, writer).run()
             except (OSError, ValueError) as error:
                 LOG.warning(
-                    "session ended network=%s error=%s",
+                    "session ended network=%s error=%s detail=%s",
                     network.name,
                     type(error).__name__,
+                    error,
                 )
+                self.emit_link(network.name, False, str(error) or type(error).__name__)
             if self.stop.is_set():
                 return
             if time.monotonic() - started > timing.stable:
