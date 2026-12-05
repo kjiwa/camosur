@@ -11,14 +11,18 @@ from brain.west_marches.table import srd
 from brain.west_marches.town import TownError
 
 
-def _in_town(ctx: Context) -> tuple[str, Character]:
-    campaign = campaign_of(ctx)
-    found = character(ctx, campaign)
+def _require_home(found: Character) -> None:
     if found.expedition is not None:
         raise CommandError(
             f"{found.name} is on expedition {found.expedition}; "
             "the town waits until the party returns"
         )
+
+
+def _in_town(ctx: Context) -> tuple[str, Character]:
+    campaign = campaign_of(ctx)
+    found = character(ctx, campaign)
+    _require_home(found)
     return campaign, found
 
 
@@ -42,8 +46,10 @@ def _save(ctx: Context, campaign: str, after: Character) -> None:
     audience=PLAYER,
 )
 def show(ctx: Context) -> list[str]:
-    campaign, _ = _in_town(ctx)
+    campaign = campaign_of(ctx)
     gs = campaign_store(ctx.store)
+    if gs.pc(campaign, ctx.sender):
+        _require_home(character(ctx, campaign))
     meta = gs.campaign(campaign)
     head = (
         f"{meta['town']}: inn {town.INN_CP} cp, temple {town.TEMPLE_CP} cp, "

@@ -6,6 +6,7 @@ import pytest
 
 from brain import llm
 from brain.config import Route
+from brain.outbox import COMMAND_STEP, outbox_epoch
 from brain.store import LOCK_SECONDS, LockBusy
 from brain.tests.conftest import logged
 from brain.tests.test_handler import (
@@ -30,6 +31,7 @@ from brain.tests.west_marches_support import (
 from brain.turn.people import observe
 from brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_session
 from brain.west_marches import expedition, gm
+from brain.west_marches.activity import WEST_MARCHES
 from brain.west_marches.characters import Character
 from brain.west_marches.store import campaign_store
 from shared.keys import iso
@@ -81,12 +83,15 @@ def test_a_turn_runs_tools_saves_them_and_queues_the_guarded_narration(
 
     session = turn(west_marches_app, feed, bedrock, (ALICE, "I sneak past the guard"))
 
-    assert [i["text"] for i in outbox(db)] == ["You slip past the sleeping guard."]
-    assert outbox(db)[0]["target"] == "#lobby"
+    ledger, story = [i["text"] for i in outbox(db)]
+    assert ledger.startswith("Result: alice Stealth: d20 ")
+    assert story == "You slip past the sleeping guard."
+    assert {i["target"] for i in outbox(db)} == {"#lobby"}
     (log,) = campaign_store(west_marches_app.store).expedition(CAMPAIGN, exp.id).log
     assert log.startswith("alice Stealth: d20 ")
     assert len(bedrock.guard_requests) == 1
-    assert "west_marches turn rounds=2 tools=1 lines=1 result=ok" in logged(caplog)
+    assert "Result:" not in str(bedrock.guard_requests)
+    assert "west_marches turn rounds=2 tools=1 lines=2 result=ok" in logged(caplog)
     assert west_marches_app.store.pk_state(PK)["answered"] == session.recent[-1]["sk"]
 
 
@@ -131,7 +136,7 @@ def test_a_drop_from_the_guard_retries_then_falls_back_to_summary(
     assert "result=fallback" in logged(caplog)
 
 
-def test_at_most_four_lines_go_out(west_marches_app, feed, db, clock):
+def test_at_most_two_story_lines_go_out(west_marches_app, feed, db, clock):
     start(west_marches_app, clock)
     bedrock = ScriptedBedrock(
         says("\n".join(["one", "two", "three", "four", "five", "six"]))
@@ -139,7 +144,7 @@ def test_at_most_four_lines_go_out(west_marches_app, feed, db, clock):
 
     turn(west_marches_app, feed, bedrock, (ALICE, "I open the door"))
 
-    assert [i["text"] for i in outbox(db)] == ["one", "two", "three", "four"]
+    assert [i["text"] for i in outbox(db)] == ["one", "two"]
 
 
 def test_no_budget_makes_no_call_and_changes_nothing(
@@ -192,7 +197,10 @@ def test_ending_the_expedition_brings_the_party_home_with_a_journal_entry(
     )
     (entry,) = campaign_store(west_marches_app.store).journal(CAMPAIGN, 5)
     assert entry["expedition"] == exp.id
-    assert [i["text"] for i in outbox(db)] == ["Back to town."]
+    assert [i["text"] for i in outbox(db)] == [
+        "Result: the expedition ends; the party heads home",
+        "Back to town.",
+    ]
 
 
 def test_the_gm_never_sees_life_notes_but_the_guard_does(
@@ -302,7 +310,72 @@ def test_a_turn_that_lost_its_lock_saves_and_sends_nothing(
     assert outbox(db) == []
 
 
-def test_west_marches_lines_are_not_held_to_the_hourly_allowance(
+def test_model_written_text_stays_out_of_the_ledger_but_reaches_the_redraft(
+    west_marches_app, feed, db, clock
+):
+    start(west_marches_app, clock)
+    bedrock = ScriptedBedrock(
+        calls(("roll", {"dice": "1d4", "reason": "ZZMARKER"})),
+        says("Roll well."),
+        says("It lands."),
+        guard="DROP: bad",
+    )
+
+    turn(west_marches_app, feed, bedrock, (ALICE, "I open the door"))
+
+    (ledger,) = [i["text"] for i in outbox(db)]
+    assert ledger.startswith("Result: roll 1d4: ") and "ZZMARKER" not in ledger
+    assert "ZZMARKER" in str(bedrock.requests[-1]["messages"])
+
+
+def alice_hp(app):
+    return Character.from_item(campaign_store(app.store).pc(CAMPAIGN, "alice")).hp
+
+
+def test_a_lock_lost_during_the_story_keeps_the_ledger_and_never_replays_the_tools(
+    west_marches_app, feed, db, clock
+):
+    start(west_marches_app, clock)
+    hurt = ("damage", {"pc": "alice", "dice": "1d4"})
+    bedrock = ScriptedBedrock(
+        calls(hurt), says("A bolt strikes you."), guard="DROP: bad"
+    )
+    store = west_marches_app.store
+    renew = store.renew_lock
+    renewals = {"n": 0}
+
+    def stolen(pk, holder):
+        renewals["n"] += 1
+        if renewals["n"] == 3:
+            clock.now += LOCK_SECONDS + 1
+            store.acquire_lock(pk, "other")
+        return renew(pk, holder)
+
+    store.renew_lock = stolen
+    full = alice_hp(west_marches_app)
+
+    with pytest.raises(LockBusy):
+        turn(west_marches_app, feed, bedrock, (ALICE, "I open the door"))
+
+    store.renew_lock = renew
+    store.release_lock(PK, "other")
+    after_turn = alice_hp(west_marches_app)
+    assert after_turn < full
+    assert [i["text"] for i in outbox(db)][0].startswith("Result: alice takes ")
+    assert len(outbox(db)) == 1
+    assert store.pk_state(PK)["answered"] != ""
+
+    again = ScriptedBedrock(calls(hurt), says("Again."))
+    llm.use(again)
+    later = open_session(west_marches_app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
+    store.acquire_lock(PK, "test")
+    later.holder = "test"
+    WEST_MARCHES.tick(later)
+    assert again.requests == []
+    assert alice_hp(west_marches_app) == after_turn
+
+
+def test_every_line_of_a_turn_is_queued_at_command_spacing(
     west_marches_app, feed, db, clock
 ):
     west_marches_app.config = replace(
@@ -310,11 +383,19 @@ def test_west_marches_lines_are_not_held_to_the_hourly_allowance(
         budget=replace(west_marches_app.config.budget, lines_per_hour=1),
     )
     start(west_marches_app, clock)
-    bedrock = ScriptedBedrock(says("one\ntwo\nthree\nfour"))
-    turn(west_marches_app, feed, bedrock, (ALICE, "I open the door"))
-    stamps = [i["sk"] for i in outbox(db)]
-    assert len(stamps) == 4
-    assert stamps[-1] < iso(clock.now + 120)
+    bedrock = ScriptedBedrock(
+        calls(
+            ("check", {"pc": "alice", "test": "Stealth", "dc": 10}),
+            ("check", {"pc": "alice", "test": "Athletics", "dc": 10}),
+        ),
+        says("one\ntwo\nthree"),
+    )
+    session = turn(west_marches_app, feed, bedrock, (ALICE, "I open the door"))
+    offsets = [outbox_epoch(i["sk"]) - session.now for i in outbox(db)]
+    assert len(offsets) == 4
+    assert offsets == pytest.approx([COMMAND_STEP * n for n in range(4)], abs=1e-3)
+    assert [i["text"][:7] for i in outbox(db)][:2] == ["Result:"] * 2
+    assert [i["sk"] for i in session.queued] == [i["sk"] for i in outbox(db)]
 
 
 def test_west_marches_reply_unwraps_inline_nick_brackets(
@@ -328,7 +409,7 @@ def test_west_marches_reply_unwraps_inline_nick_brackets(
     ]
 
 
-def test_provider_filter_redrafts_and_falls_back_to_tool_summary(
+def test_provider_filter_redrafts_and_sends_the_ledger_alone(
     west_marches_app, feed, db, clock, caplog
 ):
     caplog.set_level(logging.INFO, logger="brain")
@@ -367,23 +448,24 @@ def test_provider_filter_redrafts_and_falls_back_to_tool_summary(
     heard = [h for h in observe(session, session.recent) if h.who.handle in PARTY]
     gm.turn(session, heard)
 
-    lines = [i["text"] for i in outbox(db)]
-    assert len(lines) == 1
-    assert "Athletics" in lines[0]
+    (line,) = [i["text"] for i in outbox(db)]
+    assert line.startswith("Result: alice Athletics: d20 ")
     assert "result=fallback" in logged(caplog)
 
 
-def test_hp_change_appends_code_status_line(west_marches_app, feed, db, clock):
+def test_hp_change_is_in_the_ledger_line_before_the_story(
+    west_marches_app, feed, db, clock
+):
     start(west_marches_app, clock)
     bedrock = ScriptedBedrock(
         calls(("damage", {"pc": "alice", "dice": "1d4", "damage_type": "slashing"})),
         says("The trap slices across Alice."),
     )
     turn(west_marches_app, feed, bedrock, (ALICE, "I step on the plate"))
-    lines = [i["text"] for i in outbox(db)]
-    assert lines[0] == "The trap slices across alice."
-    assert len(lines) == 2
-    assert "/12 hp" in lines[1] and lines[1].startswith("alice ")
+    ledger, story = [i["text"] for i in outbox(db)]
+    assert ledger.startswith("Result: alice takes ")
+    assert " slashing; alice hp " in ledger and ledger.endswith("/12")
+    assert story == "The trap slices across alice."
 
 
 def test_talk_resolves_account_handle(west_marches_app, feed, db, clock):
@@ -431,8 +513,10 @@ def test_dying_speaker_gets_one_code_rolled_death_save_per_turn(
     refusal = bedrock.requests[1]["messages"][2]["content"][0]["toolResult"]
     assert refusal["status"] == "error"
     assert "already" in refusal["content"][0]["text"]
-    lines = [i["text"] for i in outbox(db)]
-    assert any("0/12 hp" in line or "1/12 hp" in line for line in lines)
+    (ledger, story) = [i["text"] for i in outbox(db)]
+    assert ledger.startswith("Result: alice death save ")
+    assert "alice hp 0/12 dying" in ledger or "alice hp 1/12" in ledger
+    assert story == "alice clings to life."
 
 
 def test_west_marches_narration_restores_canonical_nick_case(
@@ -444,3 +528,173 @@ def test_west_marches_narration_restores_canonical_nick_case(
 
     lines = [i["text"] for i in outbox(db)]
     assert lines == ["bob, watch the door."]
+
+
+def test_the_redraft_sees_every_successful_result_and_keeps_the_system_prompt(
+    west_marches_app, feed, db, clock
+):
+    start(west_marches_app, clock)
+    bedrock = ScriptedBedrock(
+        calls(
+            ("check", {"pc": "alice", "test": "Stealth", "dc": 10}),
+            ("check", {"pc": "bob", "test": "Stealth", "dc": 10}),
+            ("check", {"pc": "alice", "test": "Nonsense", "dc": 10}),
+        ),
+        says("Roll well."),
+        says("Better."),
+        guard="DROP: bad joke",
+    )
+
+    turn(west_marches_app, feed, bedrock, (ALICE, "I sneak past the guard"))
+
+    first, _, redraft = bedrock.requests
+    results = bedrock.requests[1]["messages"][2]["content"]
+    ok_lines = [
+        r["toolResult"]["content"][0]["text"]
+        for r in results
+        if r["toolResult"]["status"] != "error"
+    ]
+    assert len(ok_lines) == 1
+    assert redraft["system"] == first["system"]
+    assert "toolConfig" not in redraft
+    first_user, prior, note = redraft["messages"]
+    assert first_user["role"] == "user"
+    (block,) = first_user["content"]
+    assert block["text"].startswith(first["messages"][0]["content"][0]["text"])
+    assert "Results this turn:" in block["text"]
+    assert all(line in block["text"] for line in ok_lines)
+    assert all(set(b) == {"text"} for m in redraft["messages"] for b in m["content"])
+    assert "bad joke" in note["content"][0]["text"]
+
+
+def test_a_redraft_after_a_turn_with_no_results_adds_nothing(
+    west_marches_app, feed, db, clock
+):
+    start(west_marches_app, clock)
+    bedrock = ScriptedBedrock(says("Roll well."), says("Better."), guard="DROP: bad")
+
+    turn(west_marches_app, feed, bedrock, (ALICE, "I open the door"))
+
+    first, redraft = bedrock.requests
+    assert redraft["messages"][0] == first["messages"][0]
+    assert "Results this turn" not in str(redraft)
+
+
+CHECK = ("check", {"pc": "alice", "test": "Stealth", "dc": 10})
+LEDGER = "Result: alice Stealth: d20 "
+
+
+def sent(db):
+    return [i["text"] for i in outbox(db)]
+
+
+def test_the_ledger_is_sent_in_call_order_before_the_story(
+    west_marches_app, feed, db, clock
+):
+    start(west_marches_app, clock)
+    bedrock = ScriptedBedrock(
+        calls(
+            CHECK,
+            ("check", {"pc": "alice", "test": "Nonsense", "dc": 10}),
+            ("check", {"pc": "bob", "test": "dex save", "dc": 10}),
+        ),
+        says("The guard sleeps on."),
+    )
+    turn(west_marches_app, feed, bedrock, (ALICE, "I sneak past the guard"))
+    first, second, story = sent(db)
+    assert first.startswith(LEDGER)
+    assert second.startswith("Result: bob dex save: d20 ")
+    assert story == "The guard sleeps on."
+
+
+def test_a_guard_drop_then_a_redraft_sends_the_ledger_once_then_the_redraft(
+    west_marches_app, feed, db, clock
+):
+    start(west_marches_app, clock)
+    bedrock = ScriptedBedrock(calls(CHECK), says("Roll well."), says("You slip by."))
+    answers = iter(["DROP: no", "KEEP"])
+    original = bedrock.converse
+
+    def converse(**request):
+        if request["modelId"] == "model.g":
+            bedrock.guard = next(answers)
+        return original(**request)
+
+    bedrock.converse = converse
+    turn(west_marches_app, feed, bedrock, (ALICE, "I sneak past the guard"))
+    ledger, story = sent(db)
+    assert ledger.startswith(LEDGER) and story == "You slip by."
+
+
+def test_an_empty_reply_sends_the_ledger(west_marches_app, feed, db, clock):
+    start(west_marches_app, clock)
+    bedrock = ScriptedBedrock(calls(CHECK), says(""), says(""))
+    turn(west_marches_app, feed, bedrock, (ALICE, "I sneak past the guard"))
+    (ledger,) = sent(db)
+    assert ledger.startswith(LEDGER)
+
+
+def test_a_narration_that_stays_empty_after_the_redraft_sends_only_the_ledger(
+    west_marches_app, feed, db, clock
+):
+    start(west_marches_app, clock)
+    bedrock = ScriptedBedrock(
+        calls(CHECK), says("Roll well."), says("Still bad."), guard="DROP: bad"
+    )
+    turn(west_marches_app, feed, bedrock, (ALICE, "I sneak past the guard"))
+    (ledger,) = sent(db)
+    assert ledger.startswith(LEDGER)
+
+
+def test_a_turn_with_no_ledger_and_no_story_says_the_state_is_unchanged(
+    west_marches_app, feed, db, clock
+):
+    start(west_marches_app, clock)
+    bedrock = ScriptedBedrock(says(""), says(""))
+    turn(west_marches_app, feed, bedrock, (ALICE, "I open the door"))
+    (line,) = sent(db)
+    assert "state unchanged" in line
+
+
+def test_a_failed_call_is_not_in_the_ledger(west_marches_app, feed, db, clock):
+    start(west_marches_app, clock)
+    bedrock = ScriptedBedrock(
+        calls(("check", {"pc": "alice", "test": "Nonsense", "dc": 10})),
+        says("Nothing happens."),
+    )
+    turn(west_marches_app, feed, bedrock, (ALICE, "I try"))
+    assert sent(db) == ["Nothing happens."]
+
+
+def test_a_move_ledger_line_says_where_the_party_went(
+    west_marches_app, feed, db, clock
+):
+    start(west_marches_app, clock)
+    bedrock = ScriptedBedrock(calls(("move", {"direction": "e"})), says("Onward."))
+    turn(west_marches_app, feed, bedrock, (ALICE, "we go east"))
+    ledger, _ = sent(db)
+    assert ledger.startswith("Result: moved e to 1,0: ")
+
+
+def test_a_second_attack_in_one_reply_is_refused_and_not_in_the_ledger(
+    west_marches_app, feed, db, clock
+):
+    exp = start(west_marches_app, clock)
+    gs = campaign_store(west_marches_app.store)
+    gs.save_expedition(
+        CAMPAIGN,
+        replace(exp, foes=({"id": "ogre-1", "name": "Ogre", "hp": 59, "hp_max": 59},)),
+        {},
+    )
+    swing = (
+        "attack",
+        {"pc": "alice", "weapon": "Longsword", "foe": "ogre-1"},
+    )
+    bedrock = ScriptedBedrock(calls(swing, swing), says("Steel rings."))
+    turn(west_marches_app, feed, bedrock, (ALICE, "I hit it twice"))
+    ledger, story = sent(db)
+    assert ledger.startswith("Result: alice Longsword vs ogre-1")
+    assert story == "Steel rings."
+    refusal = bedrock.requests[1]["messages"][2]["content"][1]["toolResult"]
+    assert refusal["status"] == "error"
+    assert "no action left" in refusal["content"][0]["text"]

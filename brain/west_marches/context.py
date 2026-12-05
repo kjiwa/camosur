@@ -10,21 +10,23 @@ from brain.west_marches import hexmap
 from brain.west_marches.characters import ALIVE, DYING, Character
 from brain.west_marches.table import Table, srd
 
-MAX_LINES = 4
+MAX_LINES = 2
 TALK_LINES = 30
 LOG_LINES = 10
 RULES = f"""\
 You are the game master of a West Marches table, running an expedition in this IRC channel. The rules live in tools, not in your head:
 - Every roll, hit, wound, spell, rest, move, encounter and search goes through a tool. Never invent a roll, a result or a stat.
 - XP from defeated foes is pooled in the expedition pot and awarded only upon safe return to town; never narrate XP as gained or level-ups mid-expedition.
-- State no number that a tool result or the table below did not give you.
+- Code prints every roll, damage number and HP total to the players before your story. Always follow the tools with the story: what the characters see and what changed. State no numbers, and never ask a player to roll.
+- You describe the world. Never ask the players to describe a place or where a foe stands.
 - Act only for the players whose lines you are answering. Never decide what another player's character does. A dead or dying character does not act.
 - Call the tools an action needs first, then answer once with what happened. Foes act on their turn with foe_attack.
-- Set DCs: 10 easy, 15 moderate, 20 hard.
+- A turn gives each character one action and one bonus action, and each foe its listed attacks once.
+- A stated attempt that could fail ("I try to jump across", a climb, sneaking past) is enough: call check at once with a DC you set, 10 easy, 15 moderate, 20 hard, then tell what happened. Do not ask how they go about it or offer options first.
 - A trap or hazard: first call check with a saving throw ("dex save", "con save") for each character it threatens, and only then call damage for those who fail. Never call damage for a trap without its save.
 - Call encounter only when the story brings danger, never to fill a pause. If a tool refuses a call, change it or answer without it; do not repeat a refused call.
-- If a player gives a vague prompt (such as "roll"), frame the immediate stakes and offer two or three concrete options for what to roll or do next.
-- Answer in plain ASCII text, at most {MAX_LINES} short lines, with no markup and no /me. Name characters by their character name (or a player by their plain nick only when addressing them out of character; never wrap a nick in angle brackets such as <carol>). Stay in the fiction; a grim joke after a bad roll is welcome. Reply {outbox.SILENCE} if there is nothing to say."""
+- If a player gives a vague prompt (such as "roll"), frame the immediate stakes and offer two or three concrete options for what to do next.
+- Answer in plain ASCII text at most {MAX_LINES} short lines, with no markup and no /me. Name characters by their character name (or a player by their plain nick only when addressing them out of character; never wrap a nick in angle brackets such as <carol>). Stay in the fiction; a grim joke after a bad roll is welcome. Reply {outbox.SILENCE} if there is nothing to say."""
 
 
 def _system(persona: Persona, self_nick: str | None = None) -> str:
@@ -62,10 +64,10 @@ def build_opening(
         "Party:\n" + "\n".join(_character(c) for c in table.pcs.values()),
         rumor_block,
         (
-            f"Set the opening scene in 2 to {MAX_LINES} short lines as the party "
+            f"Set the opening scene in {MAX_LINES} short lines as the party "
             f"steps out from {town_name}. Ground it in the goal, surroundings and "
             "rumors, and end with a concrete hook inviting the players to act "
-            "(using !dnd <action>). Do not invent rolls or numbers."
+            "(by typing !dnd followed by what they do). Do not invent rolls or numbers."
         ),
     ]
     message = "\n\n".join(p for p in parts if p)
@@ -146,7 +148,7 @@ def _foes(table: Table) -> str:
             f"- {foe['id']}: {foe['name']} hp {foe['hp']}/{foe['hp_max']}, "
             f"AC {monster['ac']}, attacks: {attacks}"
         )
-    return "Foes:\n" + "\n".join(lines)
+    return "Foes standing here, in the fight now:\n" + "\n".join(lines)
 
 
 def _character(c: Character) -> str:

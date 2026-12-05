@@ -5,6 +5,16 @@
 - Breaking: the West Marches package is `brain/west_marches` (was `brain/game`), and its model route, activity entry point and guard cue are named `west_marches` (were `game`). Rename `routes.game` to `routes.west_marches` in the configuration.
 - Breaking: a campaign always plays on the `west_marches` route. `campaign create` takes no route argument and refuses when that route is missing or does not speak.
 - Eval cases that name an unknown route or cue fail at load.
+- Added `!dnd status`, which bare `!dnd` also runs: the campaign, the sender's character, their last expedition and the newest journal entries, and one `Next:` line of commands from their stored state. Anyone may run it, including a sender whose hostmask is not registered.
+- `!dnd help` answers in the channel, not as a NOTICE. A `!dnd` line while no expedition runs, or from outside the party, now gets a refusal followed by the sender's `Next:` line.
+- `!dnd status`, `map`, `journal`, `town` and `expedition list` work without a character; commands that act as a character still ask for one.
+- `person forget` and `person rm` list the characters they deleted and the expeditions they ended.
+- `!dnd character new` replaces a dead character once its player is in no proposed or active expedition; while still in one it points to `!dnd expedition leave`. `Next:` lines for a dead character, a waiting expedition and a player in town name the commands to run, and the leader's character by name.
+- The leader of a proposed expedition can start it with `!dnd expedition start`; the owner still can start any. `!dnd status` says where the sender stands in an open expedition, and a `!dnd` word that is not a command is quoted back when no expedition runs.
+- Every roll, hit, wound and result of a GM turn is printed by code as `Result:` lines before the story, which is at most two lines with no numbers of its own. The GM's `roll` reason and `damage` type are checked before they reach the channel (the type is one of the SRD damage types), and foe hit points read `id hp left/max`.
+- One action per turn: each character has one action and one bonus action (Action Surge adds an action, `attacks_per_action` sets the attacks in one), and a foe attacks once per turn, or once per entry of its multiattack. Refused calls come back to the GM as errors.
+- Game output is instant: every line of a GM turn, the opening scene and the timeout notice goes out at command spacing instead of typing pace.
+- Reply cleanup drops closing nick tags, list bullets, horizontal rules and a leading `<own nick>: `. A redrafted GM turn now sees the turn's dice results, and asks only for the revised lines.
 
 ## 0.4.1
 

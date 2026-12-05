@@ -1,6 +1,6 @@
 """The table a GM turn plays on: the active expedition, its party, the hexes and the dice."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 from random import Random
 
@@ -20,7 +20,8 @@ def srd() -> Srd:
 @dataclass(frozen=True)
 class Table:
     """One GM turn's state. `actors` are the handles whose lines are being answered,
-    `touched` the hexes to write back, `ending` set when the party should go home."""
+    `touched` the hexes to write back, `ending` set when the party should go home.
+    `acted` tallies what each actor and foe has spent this turn; it is not stored."""
 
     campaign: str
     seed: int
@@ -34,6 +35,7 @@ class Table:
     ending: bool = False
     moved: bool = False
     death_saved: frozenset[str] = frozenset()
+    acted: dict[tuple[str, str], int] = field(default_factory=dict)
 
 
 def load(

@@ -43,10 +43,13 @@ def test_tool_results_reach_the_next_call_and_change_the_table():
     )
     played, _ = play(bedrock, make(ScriptedRng(14)))
 
-    line = "roll 1d20 (door): 14 = 14"
+    public = "roll 1d20: 14 = 14"
+    line = f"{public} (door)"
     assert played.text == "It gives way."
-    assert [(c.name, c.ok, c.line) for c in played.calls] == [("roll", True, line)]
-    assert played.table.expedition.log == (line,)
+    assert [(c.name, c.ok, c.line, c.public) for c in played.calls] == [
+        ("roll", True, line, public)
+    ]
+    assert played.table.expedition.log == (public,)
     first, second = bedrock.requests
     assert first["toolConfig"]["tools"] == [llm._converse_tool(t) for t in tools.SPECS]
     assert second["messages"][1]["role"] == "assistant"
@@ -105,7 +108,7 @@ def test_no_budget_midway_keeps_what_the_tools_did():
 
 
 def test_a_number_nobody_gave_the_model_is_not_grounded():
-    played = gm.Call("roll", {}, True, "roll 1d20: 14 = 14")
+    played = gm.Call("roll", {}, True, "roll 1d20: 14 = 14", "roll 1d20: 14 = 14")
     known = gm.known_numbers("DC 15 is moderate", START, (played,))
     assert {"15", "14", "20", "1"} <= known
     assert gm.grounded("You roll 14 against DC 15.", known)

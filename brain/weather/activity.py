@@ -124,8 +124,8 @@ class Weather:
     def tick(self, session: Session) -> None:
         return None
 
-    def forget(self, store: Store, handle: str) -> None:
-        return None
+    def forget(self, store: Store, handle: str) -> list[str]:
+        return []
 
     def channel_note(self, session: Session) -> str:
         return ""

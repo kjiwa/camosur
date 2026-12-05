@@ -6,6 +6,7 @@ from brain.tests.commands_support import (
     ask,
     seen_at,
 )
+from brain.tests.west_marches_support import away, open_campaign
 from brain.west_marches import expedition
 from brain.west_marches.characters import build
 from brain.west_marches.srd import SRD_DIR, Srd
@@ -287,4 +288,38 @@ def test_a_nick_shared_by_two_people_is_ambiguous(store):
     reply = ask(store, "person forget robby|")
     assert reply == [
         '"robby|" matches bob, carol; use a handle, "person list" shows them'
+    ]
+
+
+def test_person_forget_reports_the_characters_and_expeditions_it_removed(store):
+    add_person(store, "ada", "*!~ada@198.51.100.9")
+    open_campaign(store)
+    away(store, 1.0, party=("ada",))
+    assert ask(store, "person forget ada") == [
+        "cleared notes, follow-ups, stats and characters for ada",
+        "ended expedition 0001 in west: nobody else was in it",
+        "deleted character ada in west",
+    ]
+    assert ask(store, "person forget ada") == [
+        "cleared notes, follow-ups, stats and characters for ada"
+    ]
+
+
+def test_person_rm_reports_what_it_removed_and_names_no_one_else(store):
+    add_person(store)
+    _pc_world(store)
+    assert ask(store, "person rm bob") == [
+        "removed bob and everything stored about them",
+        "deleted character Ada in open",
+        "deleted character Ada in shut",
+    ]
+
+
+def test_forgetting_one_of_two_ends_nothing_and_names_only_the_character(store):
+    add_person(store, "ada", "*!~ada@198.51.100.9")
+    open_campaign(store)
+    away(store, 1.0)
+    assert ask(store, "person forget ada") == [
+        "cleared notes, follow-ups, stats and characters for ada",
+        "deleted character ada in west",
     ]

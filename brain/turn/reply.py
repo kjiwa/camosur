@@ -15,7 +15,9 @@ from brain.turn.session import Session
 FILTER_REASON = "provider filter: describe harm without gore"
 _REDRAFT_NOTE = (
     "Your previous draft was rejected ({reason}). "
-    "Rewrite it now so it follows the rules while staying in character."
+    "Rewrite it now so it follows the rules while staying in character. "
+    "Reply with only the revised lines: no preamble, no markup, no horizontal rules, "
+    "no nick prefix."
 )
 
 
@@ -83,7 +85,11 @@ def converse(
             session, output, system, messages, scene, known_nicks, "", FILTER_REASON
         )
     drafted = outbox.parse_reply(
-        result.text, output.max_lines, output.narration, nicks=known_nicks
+        result.text,
+        output.max_lines,
+        output.narration,
+        nicks=known_nicks,
+        self_nick=session.nick,
     )
     screened = _screen_lines(drafted)
     if not screened:
@@ -126,7 +132,11 @@ def _retry_converse(
         LOG.info("reply retry filtered route=%s", output.route)
         return []
     drafted = outbox.parse_reply(
-        result.text, output.max_lines, output.narration, nicks=known_nicks
+        result.text,
+        output.max_lines,
+        output.narration,
+        nicks=known_nicks,
+        self_nick=session.nick,
     )
     screened = _screen_lines(drafted)
     return send(session, output, screened, scene)

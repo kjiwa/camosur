@@ -304,7 +304,7 @@ def test_load_activities_orders_entry_points_before_chat_and_skips_broken(
             pass
 
         def forget(self, store, handle):
-            pass
+            return []
 
         def channel_note(self, session):
             return ""

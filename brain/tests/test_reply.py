@@ -264,3 +264,38 @@ def test_build_prompt_uses_channel_timezone_and_calendars_precedence(app, feed, 
     )
     assert "Saturday, November 28, 2026, 13:00 local time" in system_override
     assert "Thanksgiving" not in system_override
+
+
+def test_the_redraft_note_asks_for_only_the_revised_lines():
+    note = shared._REDRAFT_NOTE.format(reason="rude").lower()
+    for wanted in (
+        "only the revised lines",
+        "no preamble",
+        "no markup",
+        "no horizontal rules",
+        "no nick prefix",
+    ):
+        assert wanted in note
+
+
+def test_a_reply_leaves_without_its_own_nick_prefix_or_bullet(app, feed, db):
+    feed.line(PK, ALICE, "camosur: how is it going?", ago=5)
+    session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
+    output = Output(
+        "banter", outbox.MAX_LINES, False, guard.PROMPT, outbox.CHAT_PACE, retry=True
+    )
+    text = f"- {session.nick}: doing well\n- really"
+    llm.use(
+        _ScriptedModel(
+            [
+                llm.Reply(text, 10, 5, "end_turn", (), text),
+                llm.Reply("KEEP", 10, 1, "end_turn", (), "KEEP"),
+            ]
+        )
+    )
+
+    lines = shared.converse(
+        session, output, "SYSTEM", [{"role": "user", "content": "hi"}], _scene(session)
+    )
+
+    assert [x.text for x in lines] == ["doing well", "really"]

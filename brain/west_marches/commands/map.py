@@ -1,9 +1,7 @@
 """the hex map"""
 
-from urllib.parse import quote
-
 from brain.commands.registry import PLAYER, Context
-from brain.west_marches import hexmap
+from brain.west_marches import guide, hexmap
 from brain.west_marches.commands import DND_REGISTRY
 from brain.west_marches.commands.play import campaign_of, my_expedition
 from brain.west_marches.expedition import ACTIVE
@@ -25,9 +23,5 @@ def show(ctx: Context) -> list[str]:
     meta = gs.campaign(campaign)
     town_name = meta.get("town", "town")
     lines = hexmap.summary(gs.hexes(campaign), here, town_name)
-    if ctx.config and getattr(ctx.config, "map", None):
-        network = str(meta.get("channel", "")).split("#", 1)[0] or ctx.network
-        lines.append(
-            f"Map: {ctx.config.map.url}/{quote(network, safe='')}/{quote(campaign, safe='')}/map.html"
-        )
-    return lines
+    url = guide.map_url(ctx.config, meta, campaign, ctx.network)
+    return [*lines, f"Map: {url}"] if url else lines

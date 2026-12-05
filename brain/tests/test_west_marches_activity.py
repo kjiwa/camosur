@@ -1,7 +1,14 @@
 # ruff: noqa: F401, F811
+import contextlib
+
+import pytest
+
 from brain import llm
 from brain.activities import ACTIVITIES
 from brain.chat import CHAT
+from brain.lines import sk_of
+from brain.outbox import COMMAND_STEP, outbox_epoch
+from brain.store import LockBusy
 from brain.tests.test_handler import (
     ALICE,
     PK,
@@ -19,12 +26,18 @@ from brain.tests.test_west_marches_turn import (
     start,
     west_marches_app,
 )
-from brain.tests.west_marches_support import ScriptedBedrock, away, open_campaign, says
+from brain.tests.west_marches_support import (
+    SRD,
+    ScriptedBedrock,
+    away,
+    open_campaign,
+    says,
+)
 from brain.turn.people import observe
 from brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_session
-from brain.west_marches import expedition
+from brain.west_marches import expedition, gm, guide
 from brain.west_marches.activity import WEST_MARCHES
-from brain.west_marches.characters import Character
+from brain.west_marches.characters import Character, build
 from brain.west_marches.store import campaign_store
 
 HOUR = 3600.0
@@ -56,15 +69,129 @@ def test_west_marches_runs_before_chat():
     assert ACTIVITIES.index(WEST_MARCHES) < chat_idx
 
 
-def test_dnd_help_replies_via_notice_to_sender(west_marches_app, feed, clock):
+def texts(db):
+    return [i["text"] for i in outbox(db)]
+
+
+def test_dnd_help_replies_in_the_channel_to_anyone(west_marches_app, feed, db, clock):
     open_campaign(west_marches_app.store)
     deliver(west_marches_app, feed.line(PK, ALICE, "!dnd help"))
-    deliver(west_marches_app, feed.line(PK, CAROL, "!dnd"))
-    queued = outbox(west_marches_app.store.db)
+    deliver(west_marches_app, feed.line(PK, CAROL, "!dnd help character"))
+    queued = outbox(db)
     assert queued
-    assert all(i["kind"] == "notice" for i in queued)
-    assert any(i["target"] == "alice" and "character:" in i["text"] for i in queued)
-    assert any(i["target"] == "carol" and "character:" in i["text"] for i in queued)
+    assert all(i["kind"] == "say" and i["target"] == "#lobby" for i in queued)
+    assert any("!dnd help <noun>" in i["text"] for i in queued)
+    assert any("!dnd character new" in i["text"] for i in queued)
+
+
+def test_bare_dnd_and_dnd_status_reply_in_the_channel(
+    west_marches_app, feed, db, clock
+):
+    open_campaign(west_marches_app.store)
+    deliver(west_marches_app, feed.line(PK, ALICE, "!dnd"))
+    first = outbox(db)
+    registered = [i["text"] for i in first]
+    deliver(west_marches_app, feed.line(PK, CAROL, "!dnd status"))
+    known = {i["sk"] for i in first}
+    guest = [i["text"] for i in outbox(db) if i["sk"] not in known]
+    assert registered[0] == "Campaign west: town Oakby, 0 hexes explored."
+    assert registered[1] == "You have no character yet."
+    assert registered[2].startswith("Next: !dnd character new")
+    assert guest == [
+        "Campaign west: town Oakby, 0 hexes explored.",
+        "Next: ask the owner to register your IRC hostmask (person add / mask add)",
+    ]
+    assert all(i["kind"] == "say" and i["target"] == "#lobby" for i in outbox(db))
+
+
+@pytest.mark.parametrize(
+    "text, word",
+    [
+        ("!dnd create JohnDoe Fighter Lightfoot Halfling", "create"),
+        ("!dnd start", "start"),
+        ("!dnd join 1", "join"),
+        ("!dnd Create", "Create"),
+        ("!dnd " + "x" * 50, "x" * 30),
+        ("!dnd \x02bold\x02 text", None),
+        ("!dnd caf\u00e9 now", None),
+        ("!dnd \x02 hi", None),
+    ],
+)
+def test_an_unrecognised_line_with_no_expedition_names_the_word_and_the_next_step(
+    west_marches_app, feed, db, clock, text, word
+):
+    open_campaign(west_marches_app.store)
+    deliver(west_marches_app, feed.line(PK, ALICE, text))
+    said = f'"{word}" is' if word else "that is"
+    assert texts(db) == [
+        f"alice: {said} not a command, and no expedition is running",
+        guide.next_step(west_marches_app.store, "west", "alice"),
+    ]
+    assert "!dnd character new" in texts(db)[1]
+
+
+def test_an_unrecognised_line_from_an_unknown_hostmask_asks_for_registration(
+    west_marches_app, feed, db, clock
+):
+    open_campaign(west_marches_app.store)
+    deliver(west_marches_app, feed.line(PK, CAROL, "!dnd start"))
+    assert texts(db) == [
+        'carol: "start" is not a command, and no expedition is running',
+        guide.next_step(west_marches_app.store, "west", None),
+    ]
+
+
+def test_a_sender_outside_the_party_gets_the_refusal_and_the_next_step(
+    west_marches_app, feed, db, clock
+):
+    exp = start(west_marches_app, clock)
+    db.put("MASK", "dave#1", {"handle": "dave", "mask": "*!*dave@192.0.2.1"})
+    deliver(west_marches_app, feed.line(PK, "dave!~dave@192.0.2.1", "!dnd I sneak in"))
+    assert texts(db) == [
+        f"dave: you are not in expedition {exp.id}",
+        guide.next_step(west_marches_app.store, "west", "dave"),
+    ]
+
+
+def test_each_outsider_in_one_batch_gets_their_own_refusal_and_next_step(
+    west_marches_app, feed, db, clock
+):
+    exp = start(west_marches_app, clock)
+    db.put("MASK", "dave#1", {"handle": "dave", "mask": "*!*dave@192.0.2.1"})
+    store = west_marches_app.store
+    dave = "dave!~dave@192.0.2.1"
+    deliver(
+        west_marches_app,
+        feed.line(PK, CAROL, "!dnd I sneak in", ago=5),
+        feed.line(PK, dave, "!dnd I peek", ago=4),
+        feed.line(PK, CAROL, "!dnd me too", ago=3),
+        feed.line(PK, dave, "!dnd and me", ago=2),
+    )
+    assert texts(db) == [
+        f"carol: you are not in expedition {exp.id}",
+        guide.next_step(store, "west", None),
+        f"dave: you are not in expedition {exp.id}",
+        guide.next_step(store, "west", "dave"),
+    ]
+
+
+def test_two_outsiders_with_no_expedition_each_get_their_own_lines(
+    west_marches_app, feed, db, clock
+):
+    open_campaign(west_marches_app.store)
+    db.put("MASK", "dave#1", {"handle": "dave", "mask": "*!*dave@192.0.2.1"})
+    store = west_marches_app.store
+    deliver(
+        west_marches_app,
+        feed.line(PK, CAROL, "!dnd hello", ago=5),
+        feed.line(PK, "dave!~dave@192.0.2.1", "!dnd hi", ago=4),
+    )
+    assert texts(db) == [
+        'carol: "hello" is not a command, and no expedition is running',
+        guide.next_step(store, "west", None),
+        'dave: "hi" is not a command, and no expedition is running',
+        guide.next_step(store, "west", "dave"),
+    ]
 
 
 def test_west_marches_claims_dnd_say_and_act_lines_and_leaves_unprefixed_to_chat(
@@ -207,7 +334,7 @@ def test_tick_ignores_a_channel_with_no_campaign(app, here):
 def test_forget_deletes_the_players_characters(app, here, clock):
     open_campaign(app.store)
     away(app.store, clock.now)
-    WEST_MARCHES.forget(app.store, "ada")
+    assert WEST_MARCHES.forget(app.store, "ada") == ["deleted character ada in west"]
     gs = campaign_store(app.store)
     assert gs.pc_campaigns("ada") == []
     assert gs.pc("west", "bob") != {}
@@ -216,13 +343,33 @@ def test_forget_deletes_the_players_characters(app, here, clock):
 def test_forget_brings_home_a_party_the_handle_was_alone_in(app, here, clock):
     open_campaign(app.store)
     exp = away(app.store, clock.now - 600, party=("ada",))
-    WEST_MARCHES.forget(app.store, "ada")
+    assert WEST_MARCHES.forget(app.store, "ada") == [
+        "ended expedition 0001 in west: nobody else was in it",
+        "deleted character ada in west",
+    ]
     gs = campaign_store(app.store)
     done = gs.expedition("west", exp.id)
     assert done.status == expedition.DONE
     assert done.party == ()
     (entry,) = gs.journal("west", 10)
     assert entry["author"] == "GM"
+
+
+def test_forget_ends_and_reports_a_proposal_the_handle_was_alone_in(app, here):
+    open_campaign(app.store)
+    gs = campaign_store(app.store)
+    gs.create_pc("west", "ada", build(SRD, "Ada", "Human", "Fighter").item())
+    gs.create_expedition("west", expedition.propose("", "ada", "find the tower", []))
+    assert WEST_MARCHES.forget(app.store, "ada") == [
+        "ended expedition 0001 in west: nobody else was in it",
+        "deleted character Ada in west",
+    ]
+    assert gs.expedition("west", "0001").status == expedition.DONE
+
+
+def test_forget_has_nothing_to_report_for_a_stranger(app, here):
+    open_campaign(app.store)
+    assert WEST_MARCHES.forget(app.store, "nobody") == []
 
 
 def test_forget_leaves_a_shared_expedition_active(app, here, clock):
@@ -248,6 +395,7 @@ def test_west_marches_actions_and_tick_run_while_camosur_is_away(
     assert [i["text"] for i in outbox(db)] == ["The door opens."]
 
     feed.line(PK, ALICE, "!dnd I look inside", ago=-1)
+    clock.now += 5
     WEST_MARCHES.tick(held(west_marches_app))
     assert [i["text"] for i in outbox(db)] == [
         "The door opens.",
@@ -307,3 +455,62 @@ def test_tick_replays_unanswered_dnd_commands_after_batch_failure(
     WEST_MARCHES.tick(sess)
     lines = [i["text"] for i in outbox(db)]
     assert any("journal" in line for line in lines)
+
+
+def test_the_opening_scene_follows_the_start_lines_at_command_spacing(
+    west_marches_app, feed, db, clock
+):
+    open_campaign(west_marches_app.store)
+    deliver(
+        west_marches_app,
+        feed.line(PK, ALICE, "!dnd character new Aldric Fighter Human"),
+    )
+    deliver(
+        west_marches_app, feed.line(PK, ALICE, "!dnd expedition propose Scout the mill")
+    )
+    known = {i["sk"] for i in outbox(db)}
+    llm.use(ScriptedBedrock(says("The mist curls off the gate.")))
+    deliver(west_marches_app, feed.line(PK, ALICE, "!dnd expedition start"))
+    new = [i for i in outbox(db) if i["sk"] not in known]
+    assert [i["text"] for i in new][-1] == "The mist curls off the gate."
+    assert len(new) == 3
+    now = west_marches_app.store.clock()
+    offsets = [outbox_epoch(i["sk"]) - now for i in new]
+    steps = [(b - a) for a, b in zip(offsets, offsets[1:], strict=False)]
+    assert steps == pytest.approx([COMMAND_STEP] * 2, abs=1e-3)
+    assert offsets[0] < 1
+
+
+def test_a_lock_lost_during_the_opening_scene_does_not_replay_the_start(
+    west_marches_app, feed, db, monkeypatch
+):
+    open_campaign(west_marches_app.store)
+    deliver(
+        west_marches_app,
+        feed.line(PK, ALICE, "!dnd character new Aldric Fighter Human"),
+    )
+    deliver(
+        west_marches_app, feed.line(PK, ALICE, "!dnd expedition propose Scout the mill")
+    )
+
+    def lost(*args):
+        raise LockBusy
+
+    monkeypatch.setattr(gm, "open_scene", lost)
+    line = feed.line(PK, ALICE, "!dnd expedition start")
+    with contextlib.suppress(LockBusy):
+        deliver(west_marches_app, line)
+    assert west_marches_app.store.pk_state(PK)["answered"] == sk_of(line)
+
+
+def test_the_timeout_notice_is_queued_without_the_attendance_delay(
+    west_marches_app, here, clock, db
+):
+    open_campaign(west_marches_app.store)
+    away(west_marches_app.store, clock.now - 3 * HOUR)
+    opened = session(west_marches_app)
+    opened.notice = 120.0
+    WEST_MARCHES.tick(opened)
+    (item,) = outbox(db)
+    assert item["text"].startswith("Expedition 0001 timed out")
+    assert outbox_epoch(item["sk"]) - opened.now == pytest.approx(0, abs=1e-3)

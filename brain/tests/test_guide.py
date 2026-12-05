@@ -4,8 +4,11 @@ from zoneinfo import ZoneInfo
 import brain.commands  # noqa: F401 - populates command registry
 from brain.commands import run
 from brain.tests.commands_support import CONFIG, ask
-from brain.west_marches import guide
+from brain.tests.west_marches_support import CAMPAIGN, SRD, away, open_campaign
+from brain.west_marches import expedition, guide
+from brain.west_marches.characters import build
 from brain.west_marches.commands import run_dnd
+from brain.west_marches.store import campaign_store
 
 LA = ZoneInfo("America/Los_Angeles")
 NOW = datetime(2026, 11, 24, 18, 45, tzinfo=LA)
@@ -149,3 +152,132 @@ def test_chat_prompt_includes_table_note_when_campaign_is_idle_and_omits_when_ac
     session = open_session(app, pk, 3600, 50)
     active_system, _ = build_prompt(session, [], [], "#tavern", [], True, None, "")
     assert "no expedition is active right now" not in active_system
+
+
+def _store_pc(store, handle, status=None):
+    item = build(SRD, handle.title(), "Human", "Fighter").item()
+    if status:
+        item["status"] = status
+    assert campaign_store(store).create_pc(CAMPAIGN, handle, item)
+
+
+def _propose(store, leader, *joined):
+    gs = campaign_store(store)
+    exp = expedition.propose(
+        "", leader, "find the tower", list(gs.expeditions(CAMPAIGN).values())
+    )
+    for handle in joined:
+        exp = expedition.join(exp, handle, [])
+    return gs.create_expedition(CAMPAIGN, exp)
+
+
+def _next(store, handle):
+    line = guide.next_step(store, CAMPAIGN, handle)
+    assert line.startswith("Next: ")
+    assert "\n" not in line
+    assert len(line.encode()) < 400
+    return line
+
+
+def _commands(line):
+    """The runnable `!dnd` commands of a `Next:` line."""
+    return [
+        p for p in line.removeprefix("Next: ").split(" | ") if p.startswith("!dnd ")
+    ]
+
+
+def test_next_step_for_an_unknown_hostmask_asks_the_owner_to_register(store):
+    open_campaign(store)
+    line = _next(store, None)
+    assert "ask the owner to register your IRC hostmask" in line
+
+
+def test_next_step_without_a_character_names_character_new_with_its_choices(store):
+    open_campaign(store)
+    line = _next(store, "ada")
+    assert "!dnd character new <name> <class> <race...>" in line
+    assert "Fighter, Rogue, Cleric or Wizard" in line
+    assert "Lightfoot Halfling" in line
+
+
+def test_next_step_for_a_dead_character_in_town_is_the_no_character_line(store):
+    open_campaign(store)
+    _store_pc(store, "ada", status="dead")
+    assert guide.next_step(store, CAMPAIGN, "ada") == guide.next_step(
+        store, CAMPAIGN, "zed"
+    )
+
+
+def test_next_step_for_a_dead_character_in_an_expedition_leaves_then_starts_over(
+    store, clock
+):
+    open_campaign(store)
+    away(store, clock.now, party=("ada", "bob"))
+    gs = campaign_store(store)
+    gs.put_pc(CAMPAIGN, "ada", {**gs.pc(CAMPAIGN, "ada"), "status": "dead"})
+    assert _next(store, "ada") == (
+        "Next: !dnd expedition leave | then !dnd character new <name> <class> <race...>"
+    )
+
+
+def test_next_step_in_town_with_no_proposal_proposes(store):
+    open_campaign(store)
+    _store_pc(store, "ada")
+    assert _commands(_next(store, "ada")) == ["!dnd expedition propose <goal...>"]
+
+
+def test_next_step_in_town_joins_a_proposal_or_proposes_one(store):
+    open_campaign(store)
+    for handle in ("ada", "bob", "cy"):
+        _store_pc(store, handle)
+    _propose(store, "ada")
+    _propose(store, "bob")
+    assert _commands(_next(store, "cy")) == [
+        "!dnd expedition join 1",
+        "!dnd expedition join 2",
+        "!dnd expedition propose <goal...>",
+    ]
+
+
+def test_next_step_for_a_member_waits_for_the_leader_by_character_name(store):
+    open_campaign(store)
+    for handle in ("ada", "bob"):
+        _store_pc(store, handle)
+    _propose(store, "ada", "bob")
+    assert _next(store, "bob") == (
+        "Next: wait for Ada to run !dnd expedition start | !dnd expedition leave"
+    )
+
+
+def test_next_step_for_a_member_whose_leader_has_no_character_says_the_leader(store):
+    open_campaign(store)
+    _store_pc(store, "bob")
+    _propose(store, "ghost", "bob")
+    assert _next(store, "bob") == (
+        "Next: wait for the leader to run !dnd expedition start | !dnd expedition leave"
+    )
+
+
+def test_next_step_for_the_leader_starts_or_leaves(store):
+    open_campaign(store)
+    _store_pc(store, "ada")
+    _propose(store, "ada")
+    assert _next(store, "ada") == (
+        "Next: !dnd expedition start | !dnd expedition leave"
+    )
+
+
+def test_next_step_on_an_active_expedition_says_to_act(store, clock):
+    open_campaign(store)
+    away(store, clock.now, party=("ada",))
+    line = _next(store, "ada")
+    assert "!dnd followed by what you do" in line
+    assert "!dnd look around" in line
+
+
+def test_a_finished_expedition_leaves_the_player_in_town(store, clock):
+    open_campaign(store)
+    exp = away(store, clock.now, party=("ada",))
+    gs = campaign_store(store)
+    gs.save_expedition(CAMPAIGN, expedition.end(exp, clock.now), {})
+    assert _commands(_next(store, "ada")) == ["!dnd expedition propose <goal...>"]

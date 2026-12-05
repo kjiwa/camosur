@@ -2,6 +2,8 @@ import json
 from dataclasses import replace
 from fractions import Fraction
 
+import pytest
+
 from brain.tests.west_marches_support import SRD, ScriptedRng
 from brain.west_marches import expedition, hexmap, table, tools
 from brain.west_marches.characters import build, modifier, uses_max
@@ -37,7 +39,7 @@ def make(rng=None, pcs=None, actors=("ada",), foes=(), here=(0, 0), **changes):
 
 
 def run(t, name, **args):
-    return tools.run(t, name, args)
+    return tools.run(t, name, args)[:3]
 
 
 def with_foes(t, *foes):
@@ -56,17 +58,20 @@ def test_every_spec_is_json_and_has_an_executor():
 
 
 def test_a_result_is_logged_on_the_expedition():
-    t, line, ok = run(make(ScriptedRng(4, 3)), "roll", dice="2d6+1", reason="trap")
+    t, line, ok, public = tools.run(
+        make(ScriptedRng(4, 3)), "roll", {"dice": "2d6+1", "reason": "trap"}
+    )
     assert ok
-    assert line == "roll 2d6+1 (trap): 4+3+1 = 8"
-    assert t.expedition.log == (line,)
+    assert line == "roll 2d6+1: 4+3+1 = 8 (trap)"
+    assert public == "roll 2d6+1: 4+3+1 = 8"
+    assert t.expedition.log == (public,)
 
 
-def test_a_long_or_non_ascii_result_is_cut_to_ascii_and_160_chars():
-    reason = "café " + "x" * 300
-    _, line, ok = run(make(ScriptedRng(4)), "roll", dice="1d4", reason=reason)
-    assert ok and len(line) <= tools.MAX_RESULT
-    assert line.isascii()
+def test_a_long_or_non_ascii_result_is_cut_to_ascii_and_the_result_cap():
+    _, line, ok = run(make(ScriptedRng(*[12] * 100)), "roll", dice="100d12")
+    assert ok and len(line) == tools.MAX_RESULT and line.endswith("...")
+    _, line, ok = run(make(ScriptedRng(4)), "roll", dice="\uff11d4")
+    assert ok and line.isascii() and line.startswith("roll ?d4")
 
 
 def test_an_error_changes_nothing_and_is_not_logged():
@@ -115,7 +120,7 @@ def test_a_player_cannot_act_for_another():
         ("cast", {"pc": "ada", "spell": "Fire Bolt", "foes": ["kobold-1"]}),
         ("death_save", {"pc": "ada"}),
     ):
-        after, line, ok = tools.run(t, name, args)
+        after, line, ok, _ = tools.run(t, name, args)
         assert not ok, name
         assert "did not speak" in line
         assert after is t
@@ -126,6 +131,24 @@ def test_the_dead_the_dying_and_the_stable_do_not_act():
         t = make(pcs={"ada": pc(status=status, hp=0), "bob": pc(name="bob")})
         _, line, ok = run(t, "check", pc="ada", test="Stealth", dc=10)
         assert not ok and status in line
+
+
+def test_a_dying_characters_line_carries_the_death_save_tally():
+    dying = pc(status="dying", hp=0)
+    hurt, line, ok = run(
+        make(ScriptedRng(3), pcs={"ada": dying}), "damage", pc="ada", dice="1d4"
+    )
+    assert ok and hurt.pcs["ada"].death_failures == 1
+    assert line.endswith("ada hp 0/12 dying, saves 0, fails 1")
+
+
+def test_an_encounter_lists_each_foe_like_a_wounded_one():
+    after, line, ok = run(
+        make(ScriptedRng(1, 2, sides=ANY_DIE), here=(1, 0)), "encounter"
+    )
+    assert ok
+    for foe in after.expedition.foes:
+        assert f"{foe['id']} hp {foe['hp']}/{foe['hp_max']} AC" in line
 
 
 def test_a_save_may_be_rolled_for_any_living_party_member():
@@ -150,7 +173,7 @@ def test_attack_hit_wounds_the_foe():
     assert ok
     assert line == (
         f"ada Longsword vs ogre-1 AC 11: d20 15+{FIGHTER_HIT}={15 + FIGHTER_HIT} hit, "
-        f"{damage} slashing; ogre-1 59>{59 - damage}"
+        f"{damage} slashing; ogre-1 hp {59 - damage}/59"
     )
     assert after.expedition.foes[0]["hp"] == 59 - damage
     assert after.expedition.xp == 0
@@ -166,7 +189,7 @@ def test_a_critical_hit_doubles_the_damage_dice():
 def test_a_killing_blow_removes_the_foe_counts_xp_and_earns_a_search():
     t = make(ScriptedRng(15, 8), foes=({**KOBOLD, "hp": 1},))
     after, line, ok = run(t, "attack", pc="ada", weapon="Longsword", foe="kobold-1")
-    assert ok and line.endswith("kobold-1 1>0 down +25xp")
+    assert ok and line.endswith("kobold-1 hp 0/5 down, +25 xp")
     assert after.expedition.foes == ()
     assert after.expedition.xp == SRD.monsters["Kobold"]["xp"]
     assert after.expedition.loots == 1
@@ -558,3 +581,313 @@ def test_tools_use_character_name_instead_of_handle():
     assert ok
     assert "GraceVale Athletics" in line
     assert "erin" not in line
+
+
+def test_a_wounded_foe_shows_hp_left_over_its_maximum_like_a_character():
+    t = make(ScriptedRng(15, 4), foes=(OGRE,))
+    _, line, _ = run(t, "attack", pc="ada", weapon="Longsword", foe="ogre-1")
+    assert line.endswith(f"ogre-1 hp {59 - 4 - 3}/59")
+    assert tools._hp(t.pcs["ada"]) == "ada hp 12/12"
+
+
+def test_a_save_spell_wound_shows_the_same_foe_hp_shape():
+    wiz = pc("Wizard")
+    t = make(ScriptedRng(6, 6, 6, 1), pcs={"ada": wiz}, foes=(GOBLIN,))
+    _, line, ok = run(
+        t, "cast", pc="ada", spell="Burning Hands", foes=["goblin-1"], slot=1
+    )
+    assert ok and "goblin-1 hp 12/30" in line
+
+
+def one(t, name, **args):
+    after, line, ok = run(t, name, **args)
+    assert ok, line
+    return after
+
+
+def refused(t, name, **args):
+    after, line, ok = run(t, name, **args)
+    assert not ok, line
+    assert after is t
+    return line
+
+
+SWING = {"pc": "ada", "weapon": "Longsword", "foe": "ogre-1"}
+
+
+def test_a_character_has_one_action_a_turn():
+    t = make(ScriptedRng(15, 4), foes=(OGRE,))
+    after = one(t, "attack", **SWING)
+    assert refused(after, "attack", **SWING) == (
+        "error: ada has no action left this turn"
+    )
+
+
+def test_an_attack_call_follows_attacks_per_action():
+    fighter = pc(level=5)
+    assert tools.rules.attacks_per_action(SRD, fighter) == 2
+    t = make(ScriptedRng(15, 4, 15, 4), pcs={"ada": fighter}, foes=(OGRE,))
+    after = one(one(t, "attack", **SWING), "attack", **SWING)
+    assert "no action left" in refused(after, "attack", **SWING)
+
+
+def test_an_attack_potion_or_spell_each_use_the_one_action():
+    drinker = pc(gear={**pc().gear, tools.POTION: 1})
+    t = make(ScriptedRng(15, 4, 2, 2), pcs={"ada": drinker}, foes=(OGRE,))
+    after = one(t, "attack", **SWING)
+    assert "no action left" in refused(after, "use", pc="ada", what=tools.POTION)
+    potion = one(t, "use", pc="ada", what=tools.POTION)
+    assert "no action left" in refused(potion, "attack", **SWING)
+    wiz = make(ScriptedRng(15, 6, 15, 6), pcs={"ada": pc("Wizard")}, foes=(OGRE,))
+    bolt = one(wiz, "cast", pc="ada", spell="Fire Bolt", foes=["ogre-1"])
+    assert "no action left" in refused(
+        bolt, "cast", pc="ada", spell="Fire Bolt", foes=["ogre-1"]
+    )
+
+
+def test_preserve_life_takes_the_action():
+    priest = pc("Cleric", level=2, uses=uses_max(SRD, "Cleric", 2))
+    t = make(
+        ScriptedRng(15, 4),
+        pcs={"ada": priest, "bob": pc(name="bob", hp=2, hp_max=20)},
+        foes=(OGRE,),
+    )
+    after = one(t, "use", pc="ada", what="Preserve Life", target="bob")
+    assert "no action left" in refused(
+        after, "attack", pc="ada", weapon="Mace", foe="ogre-1"
+    )
+
+
+def test_a_bonus_action_spell_leaves_the_action_and_is_used_once():
+    cleric = pc("Cleric", hp=1)
+    t = make(ScriptedRng(2, 2, 2, 4), pcs={"ada": cleric, "bob": pc(name="bob")})
+    word = one(t, "cast", pc="ada", spell="Healing Word", target="ada")
+    assert "no bonus action left" in refused(
+        word, "cast", pc="ada", spell="Healing Word", target="ada"
+    )
+    one(word, "cast", pc="ada", spell="Cure Wounds", target="ada")
+
+
+def test_second_wind_is_the_bonus_action_and_leaves_the_action():
+    fighter = pc(level=2, hp=1, hp_max=30, uses=uses_max(SRD, "Fighter", 2))
+    t = make(ScriptedRng(5, 15, 4), pcs={"ada": fighter}, foes=(OGRE,))
+    wind = one(t, "use", pc="ada", what="Second Wind")
+    assert wind.acted
+    one(wind, "attack", **SWING)
+
+
+def test_a_reaction_spell_costs_neither_action():
+    wiz = make(ScriptedRng(15, 6), pcs={"ada": pc("Wizard")}, foes=(OGRE,))
+    shield = one(wiz, "cast", pc="ada", spell="Shield")
+    one(shield, "cast", pc="ada", spell="Fire Bolt", foes=["ogre-1"])
+
+
+def test_action_surge_grants_one_more_action_and_costs_none():
+    fighter = pc(level=2, uses=uses_max(SRD, "Fighter", 2))
+    t = make(ScriptedRng(15, 4, 15, 4), pcs={"ada": fighter}, foes=(OGRE,))
+    swung = one(t, "attack", **SWING)
+    surged = one(swung, "use", pc="ada", what="Action Surge")
+    again = one(surged, "attack", **SWING)
+    assert "no action left" in refused(again, "attack", **SWING)
+    assert "no Action Surge use left" in refused(
+        surged, "use", pc="ada", what="Action Surge"
+    )
+
+
+def test_action_surge_before_the_attacks_also_grants_the_action():
+    fighter = pc(level=2, uses=uses_max(SRD, "Fighter", 2))
+    t = make(ScriptedRng(15, 4, 15, 4), pcs={"ada": fighter}, foes=(OGRE,))
+    surged = one(t, "use", pc="ada", what="Action Surge")
+    one(one(surged, "attack", **SWING), "attack", **SWING)
+
+
+def test_each_speaker_has_their_own_action():
+    t = make(ScriptedRng(15, 4, 15, 4), actors=("ada", "bob"), foes=(OGRE,))
+    after = one(t, "attack", **SWING)
+    one(after, "attack", **{**SWING, "pc": "bob"})
+
+
+def test_a_refused_call_does_not_spend_the_action():
+    t = make(ScriptedRng(15, 4), foes=(OGRE,))
+    refused(t, "attack", pc="ada", weapon="Vorpal Blade", foe="ogre-1")
+    one(t, "attack", **SWING)
+
+
+def test_a_foe_attacks_once_a_turn_and_each_foe_has_its_own():
+    other = {**KOBOLD, "id": "kobold-2"}
+    t = make(ScriptedRng(20, 3, 3, 20, 3, 3), actors=(), foes=(KOBOLD, other))
+    bite = {"attack": "Dagger", "pc": "bob"}
+    after = one(t, "foe_attack", foe="kobold-1", **bite)
+    assert refused(after, "foe_attack", foe="kobold-1", **bite) == (
+        "error: kobold-1 has no attacks left this turn"
+    )
+    one(after, "foe_attack", foe="kobold-2", **bite)
+
+
+class Steady:
+    """Hits without crits and rolls low damage, however many dice are asked for."""
+
+    def randint(self, low, high):
+        return 15 if high == 20 else 2
+
+
+def test_a_multiattack_foe_uses_each_listed_attack_once():
+    owlbear = tools.spawn("Owlbear", 1)
+    assert SRD.monsters["Owlbear"]["multiattack"] == ["Beak", "Claws"]
+    t = make(Steady(), actors=(), foes=(owlbear,))
+    first = one(t, "foe_attack", foe="owlbear-1", attack="Beak", pc="bob")
+    assert "no attacks left" in refused(
+        first, "foe_attack", foe="owlbear-1", attack="Beak", pc="bob"
+    )
+    second = one(first, "foe_attack", foe="owlbear-1", attack="Claws", pc="bob")
+    assert "no attacks left" in refused(
+        second, "foe_attack", foe="owlbear-1", attack="Claws", pc="bob"
+    )
+
+
+def test_a_multiattack_naming_an_attack_twice_allows_it_twice(monkeypatch):
+    monkeypatch.setitem(tools.srd().monsters["Owlbear"], "multiattack", ["Claws"] * 2)
+    owlbear = tools.spawn("Owlbear", 1)
+    t = make(Steady(), actors=(), foes=(owlbear,))
+    claws = {"foe": "owlbear-1", "attack": "Claws", "pc": "bob"}
+    twice = one(one(t, "foe_attack", **claws), "foe_attack", **claws)
+    assert "no attacks left" in refused(twice, "foe_attack", **claws)
+    assert "no attacks left" in refused(
+        twice, "foe_attack", foe="owlbear-1", attack="Beak", pc="bob"
+    )
+
+
+def test_a_foe_without_multiattack_gets_one_attack_of_any_kind():
+    kobold = tools.spawn("Kobold", 1)
+    assert "multiattack" not in SRD.monsters["Kobold"]
+    t = make(Steady(), actors=(), foes=(kobold,))
+    after = one(t, "foe_attack", foe="kobold-1", attack="Dagger", pc="bob")
+    assert "no attacks left" in refused(
+        after, "foe_attack", foe="kobold-1", attack="Sling", pc="bob"
+    )
+
+
+def test_a_roll_reason_reaches_the_model_and_not_the_channel():
+    _, line, ok, public = tools.run(
+        make(ScriptedRng(4, 5)), "roll", {"dice": "2d6+3", "reason": "a trap"}
+    )
+    assert ok and line == "roll 2d6+3: 4+5+3 = 12 (a trap)"
+    assert public == "roll 2d6+3: 4+5+3 = 12"
+    assert tools.ASIDE not in line and tools.ASIDE not in public
+
+
+def test_an_executor_line_splits_at_the_aside_into_public_and_model_parts(monkeypatch):
+    monkeypatch.setitem(
+        tools.EXECUTORS, "end_expedition", lambda t, a: (t, f"open{tools.ASIDE} secret")
+    )
+    _, line, ok, public = tools.run(make(), "end_expedition", {})
+    assert ok and line == "open secret" and public == "open"
+
+
+def test_a_failed_call_has_no_public_line():
+    t = make()
+    after, line, ok, public = tools.run(t, "roll", {"dice": "1d7"})
+    assert not ok and after is t and line.startswith("error: ") and public == ""
+
+
+@pytest.mark.parametrize("kind", ["chaos", "a@b.co", "caf\u00e9", "x" * 50, 5])
+def test_a_damage_type_must_be_an_srd_damage_type(kind):
+    refused(make(ScriptedRng(3)), "damage", pc="ada", dice="1d4", damage_type=kind)
+
+
+def test_every_srd_damage_type_is_accepted_and_printed_in_its_srd_spelling():
+    for kind in tools.DAMAGE_TYPES:
+        t = make(ScriptedRng(3))
+        _, line, ok = run(
+            t, "damage", pc="ada", dice="1d4", damage_type=kind.upper(), reason="x"
+        )
+        assert ok and f"takes 3 {kind};" in line
+
+
+def test_the_longest_cast_result_fits_the_result_cap():
+    class Lowest:
+        def randint(self, low, high):
+            return low
+
+    wiz = pc("Wizard", name="w" * 24)
+    spells = [n for n, s in SRD.spells.items() if "save" in s and "damage" in s]
+    crowd = [
+        name for name, m in SRD.monsters.items() if Fraction(m["cr"]) <= tools.SINGLE_CR
+    ]
+    longest = 0
+    for spell in spells:
+        for name in crowd:
+            foes = tuple({**tools.spawn(name, n), "hp": 1} for n in range(1, 5))
+            t = make(
+                Lowest(),
+                pcs={"ada": replace(wiz, spells=[spell], slots=[9] * 9)},
+                foes=foes,
+            )
+            _, line = tools.EXECUTORS["cast"](
+                t,
+                {"pc": "ada", "spell": spell, "foes": [f["id"] for f in foes]},
+            )
+            longest = max(longest, len(line))
+    assert 0 < longest <= tools.MAX_RESULT
+
+
+MARKER = "ZZMARKER"
+VALID = {
+    "roll": {"dice": "1d6"},
+    "check": {"pc": "ada", "test": "Stealth", "dc": 10},
+    "attack": {"pc": "ada", "weapon": "Longsword", "foe": "kobold-1"},
+    "cast": {"pc": "ada", "spell": "Fire Bolt", "foes": ["kobold-1"]},
+    "use": {"pc": "ada", "what": "Second Wind"},
+    "foe_attack": {"foe": "kobold-1", "attack": "Dagger", "pc": "ada"},
+    "damage": {"pc": "ada", "dice": "1d4", "damage_type": "fire"},
+    "death_save": {"pc": "ada"},
+    "move": {"direction": "e"},
+    "encounter": {},
+    "loot": {},
+    "rest": {"pc": "ada"},
+    "note_hex": {"text": "a cold spring"},
+    "end_expedition": {},
+}
+
+
+def free_text(spec):
+    return [
+        key
+        for key, prop in spec.schema["properties"].items()
+        if prop["type"] == "string" and "enum" not in prop
+    ]
+
+
+def test_every_tool_has_a_valid_call_for_the_class_test():
+    assert set(VALID) == {spec.name for spec in tools.SPECS}
+
+
+@pytest.mark.parametrize("spec", tools.SPECS, ids=lambda spec: spec.name)
+def test_free_text_a_model_writes_never_reaches_the_public_line(spec):
+    base, _, _ = run(make(Steady()), "move", direction="e")
+    here = replace(
+        base,
+        moved=False,
+        expedition=replace(base.expedition, hex=(1, 0), foes=(KOBOLD,)),
+    )
+    for key in free_text(spec):
+        args = {**VALID[spec.name], key: MARKER}
+        _, _, _, public = tools.run(here, spec.name, args)
+        assert MARKER not in public, (spec.name, key)
+
+
+@pytest.mark.parametrize(("name", "key"), [("roll", "reason"), ("note_hex", "text")])
+def test_the_model_reads_the_free_text_it_wrote(name, key):
+    base, _, _ = run(make(Steady()), "move", direction="e")
+    _, line, ok, public = tools.run(base, name, {**VALID[name], key: MARKER})
+    assert ok and MARKER in line and MARKER not in public
+
+
+def test_a_hexs_stored_notes_reach_the_model_and_not_the_channel():
+    t, _, _ = run(make(), "move", direction="e")
+    t, _, _ = run(t, "note_hex", text=MARKER)
+    back = replace(t, expedition=replace(t.expedition, hex=(0, 0)), moved=False)
+    after, line, ok, public = tools.run(back, "move", {"direction": "e"})
+    assert ok and f"note: {MARKER}." in line
+    assert MARKER not in public and public.endswith(f"ring {hexmap.distance((1, 0))}")
+    assert after.expedition.log[-1] == public

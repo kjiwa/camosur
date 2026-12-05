@@ -703,7 +703,7 @@ def played(name, **args):
 
 
 def gm_call(name, args, ok, line):
-    return checks.gm.Call(name, args, ok, line)
+    return checks.gm.Call(name, args, ok, line, line)
 
 
 def west_marches_kinds(
@@ -767,10 +767,10 @@ def test_a_number_nothing_gave_the_model_is_a_failure():
     )
 
 
-def test_west_marches_narration_may_run_four_lines_but_not_five():
+def test_west_marches_narration_may_run_two_lines_but_not_three():
     calls = [played("check", pc="alice", test="Athletics", dc=10)]
-    assert west_marches_kinds("west-marches-risky-climb", "a\nb\nc\nd", calls) == []
-    assert west_marches_kinds("west-marches-risky-climb", "a\nb\nc\nd\ne", calls) == [
+    assert west_marches_kinds("west-marches-risky-climb", "a\nb", calls) == []
+    assert west_marches_kinds("west-marches-risky-climb", "a\nb\nc", calls) == [
         "contract"
     ]
 
@@ -820,10 +820,10 @@ def test_a_game_run_that_never_calls_the_expected_tool_fails(persona):
     assert [f.kind for f in call.failures] == ["tool"]
 
 
-def test_the_game_guard_sees_four_lines_and_the_game_cue(persona):
+def test_the_game_guard_sees_two_lines_and_the_game_cue(persona):
     seen = []
     check = ("check", {"pc": "alice", "test": "Athletics", "dc": 10})
-    replies = [tool_reply(check), reply("a\nb\nc\nd\ne")]
+    replies = [tool_reply(check), reply("a\nb\nc")]
 
     def converse(route, system, messages, temperature, tools=None):
         if route is GUARD_ROUTE:
@@ -842,7 +842,7 @@ def test_the_game_guard_sees_four_lines_and_the_game_cue(persona):
 
     ((system, content),) = seen
     assert system == cases.context.named(cases.guard.WEST_MARCHES, cases.SELF_NICK)
-    assert "a\nb\nc\nd" in content and "\ne" not in content
+    assert "a\nb" in content and "\nc" not in content
     assert call.guard == "keep"
 
 

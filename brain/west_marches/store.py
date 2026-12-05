@@ -136,6 +136,17 @@ class CampaignStore(Base):
             for item in items
         }
 
+    def open_expedition(self, campaign: str, handle: str) -> Expedition | None:
+        """The handle's proposed or active expedition."""
+        return next(
+            (
+                e
+                for e in self.expeditions(campaign).values()
+                if e.status != DONE and handle in e.party
+            ),
+            None,
+        )
+
     def create_expedition(self, campaign: str, exp: Expedition) -> Expedition:
         """Writes the expedition under the campaign's next id and returns it with that id."""
         with self.db.transaction():

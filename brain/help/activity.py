@@ -6,13 +6,13 @@ import re
 from brain import activities, identity, outbox
 from brain.activity import CommandSpec, format_spec_help
 from brain.lines import HUMAN_KINDS, sk_of
+from brain.outbox import COMMAND_STEP
 from brain.store import Store
 from brain.turn.marks import mark_answered
 from brain.turn.session import Heard, Session
 from shared.events import NOTICE
 
 HELP_PREFIX = re.compile(r"^!help(?:\s+|$)", re.IGNORECASE)
-COMMAND_STEP = 0.1
 
 
 def _strip_help(text: str) -> str:
@@ -119,8 +119,8 @@ class Help:
     def tick(self, session: Session) -> None:
         return None
 
-    def forget(self, store: Store, handle: str) -> None:
-        return None
+    def forget(self, store: Store, handle: str) -> list[str]:
+        return []
 
     def channel_note(self, session: Session) -> str:
         return ""

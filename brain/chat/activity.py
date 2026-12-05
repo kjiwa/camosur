@@ -117,13 +117,14 @@ class Chat:
     def tick(self, session: Session) -> None:
         tick(session)
 
-    def forget(self, store: Store, handle: str) -> None:
+    def forget(self, store: Store, handle: str) -> list[str]:
         keys = [
             {"pk": i["pk"], "sk": i["sk"]}
             for i in store.person_items(handle)
             if i["sk"] == "NOTES" or i["sk"].startswith(("FOLLOWUP#", "STATS#"))
         ]
         store.delete_items(keys)
+        return []
 
     def channel_note(self, session: Session) -> str:
         return ""
