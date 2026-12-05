@@ -288,6 +288,7 @@ def test_tick_answers_each_person_once_after_a_window_opens(
     assert bedrock.calls == []
 
     clock.now = afternoon + 5 * 3600
+    bedrock.texts = ["yo", "hey"]
     tick(app)
 
     assert app.store.presence("efnet")["here"] is True
@@ -323,6 +324,7 @@ def test_a_summon_also_answers_lines_addressed_while_away(
     assert bedrock.calls == []
 
     clock.now = afternoon + 5 * 3600
+    bedrock.texts = ["yo", "hey"]
     deliver(app, feed.line(PK, ALICE, "camosur: hi"))
 
     assert len(bedrock.calls) == 2
@@ -854,7 +856,7 @@ def test_asked_today_removes_life_notes_after_a_line_names_the_person(
             "style": [],
         },
     )
-    bedrock.text = "alice: hey"
+    bedrock.texts = ["alice: hey", "alice: what's up"]
 
     deliver(app, feed.line(PK, ALICE, "camosur: hi", ago=20))
     deliver(app, feed.line(PK, ALICE, "camosur: and?", ago=10))

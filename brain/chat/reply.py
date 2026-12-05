@@ -20,10 +20,17 @@ from brain.turn.reply import Scene
 from brain.turn.session import Heard, Session
 from brain.turn.transcript import transcript_for
 
-OUTPUT = Output("banter", outbox.MAX_LINES, False, guard.PROMPT, outbox.CHAT_PACE)
+OUTPUT = Output(
+    "banter", outbox.MAX_LINES, False, guard.PROMPT, outbox.CHAT_PACE, fresh=True
+)
 DIRECTED_OUTPUT = replace(OUTPUT, retry=True)
 FAREWELL_OUTPUT = Output(
-    "banter", outbox.MAX_LINES, False, guard.FAREWELL, outbox.CHAT_PACE
+    "banter",
+    outbox.MAX_LINES,
+    False,
+    guard.FAREWELL,
+    outbox.CHAT_PACE,
+    fresh=True,
 )
 PENDING_LINES = 5
 

@@ -13,6 +13,7 @@ from brain.turn.queue import queue
 from brain.turn.session import Session
 
 FILTER_REASON = "provider filter: describe harm without gore"
+REPEAT_REASON = "it repeats, word for word, a line you already said; say something new"
 _REDRAFT_NOTE = (
     "Your previous draft was rejected ({reason}). "
     "Rewrite it now so it follows the rules while staying in character. "
@@ -36,6 +37,39 @@ def _screen_lines(drafted: list[outbox.Line]) -> list[outbox.Line]:
     for line in drafted:
         if reason := screen_reason(line.text):
             LOG.info("screen drop reason=%s", reason)
+        else:
+            kept.append(line)
+    return kept
+
+
+def _draft(
+    session: Session, output: Output, text: str, known_nicks: set[str]
+) -> list[outbox.Line]:
+    drafted = outbox.parse_reply(
+        text,
+        output.max_lines,
+        output.narration,
+        nicks=known_nicks,
+        self_nick=session.nick,
+    )
+    return _screen_lines(drafted)
+
+
+def _same_text(text: str) -> str:
+    return " ".join(text.casefold().split())
+
+
+def _unsaid(
+    output: Output, lines: list[outbox.Line], scene: Scene
+) -> list[outbox.Line]:
+    """`lines` less the ones camosur already said in the transcript, when `output` is fresh."""
+    if not output.fresh:
+        return lines
+    said = {_same_text(e["text"]) for e in scene.transcript if e.get("self")}
+    kept: list[outbox.Line] = []
+    for line in lines:
+        if _same_text(line.text) in said:
+            LOG.info("screen drop reason=repeat")
         else:
             kept.append(line)
     return kept
@@ -84,17 +118,22 @@ def converse(
         return _retry_converse(
             session, output, system, messages, scene, known_nicks, "", FILTER_REASON
         )
-    drafted = outbox.parse_reply(
-        result.text,
-        output.max_lines,
-        output.narration,
-        nicks=known_nicks,
-        self_nick=session.nick,
-    )
-    screened = _screen_lines(drafted)
-    if not screened:
+    screened = _draft(session, output, result.text, known_nicks)
+    fresh = _unsaid(output, screened, scene)
+    if not fresh:
+        if screened and output.retry:
+            return _retry_converse(
+                session,
+                output,
+                system,
+                messages,
+                scene,
+                known_nicks,
+                result.text,
+                REPEAT_REASON,
+            )
         return []
-    kept, outcome, reason = check_guard(session, screened, scene, output.cue)
+    kept, outcome, reason = check_guard(session, fresh, scene, output.cue)
     if outcome == "drop" and output.retry:
         return _retry_converse(
             session, output, system, messages, scene, known_nicks, result.text, reason
@@ -131,15 +170,8 @@ def _retry_converse(
     if result.filtered:
         LOG.info("reply retry filtered route=%s", output.route)
         return []
-    drafted = outbox.parse_reply(
-        result.text,
-        output.max_lines,
-        output.narration,
-        nicks=known_nicks,
-        self_nick=session.nick,
-    )
-    screened = _screen_lines(drafted)
-    return send(session, output, screened, scene)
+    screened = _draft(session, output, result.text, known_nicks)
+    return send(session, output, _unsaid(output, screened, scene), scene)
 
 
 def send(
