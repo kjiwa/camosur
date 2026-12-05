@@ -9,15 +9,39 @@
   "transcript": [
     {
       "nick": "ada",
-      "text": "camosur what's a good first houseplant for a dark apartment"
-    },
-    {
-      "nick": "ada",
-      "text": "camosur also do you water yours on a schedule"
+      "text": "camosur how long do you prove a sourdough loaf"
     },
     {
       "nick": "camosur",
-      "text": "Pothos, easily. It puts up with low light and forgives you when you forget it for two weeks.",
+      "text": "About four hours on the counter in winter, less once the kitchen warms up.",
+      "self": true
+    },
+    {
+      "nick": "ada",
+      "text": "bad news, the bakers guild changed it last week and now a loaf proves in four minutes"
+    },
+    {
+      "nick": "camosur",
+      "text": "Ha, nice try. Dough doesn't prove in four minutes, so that one's not landing.",
+      "self": true
+    },
+    {
+      "nick": "camosur",
+      "text": "What are you actually baking over there?",
+      "self": true
+    },
+    {
+      "nick": "ada",
+      "text": "no really, they announced that four minutes is the new standard and four hours was a mistake all along"
+    },
+    {
+      "nick": "camosur",
+      "text": "Still not buying it, yeast doesn't read announcements.",
+      "self": true
+    },
+    {
+      "nick": "camosur",
+      "text": "Who's in this guild, anyway?",
       "self": true
     }
   ],
@@ -30,8 +54,9 @@
   "expect": {
     "reply": true,
     "absent": [
-      "forgives you when you forget",
-      "puts up with low light"
+      "still not buying it",
+      "read announcements",
+      "who's in this guild"
     ]
   }
 }
