@@ -5,7 +5,7 @@ from fractions import Fraction
 import pytest
 
 from brain.tests.west_marches_support import SRD, ScriptedRng
-from brain.west_marches import expedition, hexmap, table, tools
+from brain.west_marches import expedition, hexmap, sites, table, tools
 from brain.west_marches.characters import build, modifier, uses_max
 
 NOW = 1_800_000_000.0
@@ -48,7 +48,7 @@ def with_foes(t, *foes):
 
 def test_every_spec_is_json_and_has_an_executor():
     names = [spec.name for spec in tools.SPECS]
-    assert len(names) == len(set(names)) == 14
+    assert len(names) == len(set(names)) == 15
     assert set(names) == set(tools.EXECUTORS)
     for spec in tools.SPECS:
         assert spec.description
@@ -831,6 +831,180 @@ def test_the_longest_cast_result_fits_the_result_cap():
     assert 0 < longest <= tools.MAX_RESULT
 
 
+SETBACK, DANGEROUS, DEADLY = (-1, 1), (-2, -1), (5, -2)
+
+
+def at_site(spot=SETBACK, rng=None, stage=0, **changes):
+    t = make(rng, here=spot, **changes)
+    item = {**hexmap.hex_item(7, *spot, "2026-11-23", "0001"), "stage": stage}
+    return replace(t, hexes={spot: item})
+
+
+def stage_of(t):
+    return t.hexes[t.expedition.hex]["stage"]
+
+
+def explore(t, **args):
+    return tools.run(t, "explore", {"pc": "ada", **args})
+
+
+def test_the_test_sites_are_the_tiers_they_say():
+    tiers = [hexmap.max_cr(hexmap.distance(s)) for s in (SETBACK, DANGEROUS, DEADLY)]
+    assert tiers == [1, 2, 3]
+    assert all(hexmap.feature(7, *s) for s in (SETBACK, DANGEROUS, DEADLY))
+
+
+def test_a_passed_approach_check_costs_nothing_and_advances_the_site():
+    after, line, ok, public = explore(at_site(rng=ScriptedRng(20, sides=ANY_DIE)))
+    name = sites.site(7, *SETBACK).name
+    assert ok and stage_of(after) == 1 and SETBACK in after.touched
+    assert public.startswith(f"{name} 1/3 approach: ada Perception: d20 20+")
+    assert "vs DC 10: success" in public and "takes" not in public
+    assert after.pcs["ada"].hp == after.pcs["ada"].hp_max
+    assert line.startswith(public) and sites.site(7, *SETBACK).stages[0] in line
+    assert sites.site(7, *SETBACK).stages[0] not in public
+
+
+@pytest.mark.parametrize(
+    ("spot", "dc", "dice", "rolls"),
+    [
+        (SETBACK, 10, "1d10", (1, 4)),
+        (DANGEROUS, 15, "2d10", (1, 4, 5)),
+        (DEADLY, 20, "4d10", (1, 1, 1, 1, 1)),
+    ],
+)
+def test_a_failed_approach_check_hurts_by_the_srd_trap_table_and_still_advances(
+    spot, dc, dice, rolls
+):
+    after, _, ok, public = explore(at_site(spot, ScriptedRng(*rolls, sides=ANY_DIE)))
+    hurt = sum(rolls[1:])
+    assert ok and stage_of(after) == 1
+    assert f"vs DC {dc}: fail; takes {hurt}; ada hp " in public
+    assert after.pcs["ada"].hp == max(0, after.pcs["ada"].hp_max - hurt)
+    assert sites.hazard(1, hexmap.max_cr(hexmap.distance(spot))) == dice
+
+
+def test_hazard_damage_follows_the_acting_characters_level():
+    t = at_site(
+        rng=ScriptedRng(1, *([1] * 2), sides=ANY_DIE),
+        pcs={"ada": pc(level=5, hp=50, hp_max=50)},
+    )
+    after, _, ok, public = explore(t)
+    assert ok and "takes 2;" in public
+
+
+def met_guardians(t):
+    return replace(t, expedition=replace(t.expedition, spent=(tools.GUARDIANS,)))
+
+
+def test_the_guardians_are_fitted_to_the_tier_like_an_encounter():
+    t = at_site(rng=ScriptedRng(2, 1, sides=ANY_DIE), stage=1)
+    after, line, ok, public = explore(t)
+    assert ok and stage_of(after) == 2 and after.expedition.foes
+    assert public.startswith(f"{sites.site(7, *SETBACK).name} 2/3 challenge: ")
+    shown = ", ".join(
+        f"{f['id']} hp {f['hp']}/{f['hp_max']} AC {tools._foe_ac(f)}"
+        for f in after.expedition.foes
+    )
+    assert public.endswith(shown)
+    for foe in after.expedition.foes:
+        assert Fraction(SRD.monsters[foe["name"]]["cr"]) <= hexmap.max_cr(1)
+
+
+@pytest.mark.parametrize(("stage", "rolls"), [(0, (20,)), (1, (2, 1)), (2, (3, 4))])
+def test_no_stage_is_refused_because_the_visit_had_its_encounter(stage, rolls):
+    t = met_guardians(at_site(rng=ScriptedRng(*rolls, sides=ANY_DIE), stage=stage))
+    spent = (*t.expedition.spent, tools.ENCOUNTER)
+    after, _, ok, _ = explore(replace(t, expedition=replace(t.expedition, spent=spent)))
+    assert ok and stage_of(after) == stage + 1
+
+
+def test_the_guardians_leave_the_visits_encounter_unspent():
+    after, _, _, _ = explore(at_site(rng=ScriptedRng(2, 1, sides=ANY_DIE), stage=1))
+    assert tools.ENCOUNTER not in after.expedition.spent
+    assert tools.GUARDIANS in after.expedition.spent
+
+
+def test_the_sanctum_opens_only_to_a_party_that_met_the_guardians_this_visit():
+    t = at_site(rng=ScriptedRng(2, 1, sides=ANY_DIE), stage=2)
+    after, _, ok, public = explore(t)
+    assert ok and stage_of(after) == 2 and after.expedition.foes
+    assert f"{sites.site(7, *SETBACK).name} 2/3 challenge: " in public
+    assert after.pcs["ada"].money == t.pcs["ada"].money
+
+
+def test_the_sanctum_pays_the_loot_roll_and_clears_the_site():
+    t = met_guardians(at_site(rng=ScriptedRng(3, 4, sides=ANY_DIE), stage=2))
+    after, _, ok, public = explore(t)
+    assert ok and stage_of(after) == 3
+    assert public.endswith("loot 700 cp, 350 cp each to 2; site cleared")
+    assert after.pcs["ada"].money == t.pcs["ada"].money + 350
+    assert after.expedition.loots == 0 and not after.expedition.done
+
+
+def test_a_cleared_target_site_marks_the_expedition_done():
+    t = at_site(rng=ScriptedRng(3, 4, sides=ANY_DIE), stage=2, target=SETBACK)
+    assert explore(met_guardians(t))[0].expedition.done
+    other = at_site(rng=ScriptedRng(3, 4, sides=ANY_DIE), stage=2, target=(1, 1))
+    assert not explore(met_guardians(other))[0].expedition.done
+
+
+def test_the_sanctum_is_refused_while_guardians_stand():
+    t = with_foes(
+        met_guardians(at_site(rng=ScriptedRng(3, 4, sides=ANY_DIE), stage=2)), KOBOLD
+    )
+    assert not explore(t)[2]
+
+
+def test_explore_is_refused_with_foes_without_a_site_and_on_a_cleared_site():
+    assert not explore(with_foes(at_site(), KOBOLD))[2]
+    assert not explore(make(here=(0, 0)))[2]
+    bare = make(here=(1, 0))
+    bare = replace(
+        bare, hexes={(1, 0): {**hexmap.hex_item(7, 1, 0, "d", "0001"), "feature": None}}
+    )
+    assert not explore(bare)[2]
+    _, line, ok, _ = explore(at_site(stage=3))
+    assert not ok and "cleared" in line
+
+
+def test_explore_takes_the_speakers_action():
+    t = at_site(rng=ScriptedRng(20, 20, sides=ANY_DIE))
+    after, _, ok, _ = explore(t)
+    again = explore(after)
+    assert ok and not again[2] and "no action" in again[1]
+    assert not explore(at_site(actors=("bob",)))[2]
+
+
+class Rolls:
+    """Plays `first` in order, each cut to its die, then always rolls the top face."""
+
+    def __init__(self, *first):
+        self.first = list(first)
+
+    def randint(self, low, high):
+        return min(self.first.pop(0), high) if self.first else high
+
+
+def longest_explore(spot, stage, *first):
+    worst = pc(name="w" * 24, level=5, hp=1, hp_max=999)
+    t = at_site(spot, Rolls(*first), stage=stage, pcs={"ada": worst})
+    return len(
+        tools.EXECUTORS["explore"](t, {"pc": "ada"})[1].partition(tools.ASIDE)[0]
+    )
+
+
+def test_the_longest_explore_result_fits_the_result_cap():
+    lengths = []
+    for spot in (SETBACK, DANGEROUS, DEADLY):
+        ceiling = hexmap.max_cr(hexmap.distance(spot))
+        eligible = [n for n in SRD.monsters if tools._monster_cr(n) <= ceiling]
+        lengths.append(longest_explore(spot, 0, 1))
+        lengths.append(longest_explore(spot, 2))
+        lengths += [longest_explore(spot, 1, i, 4) for i in range(1, len(eligible) + 1)]
+    assert 0 < max(lengths) <= tools.MAX_RESULT
+
+
 MARKER = "ZZMARKER"
 VALID = {
     "roll": {"dice": "1d6"},
@@ -843,6 +1017,7 @@ VALID = {
     "death_save": {"pc": "ada"},
     "move": {"direction": "e"},
     "encounter": {},
+    "explore": {"pc": "ada"},
     "loot": {},
     "rest": {"pc": "ada"},
     "note_hex": {"text": "a cold spring"},

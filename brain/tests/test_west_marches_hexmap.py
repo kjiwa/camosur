@@ -110,4 +110,5 @@ def test_hex_item_records_terrain_and_feature():
         "date": "2026-11-23",
         "expedition": "0001",
         "notes": [],
+        "stage": 0,
     }

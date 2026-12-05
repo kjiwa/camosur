@@ -173,3 +173,12 @@ def test_foes_round_trip_and_default_to_none():
     del old["foes"], old["loots"]
     assert expedition.Expedition.from_item(old).foes == ()
     assert expedition.Expedition.from_item(old).loots == 0
+
+
+def test_target_and_done_round_trip_and_default_to_no_target():
+    plain = proposed("ada")
+    assert (plain.target, plain.done) == (None, False)
+    assert expedition.Expedition.from_item(plain.item()) == plain
+    aimed = replace(plain, target=(2, -1), done=True)
+    assert aimed.item()["target"] == [2, -1]
+    assert expedition.Expedition.from_item(aimed.item()) == aimed

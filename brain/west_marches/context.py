@@ -6,7 +6,7 @@ No life notes or directives: the GM knows the party, the map and the expedition'
 from brain import context, outbox
 from brain.config import Persona
 from brain.limits import LIMITS
-from brain.west_marches import hexmap
+from brain.west_marches import hexmap, sites
 from brain.west_marches.characters import ALIVE, DYING, Character
 from brain.west_marches.table import Table, srd
 
@@ -24,6 +24,7 @@ You are the game master of a West Marches table, running an expedition in this I
 - A turn gives each character one action and one bonus action, and each foe its listed attacks once.
 - A stated attempt that could fail ("I try to jump across", a climb, sneaking past) is enough: call check at once with a DC you set, 10 easy, 15 moderate, 20 hard, then tell what happened. Do not ask how they go about it or offer options first.
 - A trap or hazard: first call check with a saving throw ("dex save", "con save") for each character it threatens, and only then call damage for those who fail. Never call damage for a trap without its save.
+- To investigate, enter or search a site (ruins, cave, shrine, tower, lair), call explore.
 - Call encounter only when the story brings danger, never to fill a pause. If a tool refuses a call, change it or answer without it; do not repeat a refused call.
 - If a player gives a vague prompt (such as "roll"), frame the immediate stakes and offer two or three concrete options for what to do next.
 - Answer in plain ASCII text at most {MAX_LINES} short lines, with no markup and no /me. Name characters by their character name (or a player by their plain nick only when addressing them out of character; never wrap a nick in angle brackets such as <carol>). Stay in the fiction; a grim joke after a bad roll is welcome. Reply {outbox.SILENCE} if there is nothing to say."""
@@ -118,7 +119,7 @@ def _here(table: Table) -> str:
     if at == hexmap.TOWN_HEX:
         place = "the town hex, where the map begins"
     else:
-        place = _hex(table.hexes[at]) + f", ring {hexmap.distance(at)} from town"
+        place = _hex(table, at) + f", ring {hexmap.distance(at)} from town"
     around = ", ".join(
         f"{heading} {_label(table.hexes.get(neighbour))}"
         for heading, neighbour in hexmap.neighbours(*at).items()
@@ -126,8 +127,12 @@ def _here(table: Table) -> str:
     return f"The party is at {at[0]},{at[1]}: {place}.\nAround: {around}."
 
 
-def _hex(item: dict) -> str:
+def _hex(table: Table, at: tuple) -> str:
+    item = table.hexes[at]
+    found = sites.site(table.seed, *at)
     feature = f", {item['feature']}" if item["feature"] else ""
+    if found:
+        feature += f" ({found.name}, stage {item['stage']}/{len(sites.KINDS)})"
     notes = item.get("notes", [])
     shown = f"; notes: {'; '.join(notes)}" if notes else ""
     return hexmap.TERRAIN_NAMES[item["terrain"]] + feature + shown

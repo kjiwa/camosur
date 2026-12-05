@@ -14,7 +14,7 @@ DONE = "done"
 TIMEOUT_S = 3 * 3600
 LOG_MAX = 60
 GOAL_MAX = 100
-TUPLE_FIELDS = ("party", "hex", "log", "foes", "spent")
+TUPLE_FIELDS = ("party", "hex", "log", "foes", "spent", "target")
 
 
 class ExpeditionError(ValueError):
@@ -36,18 +36,21 @@ class Expedition:
     foes: tuple = ()
     loots: int = 0
     spent: tuple = ()
+    target: tuple | None = None
+    done: bool = False
 
     def item(self) -> dict:
         data = asdict(self)
         for key in TUPLE_FIELDS:
-            data[key] = list(data[key])
+            if data[key] is not None:
+                data[key] = list(data[key])
         return data
 
     @classmethod
     def from_item(cls, item: dict) -> "Expedition":
         data = dict(item)
         for key in TUPLE_FIELDS:
-            if key in data:
+            if data.get(key) is not None:
                 data[key] = tuple(data[key])
         return cls(**data)
 

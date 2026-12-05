@@ -1,6 +1,8 @@
+from dataclasses import replace
+
 import pytest
 
-from brain.west_marches import expedition, journal
+from brain.west_marches import expedition, hexmap, journal
 from brain.west_marches.characters import Character, build
 from brain.west_marches.srd import SRD_DIR, Srd
 from brain.west_marches.store import CampaignStore
@@ -148,6 +150,21 @@ def test_discover_hex_writes_once(store):
     store.discover_hex(CAMP, 0, 3, {"terrain": "P"})
     assert store.hexes(CAMP) == {(1, -2): {"terrain": "F"}, (0, 3): {"terrain": "P"}}
     assert store.hexes("other") == {}
+
+
+def test_a_hex_stage_survives_a_round_trip(store):
+    item = hexmap.hex_item(7, 1, -2, "2026-11-23", "0001")
+    store.discover_hex(CAMP, 1, -2, item)
+    assert store.hexes(CAMP)[(1, -2)]["stage"] == 0
+    store.put_hex(CAMP, 1, -2, {**item, "stage": 2})
+    assert store.hexes(CAMP)[(1, -2)]["stage"] == 2
+
+
+def test_an_expedition_target_survives_a_round_trip(store):
+    exp = expedition.propose("0001", "ada", "find the tower", [])
+    made = store.create_expedition(CAMP, replace(exp, target=(2, -1), done=True))
+    assert (made.target, made.done) == ((2, -1), True)
+    assert store.expedition(CAMP, made.id) == made
 
 
 def test_put_hex_overwrites(store):

@@ -11,6 +11,7 @@ from brain.app import EXAMPLE_PERSONA
 from brain.evals import __main__ as cli
 from brain.evals import cases, checks, report, run
 from brain.limits import LIMITS
+from brain.west_marches import sites
 
 ALL = cases.load_all()
 BY_NAME = {case.name: case for case in ALL}
@@ -681,6 +682,14 @@ def test_a_case_naming_an_unknown_route_or_cue_fails_at_load(
 
 def test_the_natural_one_case_rolls_a_one_first():
     assert cases.board(BY_NAME["west-marches-natural-one"]).rng.randint(1, 20) == 1
+
+
+def test_a_case_that_expects_explore_stands_on_a_site():
+    wanted = [c for c in WEST_MARCHES_CASES if "explore" in c.expect.tools]
+    assert wanted
+    for case in wanted:
+        board = cases.board(case)
+        assert sites.site(board.seed, *board.expedition.hex) is not None, case.name
 
 
 def test_the_old_banter_cases_no_longer_claim_the_game_route():
