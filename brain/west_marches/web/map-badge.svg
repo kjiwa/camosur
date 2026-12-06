@@ -1,0 +1,2 @@
+<circle cx="$x" cy="$y" r="$radius" fill="var(--sp-badge-bg)" stroke="var(--sp-hex-stroke)" stroke-width="1.2"/>
+<text x="$x" y="$text_y" text-anchor="middle" font-size="11" font-weight="700" fill="var(--sp-badge-ink)">$badge</text>

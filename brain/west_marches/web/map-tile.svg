@@ -1,0 +1,2 @@
+<image href="$href" x="$x" y="$y" width="$width" height="$height" clip-path="url(#$clip)" preserveAspectRatio="xMidYMid slice"/>
+<polygon points="$points" fill="none" stroke="var(--sp-hex-stroke)" stroke-width="1.6"/>

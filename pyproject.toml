@@ -46,8 +46,7 @@ exclude = ["*.tests", "*.tests.*"]
 brain = [
   "persona.example.toml",
   "west_marches/srd/*.json",
-  "west_marches/page.css",
-  "west_marches/page.js",
+  "west_marches/web/*",
 ]
 
 [tool.pytest.ini_options]

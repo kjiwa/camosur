@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The campaign page lists the town and every explored hex in words under the map (`Town and explored hexes`).
+- A saved light or dark theme applies before the campaign page paints.
+- `map.svg` opened on its own under a dark OS theme sits on a dark background, not a white one.
+- The campaign page and `map.svg` need a browser with CSS `light-dark()` (Chrome 123, Firefox 120, Safari 17.5). Older browsers show them without their colors.
+- A town name containing a double quote no longer produces an invalid `map.svg`.
+- Breaking for code that imports camosur: `brain.west_marches.mapsvg.LIGHT_PALETTE`, `DARK_PALETTE` and `site_mark`, `brain.west_marches.emblems.SHAPES` and `brain.west_marches.page.ASSETS` are removed, and `brain.west_marches.page.Snapshot` takes `hexes` after `map_svg`. The page's markup and styles are files under `brain/west_marches/web/`.
 - Breaking for code that imports camosur: `Persona` is imported from `brain.persona` (was `brain.config`), and `runner.config` takes `env`, `ollama_probe` and `aws_probe` as one `probes=Probes(...)` argument. `brain.fetch.fetch` takes `max_bytes`, `allow_truncate` and `allowed_content_types` as `policy=BodyPolicy(...)`, and `resolver`, `connect_fn` and `clock` as `env=FetchEnv(...)`. `camosur.irc.Client` takes `nicks`, `username`, `realname`, `version` and `sasl` as `identity=Identity(...)`. `relay.supervisor.Relay` takes `opener`, `timing`, `link`, `ident_port`, `env` and `queue_maxsize` as `seams=Seams(...)`, and `written` is now its fourth parameter. `brain.context.build` takes one `PromptInputs`, and `brain.chat.reply.build_prompt` takes `session`, `scene`, `brief=Brief(...)` and `link_titles`. `brain.budget.call` takes `store`, `now`, `budget` and `spend_today` as its first argument, `Meter(...)`. `CommandRegistry.command` takes `aliases`, `hidden`, `owner_only` and `section` as `traits=Traits(...)`.
 
 ## 0.5.2

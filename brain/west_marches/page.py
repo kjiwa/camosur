@@ -1,15 +1,11 @@
 """The campaign page: one self-contained HTML file built from a public snapshot."""
 
 from dataclasses import dataclass
-from functools import cache
 from html import escape
-from pathlib import Path
 
-from brain.west_marches import mapsvg, sites
+from brain.west_marches import assets, mapsvg, sites
 from brain.west_marches.emblems import emblem
 from brain.west_marches.hexmap import TERRAIN, TERRAIN_NAMES
-
-ASSETS = Path(__file__).parent
 
 
 @dataclass(frozen=True)
@@ -35,6 +31,15 @@ class Member:
     xp: int
     money: int
     gear: tuple
+
+
+@dataclass(frozen=True)
+class Place:
+    name: str
+    terrain: str
+    feature: str | None
+    cleared: bool
+    party: bool
 
 
 @dataclass(frozen=True)
@@ -72,6 +77,7 @@ class Snapshot:
     town: str
     explored: int
     map_svg: str
+    hexes: tuple
     current: Current | None
     party: tuple
     results: tuple
@@ -80,9 +86,8 @@ class Snapshot:
     past: tuple
 
 
-@cache
-def _asset(name: str) -> str:
-    return (ASSETS / name).read_text(encoding="utf-8")
+def _fill(name: str, /, **values: object) -> str:
+    return assets.template(name).substitute(values)
 
 
 def _e(text: object) -> str:
@@ -90,31 +95,37 @@ def _e(text: object) -> str:
 
 
 def _code(command: str) -> str:
-    return f"<code>{_e(command)}</code>"
+    return _fill("code.html", command=_e(command))
 
 
 def _empty(sentence: str) -> str:
-    return f'<p class="empty">{_e(sentence)}</p>'
+    return _fill("empty.html", sentence=_e(sentence))
 
 
 def _stat(label: str, value: str, wide: bool = False) -> str:
-    wide_class = ' class="wide"' if wide else ""
-    return f"<div{wide_class}><dt>{_e(label)}</dt><dd>{value}</dd></div>"
+    name = "stat-wide.html" if wide else "stat.html"
+    return _fill(name, label=_e(label), value=value)
 
 
 def _stats(*items: str) -> str:
-    return f'<dl class="stats">{"".join(items)}</dl>'
+    return _fill("stats.html", items="".join(items))
+
+
+def _entry(item: str) -> str:
+    return _fill("entry.html", item=item)
 
 
 def _entries(items: list[str]) -> str:
-    rows = "".join(f'<li class="entry">{item}</li>' for item in items)
-    return f'<ul class="entries">{rows}</ul>'
+    return _fill("entries.html", rows="".join(_entry(item) for item in items))
 
 
 def _card(title: str, body: str, classes: str = "") -> str:
-    return (
-        f'<section class="card {classes}" aria-labelledby="{_e(_slug(title))}">'
-        f'<h2 id="{_e(_slug(title))}">{_e(title)}</h2>{body}</section>'
+    return _fill(
+        "card.html",
+        classes=classes,
+        slug=_e(_slug(title)),
+        title=_e(title),
+        body=body,
     )
 
 
@@ -127,21 +138,22 @@ def _hp(hp: int, hp_max: int) -> str:
 
 
 def _meter(hp: int, hp_max: int) -> str:
-    text = f"HP {hp} of {hp_max}"
-    return (
-        f'<meter min="0" max="{hp_max}" value="{hp}" aria-label="{text}">{text}</meter>'
-    )
+    text = _e(f"HP {hp} of {hp_max}")
+    return _fill("meter.html", hp=hp, hp_max=hp_max, text=text)
 
 
 def _foe(foe: Foe) -> str:
-    head = (
-        f'<div class="entry-head">{emblem(foe.type)}<h3>{_e(foe.name)}</h3>'
-        f"{_code(foe.id)}</div>"
-    )
     stats = _stats(
         _stat("Type", _e(foe.type)), _stat("AC", str(foe.ac)), _hp(foe.hp, foe.hp_max)
     )
-    return head + stats + _meter(foe.hp, foe.hp_max)
+    return _fill(
+        "foe.html",
+        emblem=emblem(foe.type),
+        name=_e(foe.name),
+        code=_code(foe.id),
+        stats=stats,
+        meter=_meter(foe.hp, foe.hp_max),
+    )
 
 
 def _gear(gear: tuple) -> str:
@@ -162,13 +174,18 @@ def _member(member: Member) -> str:
         _stat("Coin", f"{member.money} cp"),
         _hp(member.hp, member.hp_max),
     )
-    gear = _stats(_stat("Gear", _gear(member.gear), wide=True))
-    return f"<h3>{_e(member.name)}</h3>{stats}{_meter(member.hp, member.hp_max)}{gear}"
+    return _fill(
+        "member.html",
+        name=_e(member.name),
+        stats=stats,
+        meter=_meter(member.hp, member.hp_max),
+        gear=_stats(_stat("Gear", _gear(member.gear), wide=True)),
+    )
 
 
 def _foes(foes: tuple) -> str:
     body = _entries([_foe(f) for f in foes]) if foes else _empty("No foes stand here.")
-    return f'<h3 class="subhead">Foes</h3>{body}'
+    return _fill("foes.html", body=body)
 
 
 def _current(current: Current | None) -> str:
@@ -196,23 +213,28 @@ def _party(party: tuple, afield: bool) -> str:
         return _card("Party", _empty("No characters yet."))
     caption = "On the expedition." if afield else "Living characters in town."
     body = _entries([_member(m) for m in party])
-    return _card("Party", f'<p class="caption">{caption}</p>{body}')
+    return _card("Party", _fill("party.html", caption=_e(caption), body=body))
+
+
+def _result(line: str) -> str:
+    return _fill("result.html", line=_e(line))
 
 
 def _results(results: tuple, expedition: int | None) -> str:
     if not results:
         return _card("Recent results", _empty("No results yet."))
-    caption = f'<p class="caption">From expedition {expedition}.</p>'
-    rows = "".join(f"<li>{_e(line)}</li>" for line in results)
-    return _card("Recent results", f'{caption}<ul class="results">{rows}</ul>')
+    rows = "".join(_result(line) for line in results)
+    body = _fill("results.html", expedition=_e(expedition), rows=rows)
+    return _card("Recent results", body)
 
 
 def _offer(n: int, offer: Offer) -> str:
-    return f"<h3>{_e(offer.site)}</h3>" + _stats(
+    stats = _stats(
         _stat("Where", _e(offer.bearing)),
         _stat("Bounty", f"{offer.xp} xp and {offer.cp} cp"),
         _stat("To take it", _code(f"!dnd expedition accept {n}"), wide=True),
     )
+    return _fill("offer.html", site=_e(offer.site), stats=stats)
 
 
 def _board(board: tuple) -> str:
@@ -222,12 +244,13 @@ def _board(board: tuple) -> str:
 
 
 def _past_one(past: Past) -> str:
-    return f"<h3>Expedition {past.number}</h3>" + _stats(
+    stats = _stats(
         _stat("Goal", _e(past.goal), wide=True),
         _stat("Started", _e(past.started)),
         _stat("Returned", _e(past.returned)),
         _stat("Outcome", _e(past.outcome), wide=True),
     )
+    return _fill("past-one.html", number=past.number, stats=stats)
 
 
 def _past(past: tuple) -> str:
@@ -237,55 +260,72 @@ def _past(past: tuple) -> str:
 
 
 def _legend_item(swatch: str, name: str) -> str:
-    return f'<div class="legend-item">{swatch}<span>{_e(name)}</span></div>'
+    return _fill("legend-item.html", swatch=swatch, name=_e(name))
 
 
 def _swatch(token: str, text: str) -> str:
-    return f'<span class="swatch" style="background:var({token})">{text}</span>'
+    return _fill("swatch.html", token=token, text=_e(text))
+
+
+def _party_swatch() -> str:
+    return _fill("swatch-party.html")
 
 
 def _mark_swatch(cleared: bool) -> str:
-    mark = mapsvg.site_mark(cleared, 10, 10)
-    return f'<span class="swatch swatch-site"><svg viewBox="0 0 20 20" aria-hidden="true">{mark}</svg></span>'
+    return _fill("swatch-site.html", mark=mapsvg.site_mark_id(cleared))
 
 
 def _legend() -> str:
     items = [
-        _legend_item(_swatch(f"--map-t-{c}", c), TERRAIN_NAMES[c]) for c in TERRAIN
+        _legend_item(_swatch(f"--sp-terrain-{c}", c), TERRAIN_NAMES[c]) for c in TERRAIN
     ]
     items += [
-        _legend_item(_swatch("--map-town", "T"), "town"),
-        _legend_item('<span class="swatch swatch-party">P*</span>', "party"),
+        _legend_item(_swatch("--sp-town", "T"), "town"),
+        _legend_item(_party_swatch(), "party"),
         _legend_item(_mark_swatch(True), "site cleared"),
         _legend_item(_mark_swatch(False), "site not cleared"),
     ]
-    return f'<div class="legend">{"".join(items)}</div>'
+    return _fill("legend.html", items="".join(items))
+
+
+def _hex_row(place: Place) -> str:
+    facts = [place.terrain]
+    if place.feature:
+        state = "cleared" if place.cleared else "not cleared"
+        facts.append(f"{place.feature} site {state}")
+    if place.party:
+        facts.append("party here")
+    return _fill("hex-row.html", name=_e(place.name), facts=_e(", ".join(facts)))
+
+
+def _hex_list(places: tuple) -> str:
+    return _fill("hex-list.html", rows="".join(_hex_row(p) for p in places))
 
 
 def _map(snapshot: Snapshot) -> str:
-    return _card(
-        "Map", f'<div class="map">{snapshot.map_svg}</div>{_legend()}', "card-wide"
+    body = _fill(
+        "map.html",
+        svg=snapshot.map_svg,
+        legend=_legend(),
+        hexes=_hex_list(snapshot.hexes),
     )
+    return _card("Map", body, "card-wide")
 
 
 def _head(snapshot: Snapshot) -> str:
-    noun = "hex" if snapshot.explored == 1 else "hexes"
-    howto = (
-        f"How to play: type {_code('!dnd status')} to see where you stand and "
-        f"{_code('!dnd board')} to see the contracts."
-    )
-    return (
-        f'<header><div class="heading"><h1>{_e(snapshot.campaign)}: {_e(snapshot.town)}</h1>'
-        f'<p class="meta">{snapshot.explored} {noun} explored</p>'
-        f'<p class="howto">{howto}</p></div>'
-        '<button type="button" class="theme-toggle" id="theme-toggle">Theme: auto</button>'
-        "</header>"
+    return _fill(
+        "head.html",
+        campaign=_e(snapshot.campaign),
+        town=_e(snapshot.town),
+        explored=snapshot.explored,
+        noun="hex" if snapshot.explored == 1 else "hexes",
+        status=_code("!dnd status"),
+        board=_code("!dnd board"),
     )
 
 
 def render_page(snapshot: Snapshot) -> str:
     """The snapshot as an HTML5 page with its CSS and JS inlined."""
-    title = _e(f"{snapshot.campaign}: {snapshot.town}")
     cards = "".join(
         (
             _map(snapshot),
@@ -296,24 +336,16 @@ def render_page(snapshot: Snapshot) -> str:
             _past(snapshot.past),
         )
     )
-    light, dark = mapsvg.LIGHT_PALETTE["surface"], mapsvg.DARK_PALETTE["surface"]
-    return f"""<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="{light}" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="{dark}" media="(prefers-color-scheme: dark)">
-<title>{title}</title>
-<style>
-{_asset("page.css")}</style>
-</head>
-<body>
-{_head(snapshot)}
-<main class="cards">{cards}</main>
-<script>
-{_asset("page.js")}</script>
-</body>
-</html>
-"""
+    theme_light, theme_dark = assets.palette()["surface"]
+    page = _fill(
+        "page.html",
+        theme_light=theme_light,
+        theme_dark=theme_dark,
+        title=_e(f"{snapshot.campaign}: {snapshot.town}"),
+        style=assets.text("tokens.css") + assets.text("page.css"),
+        sprite=assets.text("emblems.svg"),
+        head=_head(snapshot),
+        cards=cards,
+        script=assets.text("page.js"),
+    )
+    return f"{page}\n"
