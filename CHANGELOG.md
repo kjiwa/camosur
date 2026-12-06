@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Breaking: a key `camosur.toml` does not read, at the top level, in a `[networks.<name>]` table or in `[budget]`, is now an error that names it. Before, it was ignored, except in `[budget]`, where it failed with a `TypeError`.
 - The campaign page lists the town and every explored hex in words under the map (`Town and explored hexes`).
 - A saved light or dark theme applies before the campaign page paints.
 - `map.svg` opened on its own under a dark OS theme sits on a dark background, not a white one.

@@ -25,6 +25,7 @@ from relay.config import normalize_fingerprint
 from shared.keys import SCHEDULE_KEY, chan_pk, check_network
 from shared.sqlite import Db
 
+EXAMPLE_CONFIG = Path(__file__).parent / "camosur.example.toml"
 DEFAULT_DISCLOSURE_NOTE = "AI bot - https://camosur.com"
 DISCLOSURE_VENDORS = frozenset({"anthropic", "meta"})
 DEFAULT_BUDGET = {
@@ -47,6 +48,40 @@ RELAY_NETWORK_KEYS = (
     "botlist_commands",
     "sasl_username",
     "sasl_password_env",
+)
+TOP_KEYS = frozenset(
+    {
+        "persona",
+        "db",
+        "timezone",
+        "bedrock_region",
+        "routes",
+        "owner",
+        "owner_handle",
+        "disclosure",
+        "disclosure_note",
+        "networks",
+        "budget",
+        *BRAIN_KEYS,
+    }
+)
+NETWORK_KEYS = frozenset(
+    {
+        "servers",
+        "channels",
+        "nicks",
+        "realname",
+        "disclosure",
+        "disclosure_note",
+        "owner_masks",
+        "owner_accounts",
+        "family",
+        "ident",
+        # Known so that `_toml_network` rejects it with its own message.
+        "sasl_password",
+        *BRAIN_NETWORK_KEYS,
+        *RELAY_NETWORK_KEYS,
+    }
 )
 
 
@@ -359,6 +394,24 @@ def _read_toml(target: Path) -> dict:
     return raw
 
 
+def _check_keys(target: Path, raw: dict) -> None:
+    tables = [("", raw, TOP_KEYS)]
+    tables += [
+        (f"[networks.{name}]: ", table, NETWORK_KEYS)
+        for name, table in raw["networks"].items()
+    ]
+    tables.append(("[budget]: ", raw.get("budget"), frozenset(DEFAULT_BUDGET)))
+    errors = [
+        f"{label}unknown key {key!r}"
+        for label, table, known in tables
+        if isinstance(table, dict)
+        for key in sorted(set(table) - known)
+    ]
+    if errors:
+        joined = "\n  - ".join(errors)
+        raise ValueError(f"{target}: invalid config:\n  - {joined}")
+
+
 def _persona_path(
     explicit: str | Path | None, configured: str | None, base_dir: Path
 ) -> Path:
@@ -420,6 +473,7 @@ def load_toml(
 ) -> RunSpec:
     target = Path(path)
     raw = _read_toml(target)
+    _check_keys(target, raw)
     p_path = _persona_path(persona_path, raw.get("persona"), target.parent)
     persona = Persona.load(p_path)
     routes, region = _resolve_routes(
@@ -486,23 +540,6 @@ def init_dir(directory: Path, force: bool = False) -> tuple[Path, Path]:
                 f"{names} already exist in {directory}; pass --force to overwrite"
             )
 
-    starter_toml = (
-        "# camosur configuration\n"
-        "# Models are auto-detected from ANTHROPIC_API_KEY, OPENAI_API_KEY, Ollama, or AWS.\n"
-        "# Add [routes] below to pin specific models.\n\n"
-        'persona = "persona.toml"\n'
-        'db = "camosur.db"\n'
-        f'disclosure = "on"\n'
-        f'disclosure_note = "{DEFAULT_DISCLOSURE_NOTE}"\n\n'
-        "[networks.irc]\n"
-        'servers = [{ host = "irc.example.org", port = 6697, tls = true }]\n'
-        'channels = ["#test"]\n\n'
-        "[budget]\n"
-        "usd_per_day = 1.0\n"
-        "usd_per_month = 10.0\n"
-        "soft_ratio = 0.8\n"
-        "lines_per_hour = 30\n"
-    )
-    config_path.write_text(starter_toml)
+    config_path.write_text(EXAMPLE_CONFIG.read_text())
     persona_path.write_text(EXAMPLE_PERSONA.read_text())
     return config_path, persona_path

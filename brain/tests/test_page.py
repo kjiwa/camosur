@@ -328,8 +328,13 @@ def test_assets_hold_no_python_templating():
 
 def test_wheel_ships_the_assets():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text())
-    globs = data["tool"]["setuptools"]["package-data"]["brain"]
-    assert {"west_marches/web/*", "west_marches/srd/*.json"} <= set(globs)
+    shipped = data["tool"]["setuptools"]["package-data"]
+    assert {
+        "persona.example.toml",
+        "west_marches/web/*",
+        "west_marches/srd/*.json",
+    } <= set(shipped["brain"])
+    assert "camosur.example.toml" in shipped["runner"]
 
 
 SHOWN_CHANGES = {

@@ -1,0 +1,18 @@
+# camosur configuration
+# Models are auto-detected from ANTHROPIC_API_KEY, OPENAI_API_KEY, Ollama, or AWS.
+# Add [routes] below to pin specific models.
+
+persona = "persona.toml"
+db = "camosur.db"
+disclosure = "on"
+disclosure_note = "AI bot - https://camosur.com"
+
+[networks.irc]
+servers = [{ host = "irc.example.org", port = 6697, tls = true }]
+channels = ["#test"]
+
+[budget]
+usd_per_day = 1.0
+usd_per_month = 10.0
+soft_ratio = 0.8
+lines_per_hour = 30

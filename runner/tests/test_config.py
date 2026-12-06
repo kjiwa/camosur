@@ -1,3 +1,5 @@
+import tomllib
+
 import pytest
 
 from brain.persona import Persona
@@ -40,6 +42,21 @@ def test_effective_realname_disclosure_on_and_auto():
     assert runner_config.effective_realname("wren", "auto", "note", None) == "wren"
     with pytest.raises(ValueError, match="disclosure"):
         runner_config.effective_realname("wren", "off")
+
+
+def test_from_urls_uses_detected_model_and_disclosure_on(tmp_path):
+    spec = runner_config.from_urls(
+        ["irc://127.0.0.1:6667/#test"],
+        probes=runner_config.Probes(env={"ANTHROPIC_API_KEY": "sk-ant"}),
+        db=str(tmp_path / "c.db"),
+    )
+    net = spec.relay.networks["127"]
+    assert net.ports == {"127.0.0.1": 6667}
+    assert net.tls == {"127.0.0.1": False}
+    assert "AI bot - https://camosur.com" in net.realname
+    assert spec.brain.routes["banter"].model_id == "anthropic:claude-haiku-4-5"
+    assert spec.channels == {"127": ("#test",)}
+    assert spec.seed_default_schedule is True
 
 
 def test_from_urls_supports_multiple_networks_and_merges_same_network(tmp_path):
@@ -168,6 +185,32 @@ def test_load_toml_rejects_literal_sasl_password(tmp_path):
         runner_config.load_toml(
             cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
         )
+
+
+def test_load_toml_rejects_unknown_keys(tmp_path):
+    cfg_path = tmp_path / "camosur.toml"
+    cfg_path.write_text(
+        'timezon = "UTC"\n\n'
+        "[networks.efnet]\n"
+        'servers = ["irc.efnet.org"]\n'
+        'chanels = ["#a"]\n\n'
+        "[budget]\n"
+        "usd_per_dya = 2.0\n"
+    )
+    with pytest.raises(ValueError) as raised:
+        runner_config.load_toml(
+            cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
+        )
+    message = str(raised.value)
+    assert "unknown key 'timezon'" in message
+    assert "[networks.efnet]: unknown key 'chanels'" in message
+    assert "[budget]: unknown key 'usd_per_dya'" in message
+
+
+def test_example_config_holds_the_defaults():
+    raw = tomllib.loads(runner_config.EXAMPLE_CONFIG.read_text())
+    assert raw["budget"] == runner_config.DEFAULT_BUDGET
+    assert raw["disclosure_note"] == runner_config.DEFAULT_DISCLOSURE_NOTE
 
 
 def test_seed_startup_does_not_overwrite_existing_schedule():

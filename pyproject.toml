@@ -48,6 +48,7 @@ brain = [
   "west_marches/srd/*.json",
   "west_marches/web/*",
 ]
+runner = ["camosur.example.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["camosur", "relay", "shared", "scripts", "brain", "runner"]
