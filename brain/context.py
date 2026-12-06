@@ -35,10 +35,9 @@ CONVERSE = (
     "question in every line)"
 )
 HUSH = (
-    "If someone tells you to be quiet or to stop, react as a person would, briefly or not "
-    "at all and in your own voice. Whatever you say, add "
-    f"{outbox.HUSH} when they mean it, since you will stay out of it for a while; "
-    "leave it off when it is plainly a joke."
+    "Only when a line tells you to shut up, be quiet or stop talking: give one short "
+    f"reaction in your own voice, or none, and end with {outbox.HUSH}. "
+    f"{outbox.HUSH} goes on no other reply."
 )
 DIRECTED = (
     "Lines for you. Answer every question in them directly, with a concrete detail; "
