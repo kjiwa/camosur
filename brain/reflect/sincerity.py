@@ -59,7 +59,7 @@ class _Asker(NamedTuple):
         )
         try:
             reply = self.ask(system, messages)
-        except Exception:  # noqa: BLE001 - a failed check drops the note
-            LOG.warning("sincerity_check result=error", exc_info=True)
+        except Exception as error:  # noqa: BLE001 - a failed check drops the note
+            LOG.warning("sincerity_check result=error error=%s", type(error).__name__)
             return False
         return reply is not None and guard.verdict(reply.text)
