@@ -1,3 +1,4 @@
+import re
 import tomllib
 
 import pytest
@@ -233,6 +234,52 @@ def test_load_toml_rejects_an_unknown_key_in_every_table(tmp_path, extra, named)
     parts = (network, extra) if extra.startswith("[") else (extra, network)
     cfg_path.write_text("\n".join(parts))
     with pytest.raises(ValueError, match=rf"unknown keys?:? .*\b{named}\b"):
+        runner_config.load_toml(
+            cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
+        )
+
+
+@pytest.mark.parametrize(
+    ("extra", "named"),
+    [
+        ("networks = 5\n", "networks"),
+        ("[networks]\nother = 5\n", "networks.other"),
+        ("owner = 5\n", "owner"),
+        ("budget = 5\n", "budget"),
+        ("catchup = 5\n", "catchup"),
+        ("map = 0\n", "map"),
+        ("routes = 5\n", "routes"),
+        ("[routes]\nbanter = 5\n", "routes.banter"),
+        ("slap = 5\n", "slap"),
+        ("reflection = 5\n", "reflection"),
+        ("[owner]\nmasks = 5\n", "masks"),
+        ("[networks.other]\nservers = 5\n", "servers"),
+        ('[networks.other]\nservers = "irc.example.org"\n', "servers"),
+        ("[networks.other]\nservers = [5]\n", "server entry"),
+        ('[networks.other]\nservers = ["a"]\nchannels = 5\n', "channels"),
+        ('[networks.other]\nservers = ["a"]\nchannels = "#a"\n', "channels"),
+        ('[networks.other]\nservers = ["a"]\nnicks = 5\n', "nicks"),
+        ('[networks.other]\nservers = ["a"]\nowner_masks = 5\n', "owner_masks"),
+        ('[networks.other]\nservers = ["a"]\nowner_accounts = 5\n', "owner_accounts"),
+        (
+            '[networks.other]\nservers = ["a"]\nbotlist_commands = 5\n',
+            "botlist_commands",
+        ),
+    ],
+)
+def test_load_toml_rejects_a_wrongly_shaped_value(tmp_path, extra, named):
+    cfg_path = tmp_path / "camosur.toml"
+    network = '[networks.efnet]\nservers = ["irc.efnet.org"]\n'
+    if extra.startswith("[networks"):
+        text = f"{network}\n{extra}"
+    elif extra.startswith("["):
+        text = f"{extra}\n{network}"
+    elif extra.startswith("networks"):
+        text = extra
+    else:
+        text = f"{extra}\n{network}"
+    cfg_path.write_text(text)
+    with pytest.raises(ValueError, match=re.escape(named)):
         runner_config.load_toml(
             cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
         )

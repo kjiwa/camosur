@@ -80,6 +80,7 @@ def ensure_tiles(
     files: dict[str, tuple[bytes, str]] = {}
     hashes: dict[str, str] = {}
     client = None
+    can_generate = True
     now = datetime.fromtimestamp(app.store.clock(), tz=app.config.zone)
 
     for key, prompt in TILE_PROMPTS.items():
@@ -87,9 +88,16 @@ def ensure_tiles(
         if cached is not None:
             raw = base64.b64decode(cached["data"])
             ctype = cached.get("content_type", "image/webp")
+        elif not can_generate:
+            continue
         else:
             if client is None:
-                client = _invoke_client(app, client_factory)
+                try:
+                    client = _invoke_client(app, client_factory)
+                except ImportError:
+                    LOG.warning("map tile generation needs boto3; using plain tiles")
+                    can_generate = False
+                    continue
             full_prompt = f"{prompt}, frontier of {town}" if key == "town" else prompt
             try:
                 generated = budget.call_fixed(

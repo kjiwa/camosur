@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from brain import feed, llm, outbox, rhythm
+from brain import activities, feed, llm, outbox, rhythm
 from brain.app import EXAMPLE_PERSONA
 from brain.rhythm import PRIOR
 from brain.store import Store
@@ -67,6 +67,24 @@ def stub_run(monkeypatch):
 
     monkeypatch.setattr(runner, "run", run)
     return seen
+
+
+def test_a_builtin_activity_that_fails_to_load_stops_the_run(tmp_path, monkeypatch):
+    def broken(spec):
+        raise ImportError("broken activity")
+
+    stub_run(monkeypatch)
+    monkeypatch.setattr(activities, "entry_points", lambda group: [])
+    monkeypatch.setattr(activities, "_import_target", broken)
+    (tmp_path / "relay.json").write_text(json.dumps(RELAY_JSON))
+    argv = ["run", "--only", "relay", "--db", str(tmp_path / "c.db")]
+    argv += ["--relay", str(tmp_path / "relay.json")]
+    activities.activities.cache_clear()
+    try:
+        with pytest.raises(ImportError, match="broken activity"):
+            runner.main(argv)
+    finally:
+        activities.activities.cache_clear()
 
 
 def test_only_relay_loads_no_brain_config(tmp_path, monkeypatch):

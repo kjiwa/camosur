@@ -15,7 +15,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from brain import identity, llm, worker
+from brain import activities, identity, llm, worker
 from brain.app import App, build, ignore
 from brain.config import Config as BrainConfig
 from brain.store import Store as BrainStore
@@ -278,6 +278,8 @@ async def run(
 
 
 async def serve(options: argparse.Namespace) -> int:
+    # Loaded here so a broken built-in stops the process, not each pass.
+    activities.activities()
     spec = resolve_spec(options)
     db = Db(spec.db_path if spec else options.db)
     if spec:

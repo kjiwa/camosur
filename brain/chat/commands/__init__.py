@@ -4,7 +4,8 @@ from brain.commands.registry import CommandRegistry
 
 
 def register_owner_commands(registry: CommandRegistry) -> None:
-    """Idempotently registers chat's owner commands onto `registry`."""
+    """Idempotently imports chat's owner commands, whose decorators attach them to
+    `OWNER_REGISTRY`; only their section labels go to `registry`."""
     registry.register_once("chat", lambda: _register(registry))
 
 

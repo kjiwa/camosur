@@ -86,6 +86,16 @@ NETWORK_KEYS = frozenset(
 )
 OWNER_KEYS = frozenset({"handle", "masks"})
 SERVER_KEYS = frozenset({"host", "port", "tls", "fingerprint"})
+# `slap` and `reflection` are shape-checked by `BrainConfig`.
+TOP_TABLES = ("owner", "budget", "catchup", "map", "routes")
+NETWORK_ARRAYS = (
+    "servers",
+    "channels",
+    "nicks",
+    "owner_masks",
+    "owner_accounts",
+    "botlist_commands",
+)
 
 
 class ParsedUrl(NamedTuple):
@@ -397,6 +407,29 @@ def _read_toml(target: Path) -> dict:
     return raw
 
 
+def _require(target: Path, label: str, value: object, shape: type) -> None:
+    if not isinstance(value, shape):
+        noun = "a table" if shape is dict else "an array"
+        raise ValueError(f"{target}: {label} must be {noun}")
+
+
+def _check_shapes(target: Path, raw: dict) -> None:
+    """Rejects a value that is not the table or array its readers expect."""
+    for key in TOP_TABLES:
+        if key in raw:
+            _require(target, f"[{key}]", raw[key], dict)
+    for name, route in raw.get("routes", {}).items():
+        _require(target, f"[routes.{name}]", route, dict)
+    owner = raw.get("owner", {})
+    if "masks" in owner:
+        _require(target, "[owner].masks", owner["masks"], list)
+    for name, network in raw["networks"].items():
+        _require(target, f"[networks.{name}]", network, dict)
+        for key in NETWORK_ARRAYS:
+            if key in network:
+                _require(target, f"[networks.{name}] {key}", network[key], list)
+
+
 def _field_names(cls: type) -> frozenset[str]:
     return frozenset(field.name for field in fields(cls))
 
@@ -417,11 +450,10 @@ def _tables(raw: dict) -> list[tuple[str, object, frozenset[str]]]:
     ]
     for name, network in raw["networks"].items():
         tables.append((f"[networks.{name}]: ", network, NETWORK_KEYS))
-        if isinstance(network, dict):
-            tables += [
-                (f"[networks.{name}] server: ", server, SERVER_KEYS)
-                for server in network.get("servers", ())
-            ]
+        tables += [
+            (f"[networks.{name}] server: ", server, SERVER_KEYS)
+            for server in network.get("servers", ())
+        ]
     return tables
 
 
@@ -462,16 +494,14 @@ def _owner(target: Path, raw: dict) -> tuple[str, list[str]]:
 def _toml_network(
     target: Path,
     name: str,
-    table: object,
+    table: Mapping,
     persona: Persona,
     nick: str | None,
     owner_masks: list[str],
 ) -> _Network:
     check_network(name)
-    if not isinstance(table, dict):
-        raise ValueError(f"{target}: [networks.{name}] must be a table")
     raw_servers = table.get("servers")
-    if not isinstance(raw_servers, list) or not raw_servers:
+    if not raw_servers:
         raise ValueError(f"{target}: [networks.{name}] requires non-empty servers")
     nicks = tuple(table.get("nicks") or ())
     if nick or not nicks:
@@ -498,6 +528,7 @@ def load_toml(
 ) -> RunSpec:
     target = Path(path)
     raw = _read_toml(target)
+    _check_shapes(target, raw)
     _check_keys(target, raw)
     p_path = _persona_path(persona_path, raw.get("persona"), target.parent)
     persona = Persona.load(p_path)
