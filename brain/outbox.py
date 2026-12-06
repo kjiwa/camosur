@@ -18,6 +18,7 @@ NOTICE_SECONDS = (30, 180)
 MAX_LINE_SECONDS = 90
 HOUR = 3600
 SILENCE = "(silence)"
+HUSH = "(hush)"
 CLOCK = r"(?:\d\d:\d\d\s+)?"
 ECHO = re.compile(rf"^{CLOCK}<[{NICK_CHARS}]+>(?:\s+|$)")
 NARRATION = re.compile(
@@ -27,6 +28,7 @@ XML_TAG = re.compile(rf"</?[a-zA-Z][{NICK_CHARS}]*>")
 RULE = re.compile(r"([-*_])(?:\s*\1){2,}")
 BULLET = re.compile(r"^(?:[-*]|\d+\.)\s+")
 _URL = r"https?://\S+"
+_HUSH = re.compile(re.escape(HUSH), re.IGNORECASE)
 
 
 class Pace(NamedTuple):
@@ -50,6 +52,11 @@ class Line(NamedTuple):
 def echoed(line: str) -> bool:
     """True when `line` opens with the clock and speaker tag the transcript writes."""
     return bool(ECHO.match(line))
+
+
+def hushed(text: str) -> bool:
+    """True when the reply holds the hush marker: camosur will stay out of the channel."""
+    return bool(_HUSH.search(text))
 
 
 def unwrap_nicks(line: str, nicks: Collection[str]) -> str:
@@ -108,14 +115,14 @@ def parse_reply(
     self_nick: str = "",
 ) -> list[Line]:
     """Sendable lines, at most `max_lines`. A line holding the silence marker never goes
-    out; narration goes out only when `narration` is set, and then as written. Lists,
+    out; the hush marker is removed and the rest of its line stays; narration goes out only when `narration` is set, and then as written. Lists,
     rules and a leading `self_nick:` are scaffolding, not speech."""
     lines = [
         restore_nick_case(
             XML_TAG.sub("", unwrap_nicks(ECHO.sub("", raw.strip()).strip(), nicks)),
             nicks,
         ).strip()
-        for raw in text.splitlines()
+        for raw in _HUSH.sub("", text).splitlines()
     ]
     lines = [raw for raw in lines if raw]
     listed = _is_list(lines)

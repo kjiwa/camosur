@@ -34,14 +34,18 @@ CONVERSE = (
     "story, a real opinion, or a follow-up question of your own when it fits (never a "
     "question in every line)"
 )
+HUSH = (
+    "If someone asks you to be quiet, react as a person would, briefly or not at all and "
+    f"in your own voice, and add {outbox.HUSH} if you will stay out of it for a while."
+)
 DIRECTED = (
     "Lines for you. Answer every question in them directly, with a concrete detail; "
-    f'asked about yourself, answer from "About you". {CONVERSE}:'
+    f'asked about yourself, answer from "About you". {HUSH} {CONVERSE}:'
 )
 FOLLOWUP = (
     "Lines for you. Answer every question in them directly, with a concrete detail; "
     'asked about yourself, answer from "About you". Anything that tells you a fact, '
-    f"an opinion or news gets a short reaction. {CONVERSE}:"
+    f"an opinion or news gets a short reaction. {HUSH} {CONVERSE}:"
 )
 AMBIENT = (
     "Newest line, which may not be meant for you. Reply only if it is, "
