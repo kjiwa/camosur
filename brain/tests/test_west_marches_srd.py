@@ -7,7 +7,7 @@ import pytest
 from brain.west_marches.dice import parse
 from brain.west_marches.srd import SRD_DIR, Srd, SrdError
 
-FILES = ("classes", "races", "equipment", "spells", "monsters", "xp")
+FILES = ("classes", "races", "equipment", "spells", "monsters", "xp", "encounters")
 
 
 @pytest.fixture(scope="module")
@@ -157,6 +157,11 @@ def test_monster_spot_values(srd):
     }
     assert srd.monsters["Owlbear"]["multiattack"] == ["Beak", "Claws"]
     assert srd.monsters["Owlbear"]["xp"] == 700
+
+
+def test_the_spider_bite_halves_its_poison_on_a_save(srd):
+    extra = srd.monsters["Giant Spider"]["attacks"][0]["extra"]
+    assert extra["half"] is True and (extra["save"], extra["dc"]) == ("con", 11)
 
 
 def test_xp_spot_values(srd):
@@ -329,6 +334,16 @@ def test_load_names_a_file_that_is_not_json(copy):
             r"monsters\.json\.Owlbear\.multiattack.*Tail",
         ),
         ("xp", lambda d: d["thresholds"].pop(), r"xp\.json\.thresholds"),
+        (
+            "encounters",
+            lambda d: d["budget"]["moderate"].pop(),
+            r"encounters\.json\.budget\.moderate",
+        ),
+        (
+            "encounters",
+            lambda d: d["budget"].pop("high"),
+            r"encounters\.json\.budget\.high",
+        ),
         (
             "xp",
             lambda d: d.__setitem__("proficiency", [2, 2, 2, 2]),

@@ -84,9 +84,16 @@ class Damage:
 
 
 @dataclass(frozen=True)
+class Rider:
+    save: Check
+    damage: Damage
+
+
+@dataclass(frozen=True)
 class MonsterAttack:
     attack: Attack
     damage: Damage | None
+    rider: Rider | None = None
 
 
 @dataclass(frozen=True)
@@ -252,20 +259,31 @@ def damage(srd, character, weapon_name, rng, crit=False, sneak=False) -> Damage:
     return Damage(rolls, max(0, total), weapon["damage_type"])
 
 
+def _rider(srd, extra, target, rng) -> Rider:
+    saved = save(srd, target, extra["save"], rng, dc=extra["dc"])
+    rolled = _roll_dice(extra["dice"], rng)
+    total = rolled.total
+    if saved.success:
+        total = total // 2 if extra.get("half") else 0
+    return Rider(saved, Damage(rolled.rolls, total, extra["damage_type"]))
+
+
 def monster_attack(
-    srd, monster_name, attack_name, ac, rng, mode="normal"
+    srd, monster_name, attack_name, target, rng, mode="normal"
 ) -> MonsterAttack:
     monster = srd.monsters[monster_name]
     found = [a for a in monster["attacks"] if a["name"] == attack_name]
     if not found:
         raise RulesError(f"{monster_name} has no attack {attack_name!r}")
     spec = found[0]
-    result = _resolve(d20(rng, mode), spec["to_hit"], ac, 20)
+    result = _resolve(d20(rng, mode), spec["to_hit"], target.ac, 20)
     if not result.hit:
         return MonsterAttack(result, None)
     rolled = _roll_dice(spec["dice"], rng, result.crit)
+    damage = Damage(rolled.rolls, max(0, rolled.total), spec["damage_type"])
+    extra = spec.get("extra")
     return MonsterAttack(
-        result, Damage(rolled.rolls, max(0, rolled.total), spec["damage_type"])
+        result, damage, _rider(srd, extra, target, rng) if extra else None
     )
 
 

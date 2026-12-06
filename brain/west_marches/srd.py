@@ -1,4 +1,4 @@
-"""The SRD 5.1 slice: loaded from JSON, validated against schemas and cross-references."""
+"""The SRD slice: 5.1 rules and 5.2.1 encounter budgets, loaded from JSON and validated against schemas and cross-references."""
 
 import json
 from dataclasses import dataclass
@@ -271,7 +271,8 @@ _ATTACK = _object(
                 "damage_type": _damage_type,
                 "save": _ability,
                 "dc": _int(1, 30),
-            }
+            },
+            {"half": _flag},
         )
     },
 )
@@ -303,6 +304,12 @@ _XP = _object(
     }
 )
 
+_XP_BUDGET = _list_of(_int(1, 100_000), LEVELS)
+
+_ENCOUNTERS = _object(
+    {"budget": _object({"low": _XP_BUDGET, "moderate": _XP_BUDGET, "high": _XP_BUDGET})}
+)
+
 _SCHEMAS = {
     "classes": _CLASSES,
     "races": _RACES,
@@ -310,6 +317,7 @@ _SCHEMAS = {
     "spells": _table_of(_SPELL),
     "monsters": _table_of(_MONSTER),
     "xp": _XP,
+    "encounters": _ENCOUNTERS,
 }
 
 
@@ -417,6 +425,7 @@ class Srd:
     spells: dict
     monsters: dict
     xp: dict
+    encounters: dict
 
     @classmethod
     def load(cls, directory: str | Path) -> "Srd":

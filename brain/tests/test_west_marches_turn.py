@@ -31,7 +31,7 @@ from brain.tests.west_marches_support import (
 )
 from brain.turn.people import observe
 from brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_session
-from brain.west_marches import expedition, gm
+from brain.west_marches import expedition, gm, hexmap
 from brain.west_marches.activity import WEST_MARCHES
 from brain.west_marches.characters import Character
 from brain.west_marches.store import campaign_store
@@ -845,3 +845,76 @@ def test_the_next_line_names_the_foes_the_turn_left_standing(
     foes = campaign_store(west_marches_app.store).expedition(CAMPAIGN, "0001").foes
     assert foes
     assert sent(db)[-1] == "Next: " + " | ".join(f"!dnd attack {f['id']}" for f in foes)
+
+
+@pytest.mark.parametrize(
+    ("line", "heading", "where"),
+    [
+        ("!dnd go sw", "sw", "-1,2"),
+        ("!dnd go southwest", "sw", "-1,2"),
+        ("!dnd flee", "nw", "0,0"),
+    ],
+)
+def test_a_travel_line_moves_the_party_before_the_gm_plays(
+    west_marches_app, feed, db, clock, line, heading, where
+):
+    exp = start(west_marches_app, clock)
+    gs = campaign_store(west_marches_app.store)
+    gs.save_expedition(CAMPAIGN, replace(exp, hex=(0, 1)), {})
+    bedrock = ScriptedBedrock(says("The party sets off."))
+
+    turn(west_marches_app, feed, bedrock, (ALICE, line))
+
+    ledger, story = told(db)
+    assert ledger.startswith(f"Result: moved {heading} to ")
+    assert story == "The party sets off."
+    q, r = (int(n) for n in where.split(","))
+    assert gs.expedition(CAMPAIGN, exp.id).hex == (q, r)
+    assert "moved" in bedrock.requests[0]["messages"][0]["content"][0]["text"]
+
+
+def test_a_due_north_line_gets_a_code_reply_and_leaves_the_gm_unasked(
+    west_marches_app, feed, db, clock
+):
+    start(west_marches_app, clock)
+    bedrock = ScriptedBedrock()
+
+    turn(west_marches_app, feed, bedrock, (ALICE, "!dnd go north"))
+
+    assert bedrock.requests == []
+    assert told(db) == ["There is no due north here: !dnd go nw or !dnd go ne"]
+    assert west_marches_app.store.pk_state(PK)["answered"]
+
+
+def test_a_story_that_places_the_party_elsewhere_is_redrafted(
+    west_marches_app, feed, db, clock
+):
+    exp = start(west_marches_app, clock)
+    gs = campaign_store(west_marches_app.store)
+    gs.save_expedition(CAMPAIGN, replace(exp, hex=(0, 1)), {})
+    gs.put_hex(CAMPAIGN, 0, 1, hexmap.hex_item(7, 0, 1, "2026-11-20", exp.id))
+    bedrock = ScriptedBedrock(
+        says("You arrive at 0,2 and the road ends."),
+        says("The road ends in brambles."),
+    )
+
+    turn(west_marches_app, feed, bedrock, (ALICE, "I look around"))
+
+    assert told(db) == ["The road ends in brambles."]
+    assert "0,1" in bedrock.requests[0]["messages"][0]["content"][0]["text"]
+
+
+def test_a_story_may_name_the_party_hex_the_target_and_town(
+    west_marches_app, feed, db, clock
+):
+    exp = start(west_marches_app, clock)
+    gs = campaign_store(west_marches_app.store)
+    gs.save_expedition(CAMPAIGN, replace(exp, hex=(0, 1), target=(2, -1)), {})
+    gs.put_hex(CAMPAIGN, 0, 1, hexmap.hex_item(7, 0, 1, "2026-11-20", exp.id))
+    bedrock = ScriptedBedrock(
+        says("From 0,1 the tower at 2,-1 is far and 0,0 farther.")
+    )
+
+    turn(west_marches_app, feed, bedrock, (ALICE, "I look around"))
+
+    assert told(db) == ["From 0,1 the tower at 2,-1 is far and 0,0 farther."]

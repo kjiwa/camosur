@@ -237,7 +237,7 @@ def test_the_current_expedition_keeps_the_contracts_bearing_and_bounty(store):
     shown = _snapshot(_world(store))
     target = town.board(SEED, {}, set())[0].hex
     paid = town.bounty(SRD, target)
-    assert shown.current.bearing == town.bearing(target, (1, 0))
+    assert shown.current.bearing == hexmap.bearing(target, (1, 0))
     assert (shown.current.xp, shown.current.cp) == (paid.xp, paid.cp)
     html = page.render_page(shown)
     assert f"{paid.xp} xp and {paid.cp} cp" in html.split("Current expedition")[1]

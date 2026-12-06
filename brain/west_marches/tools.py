@@ -8,17 +8,16 @@ a number the result lines and its prompt did not give it.
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
-from fractions import Fraction
 
 from brain import LOG, llm
 from brain.memory import contains_identifier
-from brain.west_marches import dice, expedition, hexmap, loot, rules, sites
+from brain.west_marches import dice, encounters, expedition, hexmap, loot, rules, sites
 from brain.west_marches.characters import ALIVE, DEAD, DYING, STABLE, Character
 from brain.west_marches.srd import ABILITIES, DAMAGE_TYPES
 from brain.west_marches.table import Table, srd
 
 STATUSES = (ALIVE, DYING, STABLE, DEAD)
-MAX_RESULT = 259  # a save spell felling the largest crowd, measured in the tests
+MAX_RESULT = 619  # a save spell felling ten foes, the most a party of five can face, measured in the tests
 MAX_NOTES = 5
 NOTE_CHARS = 120
 ASIDE = (
@@ -40,8 +39,6 @@ GUARDIANS = "guardians"
 SANCTUM = sites.KINDS.index("sanctum")
 APPROACH_CHECK = "Perception"
 REST = "rest:"
-SINGLE_CR = Fraction(1, 4)
-PAIR_CR = Fraction(1)
 
 Executor = Callable[[Table, dict], tuple[Table, str]]
 SPECS: list[llm.ToolSpec] = []
@@ -533,6 +530,12 @@ def _drink(
     ), f"{character.name} drinks {POTION}, {_heal_line(healed, rolled.total)}"
 
 
+def _rider_line(character: Character, rider: rules.Rider) -> str:
+    save = rider.save
+    line = _check_line(character, f"{save.what} save", save, save.dc)
+    return f"{line}, {rider.damage.total} {rider.damage.damage_type}"
+
+
 @tool(
     "foe_attack",
     "A foe attacks a party member. Use it for every foe on its turn.",
@@ -551,16 +554,20 @@ def _foe_attack(table: Table, args: dict) -> tuple[Table, str]:
     attack = _named(_text(args, "attack"), [a["name"] for a in attacks], "attack")
     table = _take_foe_attack(table, foe, attack)
     result = rules.monster_attack(
-        srd(), foe["name"], attack, character.ac, table.rng, _mode(args)
+        srd(), foe["name"], attack, character, table.rng, _mode(args)
     )
     hit = result.attack
     head = f"{foe['id']} {attack} vs {character.name} AC {hit.ac}: d20 {_d20(hit.rolls, hit.kept)}{hit.bonus:+d}={hit.total}"
     if result.damage is None:
         return table, f"{head} miss"
-    hurt = rules.take_damage(character, result.damage.total, hit.crit)
+    rider = result.rider
+    total = result.damage.total + (rider.damage.total if rider else 0)
+    hurt = rules.take_damage(character, total, hit.crit)
     crit = " crit" if hit.crit else ""
-    line = f"{head} hit{crit}, {result.damage.total} {result.damage.damage_type}; {_hp(hurt)}"
-    return _put_pc(table, handle, hurt), line
+    line = f"{head} hit{crit}, {result.damage.total} {result.damage.damage_type}"
+    if rider:
+        line += f"; {_rider_line(character, rider)}"
+    return _put_pc(table, handle, hurt), f"{line}; {_hp(hurt)}"
 
 
 def _damage_type(args: dict) -> str:
@@ -658,32 +665,27 @@ def _move(table: Table, args: dict) -> tuple[Table, str]:
     ring = hexmap.distance((q, r))
     return (
         table,
-        f"moved {heading} to {q},{r}: {hexmap.TERRAIN_NAMES[found['terrain']]}{feature}, ring {ring}{ASIDE}{noted}",
+        f"moved {heading} to {q},{r}: {hexmap.TERRAIN_NAMES[found['terrain']]}{feature}, ring {ring}; {hexmap.way_home((q, r))}{ASIDE}{noted}",
     )
-
-
-def _monster_cr(name: str) -> Fraction:
-    return Fraction(srd().monsters[name]["cr"])
-
-
-def _crowd(cr: Fraction, rng) -> int:
-    if cr <= SINGLE_CR:
-        return rng.randint(1, 4)
-    return rng.randint(1, 2) if cr <= PAIR_CR else 1
 
 
 def _roster(foes: tuple) -> str:
-    return ", ".join(
-        f"{f['id']} hp {f['hp']}/{f['hp_max']} AC {_foe_ac(f)}" for f in foes
+    """Foes sharing a name, hit points and armor class share one entry, each id named."""
+    groups: dict[tuple, list[str]] = {}
+    for f in foes:
+        key = (f["hp"], f["hp_max"], _foe_ac(f), f["name"])
+        groups.setdefault(key, []).append(f["id"])
+    return "; ".join(
+        f"{', '.join(ids)} hp {hp}/{hp_max} AC {ac}"
+        for (hp, hp_max, ac, _), ids in groups.items()
     )
 
 
-def _hex_foes(table: Table) -> tuple:
-    """Foes fitted to the tier of the party's hex."""
-    ceiling = hexmap.max_cr(hexmap.distance(table.expedition.hex))
-    eligible = sorted(n for n in srd().monsters if _monster_cr(n) <= ceiling)
-    name = eligible[table.rng.randint(1, len(eligible)) - 1]
-    count = _crowd(_monster_cr(name), table.rng)
+def _hex_foes(table: Table, kind: str | None = None) -> tuple:
+    """Foes fitted to the ring of the party's hex and to the party that stands to meet them."""
+    living = sum(1 for c in table.pcs.values() if c.status != DEAD)
+    ring = hexmap.distance(table.expedition.hex)
+    name, count = encounters.foes(srd(), ring, living, table.rng, kind)
     return tuple(spawn(name, n) for n in range(1, count + 1))
 
 
@@ -741,7 +743,13 @@ def _approach(table: Table, handle: str, character: Character, severity: int):
 
 
 def _challenge(table: Table, handle: str, character: Character, severity: int):
-    foes = _hex_foes(table)
+    here = table.expedition.hex
+    stored = table.hexes.get(here, {}).get("guardian")
+    foes = _hex_foes(table, stored if stored in srd().monsters else None)
+    item = {**table.hexes.get(here, {}), "guardian": foes[0]["name"]}
+    table = replace(
+        table, hexes={**table.hexes, here: item}, touched=table.touched | {here}
+    )
     spent = (*table.expedition.spent, GUARDIANS)
     return _put_expedition(table, foes=foes, spent=spent), f"guardians {_roster(foes)}"
 

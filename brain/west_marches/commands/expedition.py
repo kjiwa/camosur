@@ -79,8 +79,9 @@ def _create(
 ) -> Expedition:
     gs = campaign_store(ctx.store)
     others = list(gs.expeditions(campaign).values())
+    name = character(ctx, campaign).name
     with refusing(ExpeditionError):
-        proposal = expedition.propose("", ctx.sender, goal, others, target)
+        proposal = expedition.propose("", ctx.sender, goal, others, target, name)
     return gs.create_expedition(campaign, proposal)
 
 
@@ -145,7 +146,7 @@ def join(ctx: Context, n: int) -> list[str]:
         raise CommandError(f'no expedition {n}; "!dnd expedition list" shows them')
     others = [e for e in gs.expeditions(campaign).values() if e.id != exp.id]
     with refusing(ExpeditionError):
-        joined = expedition.join(exp, ctx.sender, others)
+        joined = expedition.join(exp, ctx.sender, others, name)
     if not gs.save_expedition(campaign, joined, {}):
         raise CommandError(CHANGED)
     return [f"{name} joined expedition {exp.id}"]

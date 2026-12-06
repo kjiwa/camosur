@@ -21,6 +21,8 @@ from brain.west_marches import (
     context,
     expedition,
     guide,
+    hexmap,
+    intent,
     post,
     rules,
     speaking_route,
@@ -28,6 +30,7 @@ from brain.west_marches import (
     tools,
     town,
 )
+from brain.west_marches.characters import ALIVE
 from brain.west_marches.expedition import Expedition
 from brain.west_marches.store import campaign_store
 from brain.west_marches.table import Table
@@ -39,6 +42,7 @@ RESULT = "Result:"
 BUSY_LINE = "The GM could not answer just now (the model is busy); send your action again in a minute."
 DND_PREFIX = re.compile(r"^!dnd(?:\s+|$)", re.IGNORECASE)
 NUMBER = re.compile(r"\d+")
+PLACE = re.compile(r"(?<![\d,])(?!\d{1,3},\d{3}(?!\d))(-?\d+),(-?\d+)(?![\d,])")
 
 Ask = Callable[[str, list], llm.Reply | None]
 
@@ -59,6 +63,7 @@ class Facts(NamedTuple):
     talk: list[dict]
     last: dict | None = None
     extra_nicks: frozenset[str] = frozenset()
+    places: frozenset[tuple[int, int]] = frozenset()
 
 
 class Played(NamedTuple):
@@ -145,6 +150,21 @@ def grounded(line: str, known: set[str]) -> bool:
     return all(n in known for n in NUMBER.findall(line))
 
 
+def placed(line: str, allowed: frozenset[tuple[int, int]]) -> bool:
+    """False when the line states a hex coordinate pair outside `allowed`."""
+    return all((int(q), int(r)) in allowed for q, r in PLACE.findall(line))
+
+
+def _places(*boards: Table) -> frozenset[tuple[int, int]]:
+    """The hexes a story may name: where each board has the party, its target and town."""
+    found = {hexmap.TOWN_HEX}
+    for board in boards:
+        found.add(board.expedition.hex)
+        if board.expedition.target is not None:
+            found.add(board.expedition.target)
+    return frozenset(found)
+
+
 def _auto_death_saves(board: Table) -> tuple[Table, list[Call]]:
     """Roll one death save in code for each dying speaking actor before the GM plays."""
     auto_calls: list[Call] = []
@@ -155,6 +175,44 @@ def _auto_death_saves(board: Table) -> tuple[Table, list[Call]]:
         board, line, ok, public = tools.run(board, "death_save", {"pc": handle})
         auto_calls.append(Call("death_save", {"pc": handle}, ok, line, public))
     return board, auto_calls
+
+
+def _travel_order(board: Table, line: Heard) -> tuple[str, ...] | None:
+    pc = board.pcs.get(line.who.handle)
+    if pc is None or pc.status != ALIVE:
+        return None
+    text = DND_PREFIX.sub("", line.event.get("text", "").strip(), count=1)
+    return intent.move_intent(text, board.expedition.hex)
+
+
+def _split_due_axis(board: Table, heard: list[Heard]) -> tuple[list[Heard], list[str]]:
+    """The lines left for the GM, and the code replies to the lines that name due north
+    or south, which no hex heading answers."""
+    playable: list[Heard] = []
+    replies: list[str] = []
+    for line in heard:
+        order = _travel_order(board, line)
+        if order is not None and len(order) == 2:
+            first, second = order
+            axis = "north" if "n" in first else "south"
+            replies.append(
+                f"There is no due {axis} here: !dnd go {first} or !dnd go {second}"
+            )
+        else:
+            playable.append(line)
+    return playable, replies
+
+
+def _auto_move(board: Table, heard: list[Heard]) -> tuple[Table, list[Call]]:
+    """Moves the party in code on the first travel order, before the GM plays."""
+    for line in heard:
+        order = _travel_order(board, line)
+        if order is None:
+            continue
+        args = {"direction": order[0]}
+        board, text, ok, public = tools.run(board, "move", args)
+        return board, [Call("move", args, ok, text, public)]
+    return board, []
 
 
 def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
@@ -177,12 +235,19 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
         session.now,
         frozenset(h.who.handle for h in heard),
     )
+    playable, redirects = _split_due_axis(at, heard)
+    step = post.say(session, session.target, redirects, step)
+    if not playable:
+        mark_answered(session, sk_of(heard[-1].event))
+        return step
     board_for_play, auto_calls = _auto_death_saves(at)
+    board_for_play, moves = _auto_move(board_for_play, playable)
+    auto_calls = [*auto_calls, *moves]
     talk = _talk(session, exp, heard[-1].event)
     system, messages = context.build(
         session.app.persona,
         board_for_play,
-        [h.event for h in heard],
+        [h.event for h in playable],
         talk,
         session.nick,
         max_context_tokens=session.app.config.routes[ROUTE].max_context_tokens,
@@ -208,6 +273,7 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
             talk,
             heard[-1].event,
             frozenset(nicks_in(h.event for h in heard)),
+            _places(at, played.table),
         )
         story, turn_result = _story_lines(
             session, system, messages, played, facts, bool(ledger)
@@ -330,7 +396,11 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
     if reply is None:
         _camp(session)
         return step
-    facts = Facts(known_numbers(system, messages, ()), _talk(session, exp, None))
+    facts = Facts(
+        known_numbers(system, messages, ()),
+        _talk(session, exp, None),
+        places=_places(at),
+    )
     if reply.filtered:
         lines, outcome, reason = [], "filtered", shared.FILTER_REASON
     else:
@@ -471,6 +541,10 @@ def _narrate(
         if reason := screen_reason(line.text):
             LOG.info("west_marches screen drop reason=%s", reason)
             drop_reasons.append(reason)
+            continue
+        if not placed(line.text, facts.places):
+            LOG.info("west_marches ground drop reason=position")
+            drop_reasons.append("a hex the party is not at")
             continue
         if not grounded(line.text, facts.known):
             bad = [n for n in NUMBER.findall(line.text) if n not in facts.known]

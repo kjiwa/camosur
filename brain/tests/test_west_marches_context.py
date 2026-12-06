@@ -79,8 +79,28 @@ def test_a_site_hex_shows_the_site_name_and_its_stage(persona):
     assert f"({sites.site(7, *spot).name}, stage 2/3)" in text
 
 
+def test_the_place_line_says_which_way_town_lies(persona):
+    board = make(here=(1, 0))
+    board = replace(board, hexes={(1, 0): hexmap.hex_item(7, 1, 0, "2026-11-20", "1")})
+    text = build(board, persona)[1][0]["content"]
+    assert "Town: 1 hex w." in text
+    assert "Town:" not in build(make(), persona)[1][0]["content"]
+
+
+def test_a_character_shows_the_hit_dice_left(persona):
+    board = make(pcs={"ada": replace(pc(), hit_dice=1)})
+    text = build(board, persona)[1][0]["content"]
+    assert "hit dice 1d10" in text
+
+
 def test_the_rules_route_investigating_a_site_to_explore():
     assert "explore" in context.RULES
+
+
+def test_the_rules_leave_travel_and_coordinates_to_code():
+    assert "Code moves the party" in context.RULES
+    assert "never move the party in the story" in context.RULES
+    assert "State no coordinates" in context.RULES
 
 
 def test_status_slots_and_results_show_when_there_are_any(persona):

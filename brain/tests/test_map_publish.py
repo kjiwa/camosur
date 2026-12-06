@@ -123,9 +123,37 @@ def test_s3_compatible_publisher_sets_endpoint_and_cache_control():
             "Key": "custom/efnet/west/map.html",
             "Body": b"<html>",
             "ContentType": "text/html; charset=utf-8",
-            "CacheControl": "public, max-age=60",
+            "CacheControl": "no-cache",
         }
     ]
+
+
+def test_s3_publisher_caches_only_non_html_objects():
+    calls = []
+
+    class FakeS3:
+        def put_object(self, **kwargs):
+            calls.append(kwargs)
+
+    pub = map_publisher(
+        _base_config({"url": "https://x/map", "bucket": "b"}),
+        client_factory=lambda service, **kwargs: FakeS3(),
+    )
+    pub(
+        "efnet/west",
+        {
+            "map.html": (b"<html>", "text/html; charset=utf-8"),
+            "tile.png": (b"png", "image/png"),
+            "map.css": (b"css", "text/css"),
+        },
+    )
+
+    cache = {c["Key"].rsplit("/", 1)[1]: c["CacheControl"] for c in calls}
+    assert cache == {
+        "map.html": "no-cache",
+        "tile.png": "public, max-age=60",
+        "map.css": "public, max-age=60",
+    }
 
 
 def test_s3_publisher_builds_its_client_with_short_timeouts(monkeypatch):
