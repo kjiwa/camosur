@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from brain import llm
-from brain.config import Config, Persona
+from brain.config import Config
+from brain.persona import Persona
 from brain.store import Store
 
 EXAMPLE_PERSONA = Path(__file__).parent / "persona.example.toml"

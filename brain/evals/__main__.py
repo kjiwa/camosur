@@ -6,8 +6,8 @@ from pathlib import Path
 
 from brain import guard, llm, pricing
 from brain.app import EXAMPLE_PERSONA
-from brain.config import Persona
 from brain.evals import cases, models, report, run
+from brain.persona import Persona
 
 GUARD_MAX_OUTPUT_TOKENS = guard.MAX_OUTPUT_TOKENS
 RETRY_ATTEMPTS = 10

@@ -89,6 +89,93 @@ def _discover_networks(
     return tuple(sorted(found))
 
 
+@dataclass(frozen=True)
+class _SplitState:
+    """The legacy global state, sorted by the key each part moves to."""
+
+    runtime: dict
+    budget: dict
+    presence: dict
+    auth_by_net: dict[str, dict]
+    states_by_pk: dict[str, dict]
+    pages_by_pk: dict[str, list]
+
+
+def _pick(state: dict, fields: tuple[str, ...]) -> dict:
+    return {k: state[k] for k in fields if k in state}
+
+
+def _auth_by_net(state: dict, default_network: str) -> dict[str, dict]:
+    """Owner masks and accounts per network; a bare list of masks is the default's."""
+    raw_masks = state.get("owner_masks")
+    if isinstance(raw_masks, list) and raw_masks:
+        raw_masks = {default_network: raw_masks}
+    auth: dict[str, dict] = {}
+    for key, raw in (
+        ("owner_masks", raw_masks),
+        ("owner_accounts", state.get("owner_accounts")),
+    ):
+        if isinstance(raw, dict):
+            for net, values in raw.items():
+                auth.setdefault(net, {})[key] = list(values or ())
+    return auth
+
+
+def _states_by_pk(state: dict) -> dict[str, dict]:
+    states: dict[str, dict] = {}
+    for field in PK_MAP_FIELDS:
+        mapping = state.get(field)
+        if isinstance(mapping, dict):
+            for pk, value in mapping.items():
+                states.setdefault(pk, {})[field] = value
+    return states
+
+
+def _pages_by_pk(state: dict, default_network: str) -> dict[str, list]:
+    raw_pages = state.get("pages")
+    if not isinstance(raw_pages, dict):
+        return {}
+    return {
+        priv_pk(default_network, casefold(sender)): list(lines)
+        for sender, lines in raw_pages.items()
+        if lines
+    }
+
+
+def _split_state(state: dict, default_network: str) -> _SplitState:
+    return _SplitState(
+        runtime=_pick(state, RUNTIME_FIELDS),
+        budget=_pick(state, BUDGET_FIELDS),
+        presence=_pick(state, PRESENCE_FIELDS),
+        auth_by_net=_auth_by_net(state, default_network),
+        states_by_pk=_states_by_pk(state),
+        pages_by_pk=_pages_by_pk(state, default_network),
+    )
+
+
+def _write_shared(db: Db, split: _SplitState, all_networks: tuple[str, ...]) -> None:
+    """The parts that were one value for every channel."""
+    if split.runtime:
+        db.update(*RUNTIME_KEY, split.runtime)
+    if split.budget:
+        db.update(*BUDGET_KEY, split.budget)
+    if split.presence:
+        for net in all_networks:
+            db.update(net_pk(net), "PRESENCE", split.presence)
+
+
+def _write_scoped(db: Db, split: _SplitState, now: int) -> None:
+    """The parts that were already maps by network or conversation."""
+    for net, fields in split.auth_by_net.items():
+        if fields:
+            db.update(net_pk(net), "AUTH", fields)
+    for pk, fields in split.states_by_pk.items():
+        if fields:
+            db.update(pk, "STATE", fields)
+    for pk, lines in split.pages_by_pk.items():
+        db.put(pk, "PAGES", {"lines": lines, "expires": now + PAGES_TTL_SECONDS})
+
+
 def _migrate_state(
     db: Db,
     state_item: dict,
@@ -97,52 +184,10 @@ def _migrate_state(
     now: int,
     dry_run: bool,
 ) -> int:
-    state = _strip(state_item)
-    runtime = {k: state[k] for k in RUNTIME_FIELDS if k in state}
-    budget = {k: state[k] for k in BUDGET_FIELDS if k in state}
-    presence = {k: state[k] for k in PRESENCE_FIELDS if k in state}
-    pk_states: dict[str, dict] = {}
-    for field in PK_MAP_FIELDS:
-        mapping = state.get(field)
-        if isinstance(mapping, dict):
-            for pk, value in mapping.items():
-                pk_states.setdefault(pk, {})[field] = value
-
-    raw_masks = state.get("owner_masks")
-    raw_accounts = state.get("owner_accounts")
-    auth_by_net: dict[str, dict] = {}
-    if isinstance(raw_masks, dict):
-        for net, masks in raw_masks.items():
-            auth_by_net.setdefault(net, {})["owner_masks"] = list(masks or ())
-    elif isinstance(raw_masks, list) and raw_masks:
-        auth_by_net.setdefault(default_network, {})["owner_masks"] = list(raw_masks)
-    if isinstance(raw_accounts, dict):
-        for net, accts in raw_accounts.items():
-            auth_by_net.setdefault(net, {})["owner_accounts"] = list(accts or ())
-
-    raw_pages = state.get("pages")
-    pages_by_pk: dict[str, list] = {}
-    if isinstance(raw_pages, dict):
-        for sender, lines in raw_pages.items():
-            if lines:
-                pages_by_pk[priv_pk(default_network, casefold(sender))] = list(lines)
-
+    split = _split_state(_strip(state_item), default_network)
     if not dry_run:
-        if runtime:
-            db.update(*RUNTIME_KEY, runtime)
-        if budget:
-            db.update(*BUDGET_KEY, budget)
-        if presence:
-            for net in all_networks:
-                db.update(net_pk(net), "PRESENCE", presence)
-        for net, fields in auth_by_net.items():
-            if fields:
-                db.update(net_pk(net), "AUTH", fields)
-        for pk, fields in pk_states.items():
-            if fields:
-                db.update(pk, "STATE", fields)
-        for pk, lines in pages_by_pk.items():
-            db.put(pk, "PAGES", {"lines": lines, "expires": now + PAGES_TTL_SECONDS})
+        _write_shared(db, split, all_networks)
+        _write_scoped(db, split, now)
         db.delete(*STATE_KEY)
     return 1
 

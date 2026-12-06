@@ -26,6 +26,18 @@ class SaslPlain:
 
 
 @dataclass(frozen=True)
+class Identity:
+    """Who the client is: the nicks it tries in order, its user name and real name, its
+    CTCP VERSION answer and its SASL login."""
+
+    nicks: tuple[str, ...]
+    username: str
+    realname: str
+    version: str
+    sasl: SaslPlain | None = None
+
+
+@dataclass(frozen=True)
 class Timing:
     idle_ping: float = 120.0
     motd_wait: float = 30.0
@@ -43,23 +55,19 @@ class Client:
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
         *,
-        nicks: tuple[str, ...],
-        username: str,
-        realname: str,
-        version: str,
+        identity: Identity,
         timing: Timing,
         stop: asyncio.Event,
-        sasl: SaslPlain | None = None,
     ):
         self.reader = reader
         self.writer = writer
-        self.nicks = nicks
-        self.username = username
-        self.realname = realname
+        self.nicks = identity.nicks
+        self.username = identity.username
+        self.realname = identity.realname
         self.timing = timing
         self.stop = stop
-        self.sasl = sasl
-        self.nick = nicks[0]
+        self.sasl = identity.sasl
+        self.nick = identity.nicks[0]
         self.tried = {message.casefold(self.nick)}
         self.casemapping = "rfc1459"
         self.nicklen: int | None = None
@@ -78,7 +86,7 @@ class Client:
         self.pinged = False
         self.last_error = ""
         self.limiter = RateLimiter(timing.send_burst, timing.send_interval)
-        self.ctcp = CtcpAnswerer(version, timing.ctcp_interval)
+        self.ctcp = CtcpAnswerer(identity.version, timing.ctcp_interval)
 
     def ready(self) -> None:
         """The server finished its MOTD (or `motd_wait` passed) and the bot mode is set."""

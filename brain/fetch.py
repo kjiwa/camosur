@@ -7,7 +7,8 @@ import ipaddress
 import socket
 import ssl
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import NamedTuple
 from urllib.parse import urljoin, urlsplit
 
@@ -149,6 +150,23 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         raise last_err or OSError(f"could not connect to {self.host}")
 
 
+@dataclass(frozen=True)
+class BodyPolicy:
+    """What a final response may carry; `allowed_content_types` of None allows any."""
+
+    max_bytes: int = DEFAULT_MAX_BYTES
+    allow_truncate: bool = False
+    allowed_content_types: tuple[str, ...] | None = None
+
+
+def _check_media(content_type: str, allowed: tuple[str, ...] | None) -> None:
+    if allowed is None:
+        return
+    media = content_type.split(";", 1)[0].strip().lower()
+    if media not in {ct.strip().lower() for ct in allowed}:
+        raise FetchError(f"disallowed content-type {media!r}")
+
+
 def _read_capped(
     resp: http.client.HTTPResponse,
     max_bytes: int,
@@ -177,10 +195,6 @@ def _read_capped(
     return b"".join(chunks), truncated
 
 
-def _media_type(content_type: str) -> str:
-    return content_type.split(";", 1)[0].strip().lower()
-
-
 def _default_connect(
     host: str,
     port: int,
@@ -199,29 +213,64 @@ def _default_connect(
         raise
 
 
+@dataclass(frozen=True)
+class FetchEnv:
+    """The DNS, transport and clock seams of `fetch`."""
+
+    resolver: Callable[..., list[tuple]] = socket.getaddrinfo
+    connect_fn: Callable[..., http.client.HTTPResponse] = _default_connect
+    clock: Callable[[], float] = time.monotonic
+
+
+_DEFAULT_BODY_POLICY = BodyPolicy()
+_DEFAULT_ENV = FetchEnv()
+
+
+def _hop(
+    url: str,
+    headers: dict[str, str],
+    timeout: float,
+    ssl_context: ssl.SSLContext,
+    env: FetchEnv,
+) -> http.client.HTTPResponse:
+    """Validates and resolves `url`, then requests it from the validated addresses."""
+    host, port, target = _validate_url(url)
+    addresses = _resolve_public(host, port, env.resolver)
+    try:
+        return env.connect_fn(
+            host,
+            port,
+            target,
+            addresses,
+            {"Host": host, **headers},
+            timeout,
+            ssl_context,
+        )
+    except FetchError:
+        raise
+    except (OSError, ssl.SSLError, http.client.HTTPException) as err:
+        raise FetchError(f"request failed for {host}: {err}") from err
+
+
 def fetch(
     url: str,
     *,
     timeout: float = DEFAULT_TIMEOUT,
-    max_bytes: int = DEFAULT_MAX_BYTES,
     max_redirects: int = MAX_REDIRECTS,
     accept: str = "*/*",
-    allow_truncate: bool = False,
     user_agent: str = _DEFAULT_USER_AGENT,
-    allowed_content_types: Iterable[str] | None = None,
-    resolver: Callable[..., list[tuple]] = socket.getaddrinfo,
-    connect_fn: Callable[..., http.client.HTTPResponse] | None = None,
-    clock: Callable[[], float] = time.monotonic,
+    policy: BodyPolicy = _DEFAULT_BODY_POLICY,
+    env: FetchEnv = _DEFAULT_ENV,
 ) -> Response:
     """Fetches an `https://` URL with SSRF protection, IPv6 preference, and strict caps."""
-    allowed_types = (
-        frozenset(ct.strip().lower() for ct in allowed_content_types)
-        if allowed_content_types is not None
-        else None
-    )
-    deadline = clock() + timeout
+    deadline = env.clock() + timeout
     ssl_context = ssl.create_default_context()
-    connector = connect_fn or _default_connect
+    headers = {
+        "Accept": accept,
+        "Accept-Encoding": "identity",
+        "User-Agent": user_agent,
+        "Connection": "close",
+    }
     current = url
     visited: set[str] = set()
 
@@ -230,28 +279,11 @@ def fetch(
             raise FetchError(f"redirect loop detected at {current}")
         visited.add(current)
 
-        remaining = deadline - clock()
+        remaining = deadline - env.clock()
         if remaining <= 0:
             raise FetchError("fetch timed out")
 
-        host, port, target = _validate_url(current)
-        addresses = _resolve_public(host, port, resolver)
-        headers = {
-            "Host": host,
-            "Accept": accept,
-            "Accept-Encoding": "identity",
-            "User-Agent": user_agent,
-            "Connection": "close",
-        }
-        try:
-            resp = connector(
-                host, port, target, addresses, headers, remaining, ssl_context
-            )
-        except FetchError:
-            raise
-        except (OSError, ssl.SSLError, http.client.HTTPException) as err:
-            raise FetchError(f"request failed for {host}: {err}") from err
-
+        resp = _hop(current, headers, remaining, ssl_context, env)
         try:
             status = resp.status
             if status in _REDIRECT_STATUSES:
@@ -264,12 +296,9 @@ def fetch(
                 continue
 
             content_type = resp.getheader("Content-Type") or ""
-            media = _media_type(content_type)
-            if allowed_types is not None and media not in allowed_types:
-                raise FetchError(f"disallowed content-type {media!r}")
-
+            _check_media(content_type, policy.allowed_content_types)
             body, truncated = _read_capped(
-                resp, max_bytes, allow_truncate, deadline, clock
+                resp, policy.max_bytes, policy.allow_truncate, deadline, env.clock
             )
             return Response(
                 url=current,

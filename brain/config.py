@@ -1,8 +1,7 @@
-"""Typed readers for brain.json (rendered by Terraform) and persona.toml."""
+"""Typed readers for brain.json (rendered by Terraform)."""
 
 import json
 import re
-import tomllib
 from dataclasses import dataclass, field
 from datetime import time
 from pathlib import Path
@@ -44,21 +43,6 @@ DEFAULT_LINK_TITLES = True
 SLAP_KEYS = frozenset({"trout_chance", "cooldown_seconds"})
 REFLECTION_KEYS = frozenset({"enabled", "at", "lookback_hours", "max_events"})
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
-NICK_RE = re.compile(r"[A-Za-z\[\]\\`_^{|}][A-Za-z0-9\[\]\\`_^{|}-]{0,31}")
-PERSONA_KEYS = frozenset(
-    {
-        "name",
-        "voice",
-        "background",
-        "interests",
-        "typing",
-        "samples",
-        "never",
-        "lines",
-        "activities",
-    }
-)
-LINES_KEYS = frozenset({"signoff", "camp"})
 
 
 @dataclass(frozen=True)
@@ -464,146 +448,3 @@ class Config:
     @classmethod
     def load(cls, path: str | Path) -> "Config":
         return cls.from_dict(json.loads(Path(path).read_text()))
-
-
-def _require_str(raw: dict, key: str, errors: list[str], prefix: str = "") -> str:
-    label = f"{prefix}.{key}" if prefix else key
-    val = raw.get(key)
-    if not isinstance(val, str) or not val.strip():
-        errors.append(f"{label}: must be a non-empty string")
-        return ""
-    if not val.isascii():
-        errors.append(f"{label}: must be ASCII")
-    return val
-
-
-def _require_list(
-    raw: dict, key: str, errors: list[str], prefix: str = "", required: bool = True
-) -> tuple[str, ...]:
-    label = f"{prefix}.{key}" if prefix else key
-    if key not in raw:
-        if required:
-            errors.append(f"{label}: missing required list of strings")
-        return ()
-    val = raw[key]
-    if not isinstance(val, list) or (required and not val):
-        errors.append(f"{label}: must be a non-empty list of strings")
-        return ()
-    out = []
-    for i, item in enumerate(val):
-        if not isinstance(item, str) or not item.strip():
-            errors.append(f"{label}[{i}]: must be a non-empty string")
-        elif not item.isascii():
-            errors.append(f"{label}[{i}]: must be ASCII")
-        else:
-            out.append(item)
-    return tuple(out)
-
-
-@dataclass(frozen=True)
-class Persona:
-    name: str
-    voice: str
-    background: str
-    interests: tuple[str, ...]
-    typing: str
-    samples: tuple[str, ...]
-    never: tuple[str, ...]
-    signoff: tuple[str, ...]
-    camp: tuple[str, ...] = ()
-    activities: dict[str, dict[str, str]] = field(default_factory=dict)
-
-    def activity_prompt(self, name: str) -> str:
-        """Returns the prompt configured for `[activities.<name>]`, or empty string."""
-        return self.activities.get(name, {}).get("prompt", "")
-
-    @property
-    def west_marches(self) -> str:
-        return self.activity_prompt("west_marches")
-
-    @classmethod
-    def load(cls, path: str | Path) -> "Persona":
-        target = Path(path)
-        try:
-            raw = tomllib.loads(target.read_text())
-        except tomllib.TOMLDecodeError as err:
-            raise ValueError(f"{target}: invalid TOML ({err})") from err
-
-        errors: list[str] = []
-        if "sheet" in raw:
-            errors.append(
-                "legacy [sheet] section is not supported; move its fields to the top level"
-            )
-            if isinstance(raw["sheet"], dict) and "people" in raw["sheet"]:
-                errors.append(
-                    "legacy [sheet.people] is not supported; use `/msg <bot> directive add <handle> <text>` instead"
-                )
-        if "people" in raw:
-            errors.append(
-                "[people] is not supported in persona.toml; use `/msg <bot> directive add <handle> <text>` instead"
-            )
-
-        for key in sorted(set(raw) - PERSONA_KEYS - {"sheet", "people"}):
-            errors.append(f"unknown key {key!r}")
-
-        name = _require_str(raw, "name", errors)
-        if name and not NICK_RE.fullmatch(name):
-            errors.append(
-                f"name {name!r}: must be a valid ASCII IRC nick (1-32 chars, no spaces)"
-            )
-        voice = _require_str(raw, "voice", errors)
-        background = _require_str(raw, "background", errors)
-        interests = _require_list(raw, "interests", errors)
-        typing = _require_str(raw, "typing", errors)
-        samples = _require_list(raw, "samples", errors)
-        never = _require_list(raw, "never", errors)
-
-        lines = raw.get("lines")
-        if not isinstance(lines, dict):
-            errors.append("[lines]: missing required table with signoff")
-            signoff: tuple[str, ...] = ()
-            camp: tuple[str, ...] = ()
-        else:
-            for key in sorted(set(lines) - LINES_KEYS):
-                errors.append(f"[lines]: unknown key {key!r}")
-            signoff = _require_list(lines, "signoff", errors, prefix="lines")
-            camp = _require_list(lines, "camp", errors, prefix="lines", required=False)
-
-        parsed_activities: dict[str, dict[str, str]] = {}
-        activities = raw.get("activities")
-        if activities is not None:
-            if not isinstance(activities, dict):
-                errors.append("[activities]: must be a table")
-            else:
-                for act_name, act_cfg in activities.items():
-                    if not isinstance(act_cfg, dict):
-                        errors.append(f"[activities.{act_name}]: must be a table")
-                        continue
-                    section: dict[str, str] = {}
-                    for k, v in act_cfg.items():
-                        if not isinstance(v, str):
-                            errors.append(
-                                f"activities.{act_name}.{k}: must be a string"
-                            )
-                        elif not v.isascii():
-                            errors.append(f"activities.{act_name}.{k}: must be ASCII")
-                        else:
-                            section[k] = v
-                    parsed_activities[act_name] = section
-
-        if errors:
-            joined = "\n  - ".join(errors)
-            raise ValueError(f"{target}: invalid persona:\n  - {joined}")
-
-        return cls(
-            name=name,
-            voice=voice,
-            background=background,
-            interests=interests,
-            typing=typing,
-            samples=samples,
-            never=never,
-            signoff=signoff,
-            camp=camp,
-            activities=parsed_activities,
-        )

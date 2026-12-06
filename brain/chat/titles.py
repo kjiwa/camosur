@@ -181,31 +181,48 @@ class _HeadParser(HTMLParser):
             self._title_parts.append(data)
 
 
-def _fetch_oembed(url: str, fetcher: Callable[..., fetch.Response]) -> LinkTitle | None:
-    endpoint = _oembed_url(url)
-    if endpoint is None:
-        return None
+def _get(
+    url: str,
+    fetcher: Callable[..., fetch.Response],
+    accept: str,
+    policy: fetch.BodyPolicy,
+) -> fetch.Response | None:
+    """The response to a 200; None for a fetch error or any other status."""
     try:
-        resp = fetcher(
-            endpoint,
-            accept="application/json",
-            max_bytes=OEMBED_MAX_BYTES,
-            allowed_content_types=("application/json", "text/javascript"),
-        )
+        resp = fetcher(url, accept=accept, policy=policy)
     except fetch.FetchError:
         return None
-    if resp.status != 200:
+    return resp if resp.status == 200 else None
+
+
+def _oembed_data(endpoint: str, fetcher: Callable[..., fetch.Response]) -> dict | None:
+    resp = _get(
+        endpoint,
+        fetcher,
+        "application/json",
+        fetch.BodyPolicy(
+            max_bytes=OEMBED_MAX_BYTES,
+            allowed_content_types=("application/json", "text/javascript"),
+        ),
+    )
+    if resp is None:
         return None
     try:
         data = json.loads(resp.body.decode("utf-8", errors="replace"))
     except json.JSONDecodeError:
         return None
-    if not isinstance(data, dict):
+    return data if isinstance(data, dict) else None
+
+
+def _fetch_oembed(url: str, fetcher: Callable[..., fetch.Response]) -> LinkTitle | None:
+    endpoint = _oembed_url(url)
+    if endpoint is None:
+        return None
+    data = _oembed_data(endpoint, fetcher)
+    if data is None:
         return None
     raw_title = data.get("title")
-    if not isinstance(raw_title, str):
-        return None
-    title = _clean(raw_title, MAX_TITLE_CHARS)
+    title = _clean(raw_title, MAX_TITLE_CHARS) if isinstance(raw_title, str) else ""
     if not title:
         return None
     raw_site = data.get("provider_name")
@@ -218,17 +235,17 @@ def _fetch_oembed(url: str, fetcher: Callable[..., fetch.Response]) -> LinkTitle
 
 
 def _fetch_html(url: str, fetcher: Callable[..., fetch.Response]) -> LinkTitle | None:
-    try:
-        resp = fetcher(
-            url,
-            accept="text/html, application/xhtml+xml;q=0.9",
+    resp = _get(
+        url,
+        fetcher,
+        "text/html, application/xhtml+xml;q=0.9",
+        fetch.BodyPolicy(
             max_bytes=HTML_MAX_BYTES,
             allow_truncate=True,
             allowed_content_types=("text/html", "application/xhtml+xml"),
-        )
-    except fetch.FetchError:
-        return None
-    if resp.status != 200:
+        ),
+    )
+    if resp is None:
         return None
     parser = _HeadParser()
     parser.feed(resp.body.decode("utf-8", errors="replace"))

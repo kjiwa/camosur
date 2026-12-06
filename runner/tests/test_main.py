@@ -6,13 +6,14 @@ from types import SimpleNamespace
 
 import pytest
 
+from brain import feed, llm, outbox, rhythm
 from brain.app import EXAMPLE_PERSONA
 from brain.rhythm import PRIOR
 from brain.store import Store
 from brain.tests.test_config import RAW
 from relay.config import Config, NetworkConfig, Timing
 from relay.store import Store as RelayStore
-from relay.supervisor import Relay
+from relay.supervisor import Relay, Seams
 from runner import main as runner
 from shared.keys import chan_pk
 from shared.sqlite import Db
@@ -123,9 +124,8 @@ def test_an_emitted_event_wakes_the_brain_and_reaches_serve_batch(monkeypatch):
         config,
         RelayStore(db),
         lambda value: None,
-        opener=refuse,
-        timing=Timing(backoff_min=60, connect_timeout=1, metric=60),
         written=wake.set,
+        seams=Seams(refuse, Timing(backoff_min=60, connect_timeout=1, metric=60)),
     )
     app = SimpleNamespace(
         store=Store(db, time.time),
@@ -330,118 +330,124 @@ def test_init_subcommand_writes_config_and_persona(tmp_path, capsys):
     assert "camosur.toml" in capsys.readouterr().out
 
 
+class StubChatModel:
+    def complete(self, route, system, messages, temperature=0.8, tools=None):
+        if not route.speaks:
+            return llm.Reply("KEEP", 10, 2, "end_turn", (), "KEEP")
+        return llm.Reply("hey alice", 20, 5, "end_turn", (), "hey alice")
+
+
+def answer_at_once(monkeypatch):
+    """A stub model, and no typing or settle delays."""
+    monkeypatch.setattr(runner, "chat_model", lambda c: StubChatModel())
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setattr(
+        outbox, "delays", lambda first, lines, rng, pace: [0.0] * len(lines)
+    )
+    monkeypatch.setattr(outbox, "NOTICE_SECONDS", (0, 0))
+    monkeypatch.setattr(
+        feed, "rhythm_of", lambda pk_state: rhythm.PRIOR._replace(settle=0)
+    )
+
+
+class LoopbackIrcd:
+    """One client's server half: welcomes it, echoes its JOIN and flags what it says."""
+
+    def __init__(self):
+        self.received: list[str] = []
+        self.writer: asyncio.StreamWriter | None = None
+        self.joined = asyncio.Event()
+        self.replied = asyncio.Event()
+        self.claimed = asyncio.Event()
+        self.status = asyncio.Event()
+
+    async def handle_client(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ):
+        self.writer = writer
+        while raw := await reader.readline():
+            line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+            self.received.append(line)
+            await self.react(line)
+
+    async def react(self, line: str):
+        if line.startswith("USER "):
+            await self.send(":srv 001 wren :Welcome", ":srv 376 wren :End of MOTD")
+        elif line.startswith("JOIN #test"):
+            await self.send(":wren!~wren@127.0.0.1 JOIN #test")
+            self.joined.set()
+        elif line.startswith("PRIVMSG #test :"):
+            self.replied.set()
+        elif line.startswith("NOTICE alice :claimed owner"):
+            self.claimed.set()
+        elif line.startswith("NOTICE alice :"):
+            self.status.set()
+
+    async def send(self, *lines: str):
+        for line in lines:
+            self.writer.write(f"{line}\r\n".encode())
+        await self.writer.drain()
+
+    async def hear(self, target: str, text: str):
+        """alice says `text` to `target`."""
+        await self.send(f":alice!~alice@203.0.113.9 PRIVMSG {target} :{text}")
+
+
+async def talk_then_claim(ircd: LoopbackIrcd, capsys):
+    await asyncio.wait_for(ircd.joined.wait(), 5)
+    await ircd.hear("#test", "wren: hi")
+    await asyncio.wait_for(ircd.replied.wait(), 10)
+
+    err_out = capsys.readouterr().err
+    claim_line = next(ln for ln in err_out.splitlines() if "/msg wren claim " in ln)
+    code = claim_line.split("claim ", 1)[1].strip()
+    await ircd.hear("wren", f"claim {code}")
+    await asyncio.wait_for(ircd.claimed.wait(), 10)
+
+    await ircd.hear("wren", "presence")
+    await asyncio.wait_for(ircd.status.wait(), 10)
+
+
+async def stop_run(task: asyncio.Task, ircd: LoopbackIrcd, server: asyncio.Server):
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    if ircd.writer:
+        ircd.writer.close()
+    server.close()
+    await server.wait_closed()
+
+
 def test_url_run_joins_answers_and_accepts_claim_over_loopback_irc(
     tmp_path, monkeypatch, capsys
 ):
-    from brain import llm
-
-    class StubChatModel:
-        def complete(self, route, system, messages, temperature=0.8, tools=None):
-            if not route.speaks:
-                return llm.Reply("KEEP", 10, 2, "end_turn", (), "KEEP")
-            return llm.Reply("hey alice", 20, 5, "end_turn", (), "hey alice")
-
-    monkeypatch.setattr(runner, "chat_model", lambda c: StubChatModel())
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-
-    from brain import feed as brain_feed
-    from brain import outbox as brain_outbox
-    from brain import rhythm as brain_rhythm
-
-    monkeypatch.setattr(
-        brain_outbox, "delays", lambda first, lines, rng, pace: [0.0] * len(lines)
-    )
-    monkeypatch.setattr(brain_outbox, "NOTICE_SECONDS", (0, 0))
-    monkeypatch.setattr(
-        brain_feed, "rhythm_of", lambda pk_state: brain_rhythm.PRIOR._replace(settle=0)
-    )
-
-    received: list[str] = []
-    joined_evt = asyncio.Event()
-    replied_evt = asyncio.Event()
-    claimed_evt = asyncio.Event()
-    status_evt = asyncio.Event()
+    answer_at_once(monkeypatch)
+    ircd = LoopbackIrcd()
 
     async def scenario():
-        writer_ref: list[asyncio.StreamWriter] = []
-
-        async def handle_client(
-            reader: asyncio.StreamReader, writer: asyncio.StreamWriter
-        ):
-            writer_ref.append(writer)
-            while True:
-                raw = await reader.readline()
-                if not raw:
-                    break
-                line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
-                received.append(line)
-                if line.startswith("USER "):
-                    writer.write(b":srv 001 wren :Welcome\r\n")
-                    writer.write(b":srv 376 wren :End of MOTD\r\n")
-                    await writer.drain()
-                elif line.startswith("JOIN #test"):
-                    writer.write(b":wren!~wren@127.0.0.1 JOIN #test\r\n")
-                    await writer.drain()
-                    joined_evt.set()
-                elif line.startswith("PRIVMSG #test :"):
-                    replied_evt.set()
-                elif line.startswith("NOTICE alice :claimed owner"):
-                    claimed_evt.set()
-                elif line.startswith("NOTICE alice :"):
-                    status_evt.set()
-
-        server = await asyncio.start_server(handle_client, "127.0.0.1", 0)
+        server = await asyncio.start_server(ircd.handle_client, "127.0.0.1", 0)
         port = server.sockets[0].getsockname()[1]
-        db_path = str(tmp_path / "camosur.db")
         options = runner.parse(
             [
                 "run",
                 f"irc://127.0.0.1:{port}/#test",
                 "--db",
-                db_path,
+                str(tmp_path / "camosur.db"),
                 "--persona",
                 "brain/persona.example.toml",
             ]
         )
         task = asyncio.create_task(runner.serve(options))
         try:
-            await asyncio.wait_for(joined_evt.wait(), 5)
-            w = writer_ref[0]
-            w.write(b":alice!~alice@203.0.113.9 PRIVMSG #test :wren: hi\r\n")
-            await w.drain()
-            await asyncio.wait_for(replied_evt.wait(), 10)
-
-            err_out = capsys.readouterr().err
-            claim_line = next(
-                ln for ln in err_out.splitlines() if "/msg wren claim " in ln
-            )
-            code = claim_line.split("claim ", 1)[1].strip()
-            w.write(
-                f":alice!~alice@203.0.113.9 PRIVMSG wren :claim {code}\r\n".encode()
-            )
-            await w.drain()
-            await asyncio.wait_for(claimed_evt.wait(), 10)
-
-            w.write(b":alice!~alice@203.0.113.9 PRIVMSG wren :presence\r\n")
-            await w.drain()
-            await asyncio.wait_for(status_evt.wait(), 10)
+            await talk_then_claim(ircd, capsys)
         finally:
-            w = writer_ref[0] if writer_ref else None
-            task.cancel()
-            with pytest.MonkeyPatch.context():
-                pass
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
-            if w:
-                w.close()
-            server.close()
-            await server.wait_closed()
+            await stop_run(task, ircd, server)
 
     asyncio.run(scenario())
-    assert any(line.startswith("PRIVMSG #test :hey alice") for line in received)
-    assert any(line.startswith("NOTICE alice :claimed owner") for line in received)
+    assert any(line.startswith("PRIVMSG #test :hey alice") for line in ircd.received)
+    assert any(line.startswith("NOTICE alice :claimed owner") for line in ircd.received)
 
 
 def test_a_brain_only_run_loads_the_persona_beside_its_config(tmp_path, monkeypatch):

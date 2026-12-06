@@ -77,6 +77,20 @@ class Command:
         return " ".join(part for part in (self.noun, self.verb, *self.args) if part)
 
 
+@dataclass(frozen=True)
+class Traits:
+    """What few commands set; each field is the `Command` field of that name, and
+    `section` groups the noun in `help`."""
+
+    aliases: tuple[str, ...] = ()
+    hidden: bool = False
+    owner_only: bool = False
+    section: str = ""
+
+
+NO_TRAITS = Traits()
+
+
 def _split(text: str) -> tuple[str, str]:
     head, _, rest = text.strip().partition(" ")
     return head.lower(), rest.strip()
@@ -124,10 +138,7 @@ class CommandRegistry:
         types: tuple[Converter, ...] = (),
         default: bool = False,
         audience: str = OWNER,
-        hidden: bool = False,
-        aliases: tuple[str, ...] = (),
-        owner_only: bool = False,
-        section: str = "",
+        traits: Traits = NO_TRAITS,
     ):
         """Registers the handler; `types` holds one converter per entry of `args`."""
         names = tuple(args.split())
@@ -136,7 +147,7 @@ class CommandRegistry:
                 f"{noun} {verb}: {len(names)} arguments, {len(types)} types"
             )
         normalized_aliases = tuple(
-            dict.fromkeys(a.strip().lower() for a in aliases if a.strip())
+            dict.fromkeys(a.strip().lower() for a in traits.aliases if a.strip())
         )
 
         def register(run: Callable[..., list[str]]):
@@ -150,16 +161,16 @@ class CommandRegistry:
                     types,
                     default,
                     audience,
-                    hidden=hidden,
+                    hidden=traits.hidden,
                     aliases=normalized_aliases,
-                    owner_only=owner_only,
+                    owner_only=traits.owner_only,
                 )
             )
             doc = sys.modules[run.__module__].__doc__
             if doc:
                 self.nouns.setdefault(noun, doc.strip())
-            if section:
-                self.sections.setdefault(noun, section)
+            if traits.section:
+                self.sections.setdefault(noun, traits.section)
             return run
 
         return register

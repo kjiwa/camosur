@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Breaking for code that imports camosur: `Persona` is imported from `brain.persona` (was `brain.config`), and `runner.config` takes `env`, `ollama_probe` and `aws_probe` as one `probes=Probes(...)` argument. `brain.fetch.fetch` takes `max_bytes`, `allow_truncate` and `allowed_content_types` as `policy=BodyPolicy(...)`, and `resolver`, `connect_fn` and `clock` as `env=FetchEnv(...)`. `camosur.irc.Client` takes `nicks`, `username`, `realname`, `version` and `sasl` as `identity=Identity(...)`. `relay.supervisor.Relay` takes `opener`, `timing`, `link`, `ident_port`, `env` and `queue_maxsize` as `seams=Seams(...)`, and `written` is now its fourth parameter. `brain.context.build` takes one `PromptInputs`, and `brain.chat.reply.build_prompt` takes `session`, `scene`, `brief=Brief(...)` and `link_titles`. `brain.budget.call` takes `store`, `now`, `budget` and `spend_today` as its first argument, `Meter(...)`. `CommandRegistry.command` takes `aliases`, `hidden`, `owner_only` and `section` as `traits=Traits(...)`.
+
 ## 0.5.2
 
 - The relay logs the reason in a server's `ERROR` line (`server error reason=...`), and the `session ended` line carries it as `detail=`. A connection that closes without one still reads `server closed the connection`. Before, a G-line or K-line logged only `ConnectionError`.

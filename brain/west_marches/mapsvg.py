@@ -107,41 +107,64 @@ def site_mark(cleared: bool, cx: float, cy: float) -> str:
     )
 
 
+def _plains_glyph(cx: float, cy: float) -> str:
+    return (
+        f'<path d="M{cx - 14:.1f},{cy + 2:.1f} q7,-4 14,0 t14,0" '
+        f'fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.45"/>'
+    )
+
+
+def _forest_glyph(cx: float, cy: float) -> str:
+    return (
+        f'<polygon points="{cx:.1f},{cy - 13:.1f} {cx - 9:.1f},{cy + 3:.1f} {cx + 9:.1f},{cy + 3:.1f}" '
+        f'fill="currentColor" opacity="0.22"/>'
+    )
+
+
+def _hills_glyph(cx: float, cy: float) -> str:
+    return (
+        f'<path d="M{cx - 16:.1f},{cy + 4:.1f} Q{cx - 5:.1f},{cy - 9:.1f} {cx + 4:.1f},{cy + 4:.1f} '
+        f'M{cx - 2:.1f},{cy + 4:.1f} Q{cx + 8:.1f},{cy - 6:.1f} {cx + 16:.1f},{cy + 4:.1f}" '
+        f'fill="none" stroke="currentColor" stroke-width="1.6" opacity="0.4"/>'
+    )
+
+
+def _mountains_glyph(cx: float, cy: float) -> str:
+    return (
+        f'<polyline points="{cx - 16:.1f},{cy + 5:.1f} {cx - 5:.1f},{cy - 12:.1f} '
+        f'{cx + 3:.1f},{cy + 1:.1f} {cx + 10:.1f},{cy - 8:.1f} {cx + 17:.1f},{cy + 5:.1f}" '
+        f'fill="none" stroke="currentColor" stroke-width="1.8" opacity="0.45"/>'
+    )
+
+
+def _swamp_glyph(cx: float, cy: float) -> str:
+    return (
+        f'<path d="M{cx - 14:.1f},{cy - 2:.1f} h28 M{cx - 10:.1f},{cy + 4:.1f} h20" '
+        f'fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.45"/>'
+    )
+
+
+def _wastes_glyph(cx: float, cy: float) -> str:
+    return (
+        f'<path d="M{cx - 10:.1f},{cy - 6:.1f} l20,12 M{cx + 10:.1f},{cy - 6:.1f} l-20,12" '
+        f'fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.38"/>'
+    )
+
+
+_TERRAIN_GLYPHS = {
+    "P": _plains_glyph,
+    "F": _forest_glyph,
+    "H": _hills_glyph,
+    "M": _mountains_glyph,
+    "S": _swamp_glyph,
+    "W": _wastes_glyph,
+}
+
+
 def _terrain_glyph(code: str, cx: float, cy: float) -> str:
     """Subtle vector glyph inside a plain hex so terrain is readable beyond color."""
-    if code == "P":
-        return (
-            f'<path d="M{cx - 14:.1f},{cy + 2:.1f} q7,-4 14,0 t14,0" '
-            f'fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.45"/>'
-        )
-    if code == "F":
-        return (
-            f'<polygon points="{cx:.1f},{cy - 13:.1f} {cx - 9:.1f},{cy + 3:.1f} {cx + 9:.1f},{cy + 3:.1f}" '
-            f'fill="currentColor" opacity="0.22"/>'
-        )
-    if code == "H":
-        return (
-            f'<path d="M{cx - 16:.1f},{cy + 4:.1f} Q{cx - 5:.1f},{cy - 9:.1f} {cx + 4:.1f},{cy + 4:.1f} '
-            f'M{cx - 2:.1f},{cy + 4:.1f} Q{cx + 8:.1f},{cy - 6:.1f} {cx + 16:.1f},{cy + 4:.1f}" '
-            f'fill="none" stroke="currentColor" stroke-width="1.6" opacity="0.4"/>'
-        )
-    if code == "M":
-        return (
-            f'<polyline points="{cx - 16:.1f},{cy + 5:.1f} {cx - 5:.1f},{cy - 12:.1f} '
-            f'{cx + 3:.1f},{cy + 1:.1f} {cx + 10:.1f},{cy - 8:.1f} {cx + 17:.1f},{cy + 5:.1f}" '
-            f'fill="none" stroke="currentColor" stroke-width="1.8" opacity="0.45"/>'
-        )
-    if code == "S":
-        return (
-            f'<path d="M{cx - 14:.1f},{cy - 2:.1f} h28 M{cx - 10:.1f},{cy + 4:.1f} h20" '
-            f'fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.45"/>'
-        )
-    if code == "W":
-        return (
-            f'<path d="M{cx - 10:.1f},{cy - 6:.1f} l20,12 M{cx + 10:.1f},{cy - 6:.1f} l-20,12" '
-            f'fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.38"/>'
-        )
-    return ""
+    glyph = _TERRAIN_GLYPHS.get(code)
+    return glyph(cx, cy) if glyph else ""
 
 
 def _render_hex(

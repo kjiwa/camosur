@@ -3,7 +3,8 @@ import json
 
 import pytest
 
-from brain.config import Config, Persona
+from brain.config import Config
+from brain.persona import Persona
 
 RAW = {
     "timezone": "America/Los_Angeles",

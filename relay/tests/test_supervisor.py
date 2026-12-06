@@ -6,7 +6,7 @@ from pathlib import Path
 from camosur.irc.tests.support import FakeServer, scenario, wait_for
 from relay.config import Config, NetworkConfig
 from relay.store import Store
-from relay.supervisor import STOPPED, Relay
+from relay.supervisor import STOPPED, Relay, Seams
 from relay.tests.support import CONFIG, FAST, LINK, FakeStore, running
 from shared.sqlite import Db
 
@@ -118,7 +118,7 @@ def test_emit_accepts_every_attribute_the_relay_passes():
 
 
 def test_queue_drops_oldest_when_full():
-    relay = Relay(CONFIG, FakeStore(), lambda value: None, queue_maxsize=2)
+    relay = Relay(CONFIG, FakeStore(), lambda value: None, seams=Seams(queue_maxsize=2))
     relay.emit("CHAN#a", "say", "a!u@h", text="one")
     relay.emit("CHAN#a", "say", "a!u@h", text="two")
     relay.emit("CHAN#a", "say", "a!u@h", text="three")
@@ -227,7 +227,8 @@ def test_multi_network_relay_connects_both_routes_outbox_and_reports_site_up():
             port = efnet_srv.port if network.name == "efnet" else tilde_srv.port
             return await asyncio.open_connection("127.0.0.1", port)
 
-        relay = Relay(config, store, lambda v, _ts=None: None, opener, FAST, link=LINK)
+        seams = Seams(opener, FAST, LINK)
+        relay = Relay(config, store, lambda v, _ts=None: None, seams=seams)
         task = asyncio.create_task(relay.run())
         try:
             await efnet_srv.until(lambda: "JOIN #a" in efnet_srv.lines)

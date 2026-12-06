@@ -44,6 +44,22 @@ def _ascii(value: str, label: str) -> str:
     return value
 
 
+def _sasl(name: str, raw: dict, servers: list[dict]) -> tuple[str, str]:
+    """The validated SASL username and password variable name, both empty without SASL."""
+    username = _ascii(str(raw.get("sasl_username") or "").strip(), "sasl_username")
+    if username and any(not server.get("tls", True) for server in servers):
+        raise ValueError(f"network {name!r}: sasl_username requires TLS on all servers")
+    raw_env = str(raw.get("sasl_password_env") or "").strip()
+    if raw_env and not username:
+        raise ValueError(f"network {name!r}: sasl_password_env requires sasl_username")
+    password_env = raw_env or (default_sasl_password_env(name) if username else "")
+    if password_env and not ENV_NAME.fullmatch(password_env):
+        raise ValueError(
+            f"network {name!r}: invalid sasl_password_env {password_env!r}"
+        )
+    return username, password_env
+
+
 @dataclass(frozen=True)
 class NetworkConfig:
     name: str
@@ -98,25 +114,7 @@ class NetworkConfig:
         )
         if botlist and not maintainer:
             raise ValueError(f"network {name!r} botlist requires maintainer")
-        sasl_username = _ascii(
-            str(raw.get("sasl_username") or "").strip(), "sasl_username"
-        )
-        if sasl_username and any(not server.get("tls", True) for server in servers):
-            raise ValueError(
-                f"network {name!r}: sasl_username requires TLS on all servers"
-            )
-        raw_env = str(raw.get("sasl_password_env") or "").strip()
-        if raw_env and not sasl_username:
-            raise ValueError(
-                f"network {name!r}: sasl_password_env requires sasl_username"
-            )
-        sasl_password_env = raw_env or (
-            default_sasl_password_env(name) if sasl_username else ""
-        )
-        if sasl_password_env and not ENV_NAME.fullmatch(sasl_password_env):
-            raise ValueError(
-                f"network {name!r}: invalid sasl_password_env {sasl_password_env!r}"
-            )
+        sasl_username, sasl_password_env = _sasl(name, raw, servers)
         return cls(
             name=check_network(name),
             servers=tuple(server["host"] for server in servers),

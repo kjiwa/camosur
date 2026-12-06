@@ -222,16 +222,8 @@ def ask(night: Night) -> llm.Reply | None:
         max_events=app.config.reflection.max_events,
         room_note=night.room_note,
     )
-    return budget.call(
-        app.store,
-        night.local,
-        app.config.routes[ROUTE],
-        app.config.budget,
-        system,
-        messages,
-        TEMPERATURE,
-        app.spend_today,
-    )
+    meter = budget.Meter(app.store, night.local, app.config.budget, app.spend_today)
+    return budget.call(meter, app.config.routes[ROUTE], system, messages, TEMPERATURE)
 
 
 def guard_ask(night: Night) -> Callable[[str, list[dict]], llm.Reply | None]:

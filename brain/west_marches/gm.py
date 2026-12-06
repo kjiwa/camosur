@@ -50,6 +50,16 @@ class Call(NamedTuple):
     public: str
 
 
+class Facts(NamedTuple):
+    """What a story is checked against: the numbers it may state, the table talk, the
+    line it answers and the nicks heard beyond the talk."""
+
+    known: set[str]
+    talk: list[dict]
+    last: dict | None = None
+    extra_nicks: frozenset[str] = frozenset()
+
+
 class Played(NamedTuple):
     """`text` is the last reply's, empty when `stopped` for want of budget; `asked` counts
     the model calls made."""
@@ -189,17 +199,14 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
         _camp(session)
     story: list[outbox.Line] = []
     if spoken:
-        known = known_numbers(system, messages, played.calls)
-        story, turn_result = _story_lines(
-            session,
-            system,
-            messages,
-            played,
-            known,
-            heard[-1].event,
+        facts = Facts(
+            known_numbers(system, messages, played.calls),
             talk,
-            nicks_in(h.event for h in heard),
-            bool(ledger),
+            heard[-1].event,
+            frozenset(nicks_in(h.event for h in heard)),
+        )
+        story, turn_result = _story_lines(
+            session, system, messages, played, facts, bool(ledger)
         )
         step = post.queue(session, session.target, story, step)
         if not played.table.ending:
@@ -237,20 +244,15 @@ def active(store: Store, campaign: str) -> Expedition | None:
 
 
 def _ask(session: Session) -> Ask:
-    app = session.app
-
     def ask(system: str, messages: list[dict]) -> llm.Reply | None:
         if not session.store.renew_lock(session.pk, session.holder):
             raise LockBusy
         return budget.call(
-            session.store,
-            session.local,
-            app.config.routes[ROUTE],
-            app.config.budget,
+            session.meter,
+            session.app.config.routes[ROUTE],
             system,
             messages,
             llm.TEMPERATURE,
-            app.spend_today,
             tools=tools.SPECS,
         )
 
@@ -302,28 +304,24 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
         self_nick=session.nick,
     )
     reply = budget.call(
-        store,
-        session.local,
+        session.meter,
         session.app.config.routes[ROUTE],
-        session.app.config.budget,
         system,
         messages,
         llm.TEMPERATURE,
-        session.app.spend_today,
     )
     if reply is None:
         _camp(session)
         return step
-    talk = _talk(session, exp, None)
-    known = known_numbers(system, messages, ())
+    facts = Facts(known_numbers(system, messages, ()), _talk(session, exp, None))
     if reply.filtered:
         lines, outcome, reason = [], "filtered", shared.FILTER_REASON
     else:
-        lines, outcome, reason = _narrate(session, reply.text, known, None, talk)
+        lines, outcome, reason = _narrate(session, reply.text, facts)
     if not lines and outcome not in ("budget", "error"):
         redraft = _redraft_call(session, system, messages, reply.raw_text, reason)
         if redraft is not None and not redraft.filtered and redraft.text:
-            lines, _, _ = _narrate(session, redraft.text, known, None, talk)
+            lines, _, _ = _narrate(session, redraft.text, facts)
     step = post.queue(session, session.target, lines, step)
     return _close(session, campaign, exp.leader, step)
 
@@ -359,17 +357,12 @@ def _story_lines(
     system: str,
     messages: list,
     played: Played,
-    known: set[str],
-    last: dict,
-    talk: list[dict],
-    extra_nicks: set[str],
+    facts: Facts,
     ledgered: bool,
 ) -> tuple[list[outbox.Line], str]:
     """The guarded story, or the unchanged-state line when there is neither a story nor a
     ledger."""
-    story, outcome = _story(
-        session, system, messages, played, known, last, talk, extra_nicks
-    )
+    story, outcome = _story(session, system, messages, played, facts)
     if story or outcome == "budget":
         return story, "ok"
     return ([] if ledgered else _unchanged(played.table)), "fallback"
@@ -380,17 +373,12 @@ def _story(
     system: str,
     messages: list,
     played: Played,
-    known: set[str],
-    last: dict,
-    talk: list[dict],
-    extra_nicks: set[str],
+    facts: Facts,
 ) -> tuple[list[outbox.Line], str]:
     if played.filtered:
         lines, outcome, reason = [], "filtered", shared.FILTER_REASON
     elif played.text:
-        lines, outcome, reason = _narrate(
-            session, played.text, known, last, talk, extra_nicks=extra_nicks
-        )
+        lines, outcome, reason = _narrate(session, played.text, facts)
     else:
         lines, outcome, reason = [], "empty", "empty reply"
     if not lines and outcome not in ("budget", "error"):
@@ -398,9 +386,7 @@ def _story(
             session, system, messages, played.raw_text, reason, played.calls
         )
         if redraft is not None and not redraft.filtered and redraft.text:
-            lines, outcome, _ = _narrate(
-                session, redraft.text, known, last, talk, extra_nicks=extra_nicks
-            )
+            lines, outcome, _ = _narrate(session, redraft.text, facts)
     return lines, outcome
 
 
@@ -418,14 +404,11 @@ def _redraft_call(
         _with_results(messages, calls), raw_text, reason
     )
     return budget.call(
-        session.store,
-        session.local,
+        session.meter,
         session.app.config.routes[ROUTE],
-        session.app.config.budget,
         system,
         retry_messages,
         llm.TEMPERATURE,
-        session.app.spend_today,
     )
 
 
@@ -451,14 +434,9 @@ def _unchanged(board: Table) -> list[outbox.Line]:
 
 
 def _narrate(
-    session: Session,
-    text: str,
-    known: set[str],
-    last: dict | None,
-    talk: list[dict],
-    extra_nicks: set[str] = frozenset(),
+    session: Session, text: str, facts: Facts
 ) -> tuple[list[outbox.Line], str, str]:
-    known_nicks = nicks_in(talk) | extra_nicks | set(session.nicks)
+    known_nicks = nicks_in(facts.talk) | facts.extra_nicks | set(session.nicks)
     drafted = outbox.parse_reply(
         text,
         context.MAX_LINES,
@@ -472,8 +450,8 @@ def _narrate(
             LOG.info("west_marches screen drop reason=%s", reason)
             drop_reasons.append(reason)
             continue
-        if not grounded(line.text, known):
-            bad = [n for n in NUMBER.findall(line.text) if n not in known]
+        if not grounded(line.text, facts.known):
+            bad = [n for n in NUMBER.findall(line.text) if n not in facts.known]
             LOG.info("west_marches ground drop numbers=%s", ",".join(bad))
             drop_reasons.append("ungrounded numbers")
             continue
@@ -481,5 +459,6 @@ def _narrate(
     if not lines:
         reason = drop_reasons[0] if drop_reasons else "empty narration"
         return [], "empty", reason
-    scene = Scene(session.target, last, talk, build_people(session, talk))
+    people = build_people(session, facts.talk)
+    scene = Scene(session.target, facts.last, facts.talk, people)
     return shared.check_guard(session, lines, scene, guard.WEST_MARCHES)

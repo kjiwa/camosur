@@ -35,6 +35,7 @@ NETWORK = "efnet"
 DEFAULT_SINCE = "24h"
 DROPPED_PREFIX = "DROPPED#"
 FLAG_PREFIX = "FLAG#"
+MEMBERSHIP_ACTIONS = {"JOIN": "joined", "PART": "left", "QUIT": "quit"}
 MIN_WIDTH = 20
 STAMP_WIDTH = 6
 DURATION = re.compile(r"([1-9]\d{0,3})([mhd])")
@@ -101,12 +102,14 @@ def event_text(item: dict) -> str:
         return f"<{nick}> {text}"
     if kind == ACT:
         return f"* {nick} {text}"
-    if kind == "JOIN":
-        return membership(item, nick, "joined")
-    if kind == "PART":
-        return membership(item, nick, "left")
-    if kind == "QUIT":
-        return membership(item, nick, "quit")
+    if action := MEMBERSHIP_ACTIONS.get(kind):
+        return membership(item, nick, action)
+    return notice_text(item, nick, text)
+
+
+def notice_text(item: dict, nick: str, text: str) -> str:
+    """The line for an event that is neither speech nor a membership change."""
+    kind = item.get("kind")
     if kind == "NICK":
         return f"-!- {nick} is now known as {item['new_nick']}"
     if kind == "KICK":
@@ -175,44 +178,56 @@ def render_flags(db: Db) -> list[str]:
     ]
 
 
-def build_case(item: dict, slug: str) -> dict:
-    """Converts a saved flag item into an eval case dict."""
-    raw_events = list(item.get("events", ()))
-    anchor_sk = item.get("anchor_sk", "")
+def through_anchor(events: list[dict], anchor_sk: str) -> list[dict]:
+    """`events` up to the one keyed `anchor_sk`; all of them when none is."""
     if anchor_sk:
-        for i, ev in enumerate(raw_events):
+        for i, ev in enumerate(events):
             if ev.get("sk") == anchor_sk:
-                raw_events = raw_events[: i + 1]
-                break
-    was: list[str] = []
-    if raw_events and raw_events[-1].get("self"):
-        while raw_events and raw_events[-1].get("self"):
-            was.append(raw_events.pop()["text"])
-        was.reverse()
-    focus = 0
-    for ev in reversed(raw_events):
+                return events[: i + 1]
+    return events
+
+
+def split_own_tail(events: list[dict]) -> tuple[list[dict], list[str]]:
+    """`events` less camosur's own closing lines, and the text of those lines."""
+    end = len(events)
+    while end and events[end - 1].get("self"):
+        end -= 1
+    return events[:end], [ev["text"] for ev in events[end:]]
+
+
+def unanswered_count(events: list[dict]) -> int:
+    count = 0
+    for ev in reversed(events):
         if ev.get("self"):
             break
-        focus += 1
-    transcript_lines = []
-    for ev in raw_events:
-        entry: dict = {
-            "nick": nick_of(ev.get("source", "")),
-            "text": ev.get("text", ""),
-        }
-        if ev.get("kind") and ev["kind"] != SAY:
-            entry["kind"] = ev["kind"]
-        if ev.get("self"):
-            entry["self"] = True
-        transcript_lines.append(entry)
+        count += 1
+    return count
+
+
+def case_line(event: dict) -> dict:
+    entry: dict = {
+        "nick": nick_of(event.get("source", "")),
+        "text": event.get("text", ""),
+    }
+    if event.get("kind") and event["kind"] != SAY:
+        entry["kind"] = event["kind"]
+    if event.get("self"):
+        entry["self"] = True
+    return entry
+
+
+def build_case(item: dict, slug: str) -> dict:
+    """Converts a saved flag item into an eval case dict."""
+    flagged = through_anchor(list(item.get("events", ())), item.get("anchor_sk", ""))
+    events, was = split_own_tail(flagged)
     case: dict = {
         "name": slug,
         "routes": ["banter"],
         "kind": "sample",
         "channel": item.get("channel", ""),
         "is_dm": False,
-        "transcript": transcript_lines,
-        "focus": max(focus, 1),
+        "transcript": [case_line(ev) for ev in events],
+        "focus": max(unanswered_count(events), 1),
         "people": [],
         "note": item.get("note", ""),
         "want": "",

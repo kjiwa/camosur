@@ -147,10 +147,11 @@ def test_owner_dm_campaign_create_queues_paced_channel_announcement():
 
 def test_chat_prompt_includes_table_note_when_campaign_is_idle_and_omits_when_active():
     from brain.app import build
-    from brain.chat.reply import build_prompt
+    from brain.chat.reply import Brief, build_prompt
     from brain.store import Store
     from brain.tests.conftest import Clock
     from brain.tests.test_handler import FakeBedrock
+    from brain.turn.reply import Scene
     from brain.turn.session import open_session
     from shared.keys import chan_pk
     from shared.sqlite import Db
@@ -164,7 +165,7 @@ def test_chat_prompt_includes_table_note_when_campaign_is_idle_and_omits_when_ac
     pk = chan_pk("efnet", "#tavern")
 
     session = open_session(app, pk, 3600, 50)
-    system, _ = build_prompt(session, [], [], "#tavern", [], True, None, "")
+    system, _ = build_prompt(session, Scene("#tavern", None, [], []), Brief([], True))
     assert "no expedition is active right now" in system
     assert "!dnd character new" in system
 
@@ -175,7 +176,9 @@ def test_chat_prompt_includes_table_note_when_campaign_is_idle_and_omits_when_ac
     assert run_dnd(store, CONFIG, NOW, "expedition propose Scout", sender="alice").ok
     assert run_dnd(store, CONFIG, NOW, "expedition start").ok
     session = open_session(app, pk, 3600, 50)
-    active_system, _ = build_prompt(session, [], [], "#tavern", [], True, None, "")
+    active_system, _ = build_prompt(
+        session, Scene("#tavern", None, [], []), Brief([], True)
+    )
     assert "no expedition is active right now" not in active_system
 
 

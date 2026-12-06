@@ -28,13 +28,15 @@ class Session(irc.Client):
         super().__init__(
             reader,
             writer,
-            nicks=network.nicks,
-            username=ident_username(network),
-            realname=network.realname,
-            version=f"camosur {relay.config.version}",
+            identity=irc.Identity(
+                nicks=network.nicks,
+                username=ident_username(network),
+                realname=network.realname,
+                version=f"camosur {relay.config.version}",
+                sasl=network.sasl_credentials(relay.env),
+            ),
             timing=relay.link,
             stop=relay.stop,
-            sasl=network.sasl_credentials(relay.env),
         )
         self.relay = relay
         self.network = network

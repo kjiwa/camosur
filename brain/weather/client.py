@@ -171,8 +171,10 @@ def _fetch_json(url: str, fetch_fn: Callable[..., fetch.Response]) -> dict:
     resp = fetch_fn(
         url,
         timeout=FETCH_TIMEOUT,
-        max_bytes=FETCH_MAX_BYTES,
-        allowed_content_types=("application/json",),
+        policy=fetch.BodyPolicy(
+            max_bytes=FETCH_MAX_BYTES,
+            allowed_content_types=("application/json",),
+        ),
     )
     if resp.status != 200:
         raise WeatherError(f"HTTP {resp.status} from {url}")

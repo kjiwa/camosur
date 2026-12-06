@@ -100,16 +100,8 @@ def ask(
     messages: list[dict],
 ) -> llm.Reply | None:
     """The guard model's reply, budgeted; None means no budget."""
-    return budget.call(
-        store,
-        now,
-        config.routes[ROUTE],
-        config.budget,
-        system,
-        messages,
-        TEMPERATURE,
-        spend_today,
-    )
+    meter = budget.Meter(store, now, config.budget, spend_today)
+    return budget.call(meter, config.routes[ROUTE], system, messages, TEMPERATURE)
 
 
 class Verdict(NamedTuple):
