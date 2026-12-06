@@ -57,6 +57,28 @@ def _party_line(
     return f"Party at {party[0]},{party[1]}: {terrain}{feat}, ring {hexmap.distance(party)}"
 
 
+def hex_rows(
+    hexes: dict[tuple[int, int], dict], party: tuple[int, int] | None, town_name: str
+) -> tuple:
+    """The places the map draws, as the page lists them: town, then explored hexes."""
+    in_town = party == hexmap.TOWN_HEX
+    rows = [page.Place(town_name, "town", None, False, in_town)]
+    for coord in sorted(hexes):
+        if coord == hexmap.TOWN_HEX:
+            continue
+        item = hexes[coord]
+        rows.append(
+            page.Place(
+                f"{coord[0]},{coord[1]}",
+                hexmap.TERRAIN_NAMES[item["terrain"]],
+                item["feature"],
+                sites.cleared(item),
+                coord == party,
+            )
+        )
+    return tuple(rows)
+
+
 def _foe(foe: dict) -> page.Foe:
     monster = srd().monsters[foe["name"]]
     return page.Foe(
@@ -161,11 +183,13 @@ def snapshot(
     returned = _returned(gs, campaign)
     reported = exp or next(iter(returned), None)
     results = _results(reported)
+    party_hex = exp.hex if exp else None
     return page.Snapshot(
         campaign,
         town_name,
         len(hexes),
-        mapsvg.render(hexes, exp.hex if exp else None, town_name, tiles=tiles),
+        mapsvg.render(hexes, party_hex, town_name, tiles=tiles),
+        hex_rows(hexes, party_hex, town_name),
         _current(exp, hexes, seed, town_name) if exp else None,
         _party(gs, campaign, exp),
         results,

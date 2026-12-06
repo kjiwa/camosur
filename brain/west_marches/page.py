@@ -34,6 +34,15 @@ class Member:
 
 
 @dataclass(frozen=True)
+class Place:
+    name: str
+    terrain: str
+    feature: str | None
+    cleared: bool
+    party: bool
+
+
+@dataclass(frozen=True)
 class Current:
     goal: str
     target: str | None
@@ -68,6 +77,7 @@ class Snapshot:
     town: str
     explored: int
     map_svg: str
+    hexes: tuple
     current: Current | None
     party: tuple
     results: tuple
@@ -278,8 +288,27 @@ def _legend() -> str:
     return _fill("legend.html", items="".join(items))
 
 
+def _hex_row(place: Place) -> str:
+    facts = [place.terrain]
+    if place.feature:
+        state = "cleared" if place.cleared else "not cleared"
+        facts.append(f"{place.feature} site {state}")
+    if place.party:
+        facts.append("party here")
+    return _fill("hex-row.html", name=_e(place.name), facts=_e(", ".join(facts)))
+
+
+def _hex_list(places: tuple) -> str:
+    return _fill("hex-list.html", rows="".join(_hex_row(p) for p in places))
+
+
 def _map(snapshot: Snapshot) -> str:
-    body = _fill("map.html", svg=snapshot.map_svg, legend=_legend())
+    body = _fill(
+        "map.html",
+        svg=snapshot.map_svg,
+        legend=_legend(),
+        hexes=_hex_list(snapshot.hexes),
+    )
     return _card("Map", body, "card-wide")
 
 

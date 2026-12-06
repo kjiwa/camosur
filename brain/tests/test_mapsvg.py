@@ -31,7 +31,8 @@ def test_render_all_terrains_features_and_party():
         (0, 1): {"q": 0, "r": 1, "terrain": "W", "feature": None, "stage": 0},
     }
     svg = mapsvg.render(hexes, (1, -1), "Oakridge")
-    ET.fromstring(svg)
+    for element in ET.fromstring(svg).iter():
+        assert "aria-label" not in element.attrib or "role" in element.attrib
     for code in TERRAIN:
         assert f">{code}</text>" in svg
     for feat in FEATURES:

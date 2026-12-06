@@ -137,6 +137,54 @@ def test_idle_page_shows_every_section_and_each_empty_state(store):
     assert "Mira Vale" in html
 
 
+def _hex_list(html: str) -> list[str]:
+    block = re.search(r'<details class="hex-list">.*?</details>', html, re.S).group()
+    assert "<summary>Town and explored hexes</summary>" in block
+    return re.findall(r"<li>(.*?)</li>", block)
+
+
+def test_hex_list_names_every_explored_hex_and_nothing_private(store):
+    _world(store)
+    gs = campaign_store(store)
+    gs.discover_hex(
+        CAMP,
+        0,
+        1,
+        {**hexmap.hex_item(SEED, 0, 1, "2026-12-01", "0001"), "notes": [NOTE]},
+    )
+    explored = gs.hexes(CAMP)
+    rows = _hex_list(page.render_page(_snapshot(store)))
+    assert [row.split(": ")[0] for row in rows] == [
+        "Ashford",
+        *(f"{q},{r}" for q, r in sorted(explored)),
+    ]
+    for coord, row in zip(sorted(explored), rows[1:], strict=True):
+        assert hexmap.TERRAIN_NAMES[explored[coord]["terrain"]] in row
+    for secret in (*HANDLES, str(SEED), NOTE):
+        assert secret not in " ".join(rows), secret
+
+
+def test_hex_list_words_the_site_and_the_party_and_lists_town_once():
+    hexes = {
+        (1, 0): {"terrain": "F", "feature": "cave", "stage": 3},
+        (0, 0): {"terrain": "P", "feature": None, "stage": 0},
+        (-1, 0): {"terrain": "W", "feature": "ruins", "stage": 1},
+    }
+    places = maps.hex_rows(hexes, (1, 0), "Ashford <&>")
+    assert _hex_list(page._hex_list(places)) == [
+        "Ashford &lt;&amp;&gt;: town",
+        "-1,0: wastes, ruins site not cleared",
+        "1,0: forest, cave site cleared, party here",
+    ]
+    assert maps.hex_rows({}, (0, 0), "Ashford")[0].party
+    assert not any(p.party for p in maps.hex_rows(hexes, None, "Ashford"))
+
+
+def test_page_script_runs_in_head_before_the_body(combat):
+    html = page.render_page(combat)
+    assert html.index(assets.text("page.js")) < html.index("</head>")
+
+
 def test_active_expedition_without_foes_says_so(combat):
     html = page.render_page(replace(combat, current=replace(combat.current, foes=())))
     assert "No foes stand here." in html
@@ -285,6 +333,7 @@ SHOWN_CHANGES = {
     "town": lambda s: replace(s, town="Elsewhere"),
     "explored": lambda s: replace(s, explored=s.explored + 1),
     "map": lambda s: replace(s, map_svg=s.map_svg + " "),
+    "hexes": lambda s: replace(s, hexes=s.hexes[:-1]),
     "goal": lambda s: replace(s, current=replace(s.current, goal="new goal")),
     "target": lambda s: replace(s, current=replace(s.current, target="New Place")),
     "stage": lambda s: replace(s, current=replace(s.current, stage=2)),

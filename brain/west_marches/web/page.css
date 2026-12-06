@@ -211,6 +211,16 @@ meter::-moz-meter-bar {
   min-width: 0;
   font-size: var(--sp-text-sm);
 }
+.hex-list {
+  margin-top: var(--sp-space-3);
+}
+.hex-list summary {
+  min-height: var(--sp-touch-min);
+  padding: var(--sp-space-3) 0;
+  font-size: var(--sp-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
 .swatch {
   display: inline-flex;
   flex: none;
