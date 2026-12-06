@@ -8,7 +8,7 @@ from brain.commands.registry import Context
 from brain.config import Owner
 from brain.links import Links
 from brain.tests.commands_support import CONFIG
-from brain.tests.test_handler import PK, app, feed, here, outbox  # noqa: F401
+from brain.tests.test_handler import PK, app, feed, here, outbox
 from brain.transport import IRC, display_name, fold
 from brain.turn.owner import run_commands
 from brain.turn.people import observe

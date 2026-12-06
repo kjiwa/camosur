@@ -59,4 +59,4 @@ addopts = ["--import-mode=importlib"]
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "I", "B", "UP", "C901", "PLR0911", "PLR0912", "PLR0915"]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP", "C901", "PLR0911", "PLR0912", "PLR0915", "BLE", "RUF100"]
