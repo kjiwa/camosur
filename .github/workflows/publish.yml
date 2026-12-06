@@ -10,6 +10,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      dist: ${{ steps.dist.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -21,13 +23,15 @@ jobs:
       - run: python3 -m build --no-isolation
       - run: twine check dist/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: dist
         with:
           name: dist
           path: dist/
           if-no-files-found: error
 
   # The wheel check installs unpinned dependencies, so it runs apart from the job
-  # that makes the published files and the job that holds the publish token.
+  # that makes the published files and the job that holds the publish token. Both
+  # download the build's artifact by ID, which a replacement cannot keep.
   check:
     needs: build
     runs-on: ubuntu-latest
@@ -40,7 +44,7 @@ jobs:
           python-version: '3.13'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: dist
+          artifact-ids: ${{ needs.build.outputs.dist }}
           path: dist/
       - run: sh scripts/ci-wheel.sh dist
 
@@ -52,6 +56,6 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: dist
+          artifact-ids: ${{ needs.build.outputs.dist }}
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
