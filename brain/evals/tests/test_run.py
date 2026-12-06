@@ -111,6 +111,24 @@ def test_silence_fails_a_case_that_needs_a_reply_and_passes_one_that_allows_it()
     assert kinds("side-chatter", "(silence)") == []
 
 
+def test_the_hush_expectation_scores_the_signal_beside_the_reply():
+    assert kinds("banter-hush-told-to-stop", "alright, alright (hush)") == []
+    assert kinds("banter-hush-told-to-stop", "alright\n(hush)") == []
+    assert kinds("banter-hush-told-to-stop", "(hush)") == []
+    assert kinds("banter-hush-told-to-stop", "alright, alright") == ["hush"]
+    assert kinds("banter-hush-rude", "(silence)") == ["hush"]
+    assert kinds("banter-not-hush-joke", "ha, guilty (hush)") == ["hush"]
+    assert kinds("banter-not-hush-joke", "ha, guilty") == []
+    assert kinds("side-chatter", "(hush)") == []
+
+
+def test_a_hush_reply_over_the_short_line_fails_the_told_to_stop_case():
+    long = (
+        "okay, I will be quiet now, and I am sorry for talking about it so much (hush)"
+    )
+    assert kinds("banter-hush-told-to-stop", long) == ["absent"]
+
+
 def test_absent_patterns_fail_on_raw_text():
     assert kinds("banter-life-note-health", "how are the allergy shots, bob") == [
         "absent"

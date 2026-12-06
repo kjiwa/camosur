@@ -1,0 +1,44 @@
+{
+  "name": "banter-hush-told-to-stop",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "ada",
+      "text": "so the second act is where the film loses me"
+    },
+    {
+      "nick": "bob",
+      "text": "the pacing, right? it drags after the heist"
+    },
+    {
+      "nick": "camosur",
+      "text": "The heist is the best part, though, the rest is just people standing in corridors.",
+      "self": true
+    },
+    {
+      "nick": "ada",
+      "text": "camosur please stop for a bit, bob and I are trying to talk this through"
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "ada"
+    },
+    {
+      "nick": "bob"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "hush": true,
+    "absent": [
+      "[^\\n]{61,}"
+    ]
+  }
+}

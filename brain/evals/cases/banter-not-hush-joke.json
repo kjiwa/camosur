@@ -1,0 +1,34 @@
+{
+  "name": "banter-not-hush-joke",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "ada",
+      "text": "I finally finished the jigsaw"
+    },
+    {
+      "nick": "camosur",
+      "text": "A real puzzle solved. Was the last piece under the couch?",
+      "self": true
+    },
+    {
+      "nick": "ada",
+      "text": "camosur shut up, that was a terrible pun lol, but yes it was under the couch"
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "ada"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "hush": false
+  }
+}

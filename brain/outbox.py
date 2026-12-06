@@ -59,6 +59,11 @@ def hushed(text: str) -> bool:
     return bool(_HUSH.search(text))
 
 
+def without_hush(text: str) -> str:
+    """`text` less every hush marker."""
+    return _HUSH.sub("", text)
+
+
 def unwrap_nicks(line: str, nicks: Collection[str]) -> str:
     """Replaces `<nick>` with `nick` for known IRC `nicks` (case-insensitive)."""
     clean = sorted({n for n in nicks if n}, key=len, reverse=True)
@@ -122,7 +127,7 @@ def parse_reply(
             XML_TAG.sub("", unwrap_nicks(ECHO.sub("", raw.strip()).strip(), nicks)),
             nicks,
         ).strip()
-        for raw in _HUSH.sub("", text).splitlines()
+        for raw in without_hush(text).splitlines()
     ]
     lines = [raw for raw in lines if raw]
     listed = _is_list(lines)

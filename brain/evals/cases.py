@@ -56,6 +56,7 @@ class Expect:
     verdict: str | None
     fields: dict[str, Patterns]
     tools: tuple[str, ...] = ()
+    hush: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -177,6 +178,7 @@ def _load(path: Path) -> Case:
                 if name in expect
             },
             tools=tuple(expect.get("tools", ())),
+            hush=expect.get("hush"),
         ),
     )
 
