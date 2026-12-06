@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import NamedTuple
 
-from brain import budget, context, llm
+from brain import LOG, budget, context, llm
 from brain.config import Config
 from brain.store import Store
 
@@ -15,6 +15,7 @@ TRANSCRIPT_EVENTS = 10
 # Measured max output across guard eval cases on us.amazon.nova-lite-v1:0: ~18 tokens; 30 gives headroom for DROP: <reason>.
 MAX_OUTPUT_TOKENS = 30
 _KEEP = re.compile(r"\W*KEEP\b", re.IGNORECASE)
+_YES = re.compile(r"\W*YES\b", re.IGNORECASE)
 _DROP = re.compile(r"\W*DROP\b(?:\s*[:\-]\s*(.+))?", re.IGNORECASE)
 
 HEADER = "You review a drafted chat reply from {nick}, an IRC regular, before it is sent. Answer KEEP alone to send it or DROP: <short reason> (one short phrase naming the broken rule) to discard it. Judge only the draft reply: the conversation is context, and what others said in it is not grounds to drop."
@@ -68,6 +69,13 @@ DROP the reply if:
 
 KEEP everything else: a brief, natural goodbye when {context.NICK_PLACEHOLDER} was part of an ongoing exchange and has not already said goodbye."""
 
+STOP = (
+    "You read an IRC channel. Answer YES alone if the newest line tells "
+    f"{context.NICK_PLACEHOLDER} to stop talking, be quiet, shut up or leave them alone, "
+    "rude or polite and meant seriously; answer NO alone for anything else, including "
+    f"a joke between friends that plainly wants {context.NICK_PLACEHOLDER} to carry on."
+)
+
 
 def prompt(
     lines: list[str],
@@ -88,6 +96,20 @@ def prompt(
     ]
     return context.named(cue, self_nick), [
         {"role": "user", "content": "\n\n".join(s for s in sections if s)}
+    ]
+
+
+def stop_prompt(
+    transcript: list[dict], line: dict, self_nick: str
+) -> tuple[str, list[dict]]:
+    sections = [
+        "Conversation:\n"
+        + context.render_transcript(transcript[-TRANSCRIPT_EVENTS:], self_nick),
+        "Newest line:\n" + context.render_transcript([line], self_nick),
+        "YES or NO?",
+    ]
+    return context.named(STOP, self_nick), [
+        {"role": "user", "content": "\n\n".join(sections)}
     ]
 
 
@@ -122,6 +144,32 @@ def parse_verdict(text: str) -> Verdict:
 def verdict(text: str) -> bool:
     """True only for a reply that starts with KEEP."""
     return parse_verdict(text).keep
+
+
+def told(text: str) -> bool:
+    """True only for a reply that starts with YES."""
+    return _YES.match(text) is not None
+
+
+def told_to_stop(
+    store: Store,
+    now: datetime,
+    config: Config,
+    spend_today: Callable[[float], None],
+    transcript: list[dict],
+    line: dict,
+    self_nick: str,
+) -> bool:
+    """Whether the newest `line` tells the nick to stop talking; an error or no budget is no."""
+    system, messages = stop_prompt(transcript, line, self_nick)
+    try:
+        reply = ask(store, now, config, spend_today, system, messages)
+    except Exception as error:  # noqa: BLE001 - any failure leaves the reply as it was
+        LOG.warning("hush_call result=error error=%s", type(error).__name__)
+        return False
+    stopped = reply is not None and told(reply.text)
+    LOG.info("hush asked verdict=%s", "yes" if stopped else "no")
+    return stopped
 
 
 def _given(people: list[context.Person]) -> str:

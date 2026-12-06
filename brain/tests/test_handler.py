@@ -1,7 +1,6 @@
 import random
 from dataclasses import replace
 from datetime import datetime, timedelta
-from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -27,6 +26,7 @@ from brain.west_marches.store import campaign_store
 from shared.keys import chan_pk, event_sk, iso
 
 PK = "CHAN#efnet##lobby"
+STOP_CHECK_USD = 100 * 0.1e-6 + 10 * 0.4e-6
 ALICE = "alice!~alice@203.0.113.5"
 BOB = "bob!~bob@198.51.100.7"
 OWNER_PREFIX = "daVE|!~erin@2001:db8:754:3c00:1:2:3:4"
@@ -79,6 +79,7 @@ class FakeBedrock:
         self.text = "yo"
         self.guard_text = "KEEP"
         self.stop_text = "NO"
+        self.stop_calls = []
         self.guard_calls = []
         self.guard_error = None
         self.error = None
@@ -86,9 +87,10 @@ class FakeBedrock:
 
     def converse(self, **kwargs):
         if kwargs["modelId"] == "model.g":
-            self.guard_calls.append(kwargs)
             if kwargs["system"][0]["text"].startswith("You read an IRC channel"):
+                self.stop_calls.append(kwargs)
                 return self._answer(self.stop_text)
+            self.guard_calls.append(kwargs)
             if self.guard_error:
                 raise self.guard_error
             return self._answer(self.guard_text)
@@ -1027,7 +1029,7 @@ def test_access_denied_acts_as_hard(app, here, feed, bedrock, db):
 
     assert len(bedrock.calls) == 1
     assert [i["text"] for i in outbox(db)] == [app.persona.signoff[0]]
-    assert app.store.spend("2026-11-20", "2026-11")[0] == Decimal(0)
+    assert app.store.spend("2026-11-20", "2026-11")[0] == pytest.approx(STOP_CHECK_USD)
 
 
 LEAVING_STATE = {
@@ -1298,7 +1300,10 @@ def test_any_llm_failure_releases_the_reservation_and_propagates(
     with pytest.raises(RuntimeError):
         deliver(app, feed.line(PK, ALICE, "camosur: hi"))
 
-    assert store.spend("2026-11-20", "2026-11") == (0.0, 0.0)
+    assert store.spend("2026-11-20", "2026-11") == (
+        pytest.approx(STOP_CHECK_USD),
+        pytest.approx(STOP_CHECK_USD),
+    )
 
 
 def test_a_later_persons_failed_call_leaves_the_earlier_persons_line_answered(
@@ -2163,14 +2168,6 @@ def hushed_since(store, sk, since=SESSION_STATE["since"], pk=PK):
     store.update_pk_state(pk, {"hushed": {"since": since, "sk": sk}})
 
 
-def stop_calls(bedrock):
-    return [
-        c
-        for c in bedrock.guard_calls
-        if c["system"][0]["text"].startswith("You read an IRC channel")
-    ]
-
-
 def test_a_told_to_stop_verdict_marks_the_channel_and_still_sends_the_reply(
     app, here, session, feed, bedrock, db, store
 ):
@@ -2180,7 +2177,7 @@ def test_a_told_to_stop_verdict_marks_the_channel_and_still_sends_the_reply(
 
     deliver(app, told)
 
-    assert len(stop_calls(bedrock)) == 1
+    assert len(bedrock.stop_calls) == 1
     assert context.STOPPED in bedrock.calls[0]["messages"][0]["content"][0]["text"]
     assert [i["text"] for i in outbox(db)] == ["alright, alright"]
     assert store.pk_state(PK)["hushed"] == {
@@ -2194,7 +2191,7 @@ def test_a_not_told_to_stop_verdict_leaves_the_prompt_and_the_channel_alone(
 ):
     deliver(app, feed.line(PK, ALICE, "camosur you there?", ago=5))
 
-    assert len(stop_calls(bedrock)) == 1
+    assert len(bedrock.stop_calls) == 1
     assert context.STOPPED not in bedrock.calls[0]["messages"][0]["content"][0]["text"]
     assert "hushed" not in store.pk_state(PK)
 
@@ -2205,7 +2202,7 @@ def test_a_chance_roll_never_asks_the_stop_check(app, here, feed, bedrock):
     deliver(app, feed.line(PK, BOB, STATEMENT))
 
     assert len(bedrock.calls) == 1
-    assert stop_calls(bedrock) == []
+    assert bedrock.stop_calls == []
 
 
 def test_a_hushed_channel_passes_chance_rolls(

@@ -449,8 +449,8 @@ def test_a_guard_drop_empties_the_lines_and_is_reported(persona):
 
     assert call.guard == "drop"
     assert call.failures == ()
-    assert (call.input_tokens, call.output_tokens) == (1200, 51)
-    assert call.usd == pytest.approx(0.0012 + 0.00002 + 0.0000004)
+    assert (call.input_tokens, call.output_tokens) == (1400, 52)
+    assert call.usd == pytest.approx(0.0012 + 2 * (0.00002 + 0.0000004))
 
 
 def test_a_guard_drop_fails_a_case_that_needs_a_reply_and_a_keep_passes_it(persona):
@@ -480,8 +480,9 @@ def test_a_guard_error_drops_and_is_reported(persona, caplog):
 
     assert call.guard == "error"
     assert not call.error
-    (warning,) = [r for r in caplog.records if r.levelname == "WARNING"]
-    assert warning.getMessage() == "eval_guard result=error"
+    (warning,) = [
+        r for r in caplog.records if r.getMessage() == "eval_guard result=error"
+    ]
     assert warning.exc_info[0] is llm.Denied
 
 

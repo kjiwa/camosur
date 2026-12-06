@@ -104,12 +104,6 @@ def _call(
     return result
 
 
-def _note_hush(session: Session, scene: Scene, text: str) -> None:
-    if outbox.hushed(text):
-        LOG.info("hush signalled")
-        session.hushed_at = (scene.last or {}).get("sk", "")
-
-
 def converse(
     session: Session,
     output: Output,
@@ -131,7 +125,6 @@ def converse(
     if result.filtered:
         LOG.info("reply filtered route=%s", output.route)
         return redraft("", FILTER_REASON) if output.retry else []
-    _note_hush(session, scene, result.text)
     screened = _draft(session, output, result.text, known_nicks)
     fresh = _unsaid(output, screened, scene)
     if not fresh:
@@ -162,7 +155,6 @@ def _retry_converse(
     if result.filtered:
         LOG.info("reply retry filtered route=%s", output.route)
         return []
-    _note_hush(session, scene, result.text)
     screened = _draft(session, output, result.text, known_nicks)
     return send(session, output, _unsaid(output, screened, scene), scene)
 

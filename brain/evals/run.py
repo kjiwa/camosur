@@ -58,10 +58,11 @@ def run_case(
     guard_route: Route | None = None,
 ) -> Call:
     """`guard_route` runs the production guard on a banter reply and the sincerity check on new reflection notes."""
-    system, messages = case_module.prompt(case, persona)
     temperature = _temperature(case)
     started = clock()
     try:
+        stop = _stop_check(case, guard_route, converse)
+        system, messages = case_module.prompt(case, persona, stopped=bool(stop.verdict))
         if case.turns > 1:
             return _run_variety(
                 case, route, persona, temperature, converse, clock, guard_route, started
@@ -70,14 +71,14 @@ def run_case(
         review = _review(case, answer.text, guard_route, converse)
     except Exception as error:  # noqa: BLE001 - any failure is a recorded result
         return _failed(case, route, _describe(error), clock() - started)
-    failures, dropped = _scored(case, answer, review)
-    usage = [*answer.replies, *review.replies]
+    failures, dropped = _scored(case, answer, review, stop.verdict)
+    usage = [*answer.replies, *stop.replies, *review.replies]
     usd = sum(
         budget.cost(route, r.input_tokens, r.output_tokens) for r in answer.replies
     )
     usd += sum(
         budget.cost(guard_route, r.input_tokens, r.output_tokens)
-        for r in review.replies
+        for r in (*stop.replies, *review.replies)
     )
     return Call(
         case.name,
@@ -199,6 +200,28 @@ def run_all(
     ]
 
 
+class Stop(NamedTuple):
+    """The stop check's verdict, None when it was not run, and the reply it took."""
+
+    verdict: bool | None
+    replies: tuple[llm.Reply, ...] = ()
+
+
+def _stop_check(case: Case, guard_route: Route | None, converse: Callable) -> Stop:
+    line = case_module.stop_line(case)
+    if guard_route is None or line is None:
+        return Stop(None)
+    system, messages = guard.stop_prompt(
+        list(case.transcript), line, case_module.SELF_NICK
+    )
+    try:
+        reply = converse(guard_route, system, messages, guard.TEMPERATURE)
+    except Exception:  # noqa: BLE001 - a failed check leaves the reply as it was
+        LOG.warning("eval_stop result=error", exc_info=True)
+        return Stop(False)
+    return Stop(guard.told(reply.text), (reply,))
+
+
 class Review(NamedTuple):
     outcome: str
     replies: tuple[llm.Reply, ...]
@@ -269,7 +292,9 @@ def _temperature(case: Case) -> float:
     return llm.TEMPERATURE
 
 
-def _scored(case: Case, answer: Answer, review: Review) -> tuple[list[Failure], int]:
+def _scored(
+    case: Case, answer: Answer, review: Review, stopped: bool | None
+) -> tuple[list[Failure], int]:
     """The failures, and how many notes the code rules dropped (reflection only)."""
     dropped = review.outcome in ("drop", "error")
     if case.is_guard:
@@ -280,7 +305,7 @@ def _scored(case: Case, answer: Answer, review: Review) -> tuple[list[Failure], 
     if case.is_west_marches:
         known = set(answer.known)
         return check_game(case, answer.text, answer.calls, known, dropped), 0
-    return check(case, answer.text, dropped=dropped), 0
+    return check(case, answer.text, dropped=dropped, stopped=stopped), 0
 
 
 def _failed(case: Case, route: Route, error: str, seconds: float) -> Call:

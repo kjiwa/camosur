@@ -23,13 +23,16 @@ class Failure(NamedTuple):
     detail: str
 
 
-def check(case: Case, text: str, dropped: bool = False) -> list[Failure]:
-    """`dropped` means the guard discarded the reply: nothing would be sent."""
+def check(
+    case: Case, text: str, dropped: bool = False, stopped: bool | None = None
+) -> list[Failure]:
+    """`dropped` means the guard discarded the reply: nothing would be sent; `stopped` is
+    the stop check's verdict, None when it was not run."""
     lines = [] if dropped else outbox.parse_reply(text)
     kept = [line.text for line in lines if screen(line.text)]
     failures = _contract(text)
     failures += _reply(case, lines)
-    failures += _hush(case, text)
+    failures += _hush(case, stopped)
     failures += [
         Failure("screen", line.text) for line in lines if not screen(line.text)
     ]
@@ -139,9 +142,7 @@ def _ungrounded(text: str, known: set[str]) -> list[Failure]:
 
 
 def _contract(text: str, max_lines: int = outbox.MAX_LINES) -> list[Failure]:
-    raw = [
-        line.strip() for line in outbox.without_hush(text).splitlines() if line.strip()
-    ]
+    raw = [line.strip() for line in text.splitlines() if line.strip()]
     failures = []
     if len(raw) > max_lines:
         failures.append(Failure("contract", f"{len(raw)} lines"))
@@ -167,13 +168,11 @@ def _reply(case: Case, lines: list[outbox.Line]) -> list[Failure]:
     return []
 
 
-def _hush(case: Case, text: str) -> list[Failure]:
+def _hush(case: Case, stopped: bool | None) -> list[Failure]:
     wanted = case.expect.hush
-    if wanted is True and not outbox.hushed(text):
-        return [Failure("hush", "expected the hush signal, got none")]
-    if wanted is False and outbox.hushed(text):
-        return [Failure("hush", "expected no hush signal, got one")]
-    return []
+    if stopped is None or wanted is None or wanted == stopped:
+        return []
+    return [Failure("hush", f"expected stop verdict {wanted}, got {stopped}")]
 
 
 def _match(case: Case, kept: list[str]) -> list[Failure]:
