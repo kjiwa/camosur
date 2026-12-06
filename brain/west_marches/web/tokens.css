@@ -1,0 +1,57 @@
+:root {
+  --sp-surface: light-dark(#ffffff, #141414);
+  --sp-card: light-dark(#f7f7f7, #1f1f1f);
+  --sp-on-surface: light-dark(#1b1b1b, #e8e8e8);
+  --sp-muted: light-dark(#595959, #a9a9a9);
+  --sp-border: light-dark(#595959, #8e949e);
+  --sp-secondary: light-dark(#0272b5, #64b5f6);
+  --sp-code-bg: light-dark(#e8e8e8, #2e2e2e);
+  --sp-meter-fill: light-dark(#0272b5, #64b5f6);
+  --sp-emblem: light-dark(#595959, #a9a9a9);
+  --sp-hex-stroke: light-dark(#4a4a4a, #8e949e);
+  --sp-badge-bg: light-dark(#ffffff, #141414);
+  --sp-badge-ink: light-dark(#1b1b1b, #f0f0f0);
+  --sp-party-bg: light-dark(#b71c1c, #ef5350);
+  --sp-party-ink: light-dark(#ffffff, #141414);
+  --sp-town: light-dark(#f6e8b8, #3a3018);
+  --sp-terrain-P: light-dark(#edf2d6, #2b331f);
+  --sp-terrain-F: light-dark(#d5ead8, #1c3324);
+  --sp-terrain-H: light-dark(#f2e5cf, #382d1e);
+  --sp-terrain-M: light-dark(#e2e5ea, #282d36);
+  --sp-terrain-S: light-dark(#d3e7e4, #1c3130);
+  --sp-terrain-W: light-dark(#eadad7, #362224);
+  --sp-space-1: 0.25rem;
+  --sp-space-2: 0.5rem;
+  --sp-space-3: 0.75rem;
+  --sp-space-4: 1rem;
+  --sp-space-6: 2rem;
+  --sp-touch-min: 44px;
+  --sp-text-xs: 0.75rem;
+  --sp-text-sm: 0.875rem;
+  --sp-text-base: 1rem;
+  --sp-text-lg: 1.125rem;
+  --sp-text-xl: 1.35rem;
+  --sp-leading: 1.5;
+  --sp-leading-tight: 1.25;
+  --sp-radius-sm: 0.35rem;
+  --sp-radius: 0.5rem;
+  --sp-radius-lg: 0.6rem;
+  --sp-rule: 1px;
+  --sp-focus: 2px;
+  --sp-col-min: 20rem;
+  --sp-page-max: 64rem;
+  --sp-meter-h: 0.5rem;
+  --sp-emblem-size: 2rem;
+  --sp-emblem-stroke: 1.5;
+  --sp-swatch: 1.75rem;
+  --sp-legend-min: 8.5rem;
+  --sp-font: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  --sp-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light dark;
+}
+[data-theme=dark] {
+  color-scheme: dark;
+}
+[data-theme=light] {
+  color-scheme: light;
+}

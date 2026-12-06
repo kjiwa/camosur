@@ -267,10 +267,10 @@ def _mark_swatch(cleared: bool) -> str:
 
 def _legend() -> str:
     items = [
-        _legend_item(_swatch(f"--map-t-{c}", c), TERRAIN_NAMES[c]) for c in TERRAIN
+        _legend_item(_swatch(f"--sp-terrain-{c}", c), TERRAIN_NAMES[c]) for c in TERRAIN
     ]
     items += [
-        _legend_item(_swatch("--map-town", "T"), "town"),
+        _legend_item(_swatch("--sp-town", "T"), "town"),
         _legend_item(_party_swatch(), "party"),
         _legend_item(_mark_swatch(True), "site cleared"),
         _legend_item(_mark_swatch(False), "site not cleared"),
@@ -307,12 +307,13 @@ def render_page(snapshot: Snapshot) -> str:
             _past(snapshot.past),
         )
     )
+    theme_light, theme_dark = assets.palette()["surface"]
     page = _fill(
         "page.html",
-        theme_light=mapsvg.LIGHT_PALETTE["surface"],
-        theme_dark=mapsvg.DARK_PALETTE["surface"],
+        theme_light=theme_light,
+        theme_dark=theme_dark,
         title=_e(f"{snapshot.campaign}: {snapshot.town}"),
-        style=assets.text("page.css"),
+        style=assets.text("tokens.css") + assets.text("page.css"),
         sprite=assets.text("emblems.svg"),
         head=_head(snapshot),
         cards=cards,

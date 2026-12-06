@@ -12,7 +12,6 @@ from brain.west_marches import (
     emblems,
     hexmap,
     maps,
-    mapsvg,
     page,
     tools,
     town,
@@ -346,14 +345,6 @@ def test_fingerprint_ignores_the_seed_beyond_what_the_board_shows(store, monkeyp
     assert maps._fingerprint(_snapshot(store, 2), "plain", {}) == first
 
 
-CSS = (ROOT / "brain/west_marches/web/page.css").read_text()
-
-
-def _tokens(selector: str) -> dict[str, str]:
-    block = re.search(re.escape(selector) + r" \{(.*?)\n\}", CSS, re.S).group(1)
-    return dict(re.findall(r"(--sp-[\w-]+): (#[0-9a-f]{6});", block))
-
-
 def _luminance(color: str) -> float:
     channels = [int(color[i : i + 2], 16) / 255.0 for i in (1, 3, 5)]
     linear = [
@@ -368,8 +359,8 @@ def _contrast(c1: str, c2: str) -> float:
 
 
 THEMES = {
-    "light": (_tokens(":root"), mapsvg.LIGHT_PALETTE),
-    "dark": (_tokens(":root[data-theme=dark]"), mapsvg.DARK_PALETTE),
+    theme: {name: pair[index] for name, pair in assets.palette().items()}
+    for index, theme in enumerate(("light", "dark"))
 }
 TEXT = (
     ("on-surface", "surface"),
@@ -377,6 +368,9 @@ TEXT = (
     ("muted", "surface"),
     ("muted", "card"),
     ("on-surface", "code-bg"),
+    ("badge-ink", "badge-bg"),
+    ("party-ink", "party-bg"),
+    *(("on-surface", f"terrain-{code}") for code in hexmap.TERRAIN),
 )
 NON_TEXT = (
     ("border", "surface"),
@@ -385,73 +379,21 @@ NON_TEXT = (
     ("secondary", "card"),
     ("meter-fill", "card"),
     ("emblem", "card"),
+    ("hex-stroke", "town"),
+    *(("hex-stroke", f"terrain-{code}") for code in hexmap.TERRAIN),
 )
-
-
-def test_dark_media_block_matches_the_dark_theme():
-    media = re.search(
-        r":root:not\(\[data-theme=light\]\) \{(.*?)\n  \}", CSS, re.S
-    ).group(1)
-    assert (
-        dict(re.findall(r"(--sp-[\w-]+): (#[0-9a-f]{6});", media)) == THEMES["dark"][0]
-    )
-
-
-@pytest.mark.parametrize("theme", THEMES)
-def test_page_tokens_match_the_map_palette(theme):
-    tokens, palette = THEMES[theme]
-    pairs = {
-        "surface": "surface",
-        "card": "card",
-        "on-surface": "ink",
-        "muted": "muted",
-        "border": "border",
-        "secondary": "accent",
-    }
-    for token, key in pairs.items():
-        assert tokens[f"--sp-{token}"] == palette[key], (theme, token)
 
 
 @pytest.mark.parametrize("theme", THEMES)
 def test_page_contrast(theme):
-    tokens, _ = THEMES[theme]
-    for fore, back in TEXT:
-        assert _contrast(tokens[f"--sp-{fore}"], tokens[f"--sp-{back}"]) >= 4.5, (
-            theme,
-            fore,
-            back,
-        )
-    for fore, back in NON_TEXT:
-        assert _contrast(tokens[f"--sp-{fore}"], tokens[f"--sp-{back}"]) >= 3.0, (
-            theme,
-            fore,
-            back,
-        )
-
-
-@pytest.mark.parametrize("theme", THEMES)
-def test_map_palette_contrast(theme):
-    p = THEMES[theme][1]
-    pairs = (
-        ("ink", "surface", 4.5),
-        ("ink", "card", 4.5),
-        ("muted", "surface", 4.5),
-        ("muted", "card", 4.5),
-        ("badge_ink", "badge_bg", 4.5),
-        ("party_ink", "party_bg", 4.5),
-        ("border", "surface", 3.0),
-        ("border", "card", 3.0),
-        ("hex_stroke", "town", 3.0),
-    )
-    for fore, back, floor in pairs:
-        assert _contrast(p[fore], p[back]) >= floor, (theme, fore, back)
-    for code in hexmap.TERRAIN:
-        assert _contrast(p["hex_stroke"], p[code]) >= 3.0, (theme, code)
-        assert _contrast(p["ink"], p[code]) >= 4.5, (theme, code)
+    tokens = THEMES[theme]
+    for pairs, floor in ((TEXT, 4.5), (NON_TEXT, 3.0)):
+        for fore, back in pairs:
+            assert _contrast(tokens[fore], tokens[back]) >= floor, (theme, fore, back)
 
 
 def test_theme_color_metas_equal_the_page_background(combat):
     html = page.render_page(combat)
     for theme, scheme in (("light", "light"), ("dark", "dark")):
-        surface = THEMES[theme][0]["--sp-surface"]
+        surface = THEMES[theme]["surface"]
         assert f'content="{surface}" media="(prefers-color-scheme: {scheme})"' in html

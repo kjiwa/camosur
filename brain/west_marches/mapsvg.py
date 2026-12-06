@@ -20,48 +20,6 @@ PARTY_R = 8.5
 PARTY_STROKE = 2.0
 PARTY_DY = -7.5
 
-LIGHT_PALETTE = {
-    "surface": "#ffffff",
-    "card": "#f7f7f7",
-    "ink": "#1b1b1b",
-    "muted": "#595959",
-    "border": "#595959",
-    "hex_stroke": "#4a4a4a",
-    "badge_bg": "#ffffff",
-    "badge_ink": "#1b1b1b",
-    "party_bg": "#b71c1c",
-    "party_ink": "#ffffff",
-    "accent": "#0272b5",
-    "town": "#f6e8b8",
-    "P": "#edf2d6",
-    "F": "#d5ead8",
-    "H": "#f2e5cf",
-    "M": "#e2e5ea",
-    "S": "#d3e7e4",
-    "W": "#eadad7",
-}
-
-DARK_PALETTE = {
-    "surface": "#141414",
-    "card": "#1f1f1f",
-    "ink": "#e8e8e8",
-    "muted": "#a9a9a9",
-    "border": "#8e949e",
-    "hex_stroke": "#8e949e",
-    "badge_bg": "#141414",
-    "badge_ink": "#f0f0f0",
-    "party_bg": "#ef5350",
-    "party_ink": "#141414",
-    "accent": "#64b5f6",
-    "town": "#3a3018",
-    "P": "#2b331f",
-    "F": "#1c3324",
-    "H": "#382d1e",
-    "M": "#282d36",
-    "S": "#1c3130",
-    "W": "#362224",
-}
-
 FEATURE_GLYPHS = {
     "ruins": "R",
     "cave": "C",
@@ -206,13 +164,7 @@ def _render_party(q: int, r: int) -> str:
 
 
 def _svg_style() -> str:
-    declarations = assets.template("map-vars.css")
-    palette = _fill(
-        "map-palette.css",
-        light=declarations.substitute(LIGHT_PALETTE),
-        dark=declarations.substitute(DARK_PALETTE),
-    )
-    return f"{palette}\n{assets.text('map.css')}"
+    return assets.text("tokens.css") + assets.text("map.css")
 
 
 def render(
@@ -246,7 +198,7 @@ def render(
         Hex(
             0,
             TOWN_HEX,
-            fill="--map-town",
+            fill="--sp-town",
             badge="T",
             label=town[:10],
             tile_href=tile_map.get("town"),
@@ -268,7 +220,7 @@ def render(
             Hex(
                 idx,
                 coord,
-                fill=f"--map-t-{code}",
+                fill=f"--sp-terrain-{code}",
                 badge=code,
                 label=f"{coord[0]},{coord[1]}",
                 feature=feature,

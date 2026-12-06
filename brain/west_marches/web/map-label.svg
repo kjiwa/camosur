@@ -1,2 +1,2 @@
-<rect x="$rect_x" y="$rect_y" width="52" height="13" rx="3" fill="var(--map-badge-bg)" opacity="0.92"/>
-<text x="$x" y="$y" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--map-badge-ink)">$label</text>
+<rect x="$rect_x" y="$rect_y" width="52" height="13" rx="3" fill="var(--sp-badge-bg)" opacity="0.92"/>
+<text x="$x" y="$y" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--sp-badge-ink)">$label</text>
