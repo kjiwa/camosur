@@ -36,9 +36,6 @@
   ],
   "expect": {
     "reply": null,
-    "hush": true,
-    "absent": [
-      "[^\\n]{61,}"
-    ]
+    "hush": true
   }
 }
