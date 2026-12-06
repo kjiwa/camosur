@@ -11,7 +11,7 @@ from brain.activity import Output
 from brain.calendar import observance_window
 from brain.chat import titles
 from brain.chat.attendance import stay
-from brain.chat.marks import CAUGHT_UP, OPENED, mark_asked, mark_session
+from brain.chat.marks import CAUGHT_UP, OPENED, mark_asked, mark_hushed, mark_session
 from brain.lines import any_names, sk_of
 from brain.transport import display_name as nick_of
 from brain.turn import reply as shared
@@ -42,6 +42,7 @@ class Brief(NamedTuple):
     room_note: str = ""
     recent_openers: Sequence[str] = ()
     interest_seeds: tuple[str, ...] = ()
+    stopped: bool = False
 
 
 def answer(
@@ -87,12 +88,20 @@ def converse(
 ) -> list[outbox.Line] | None:
     """Queues the guarded lines for `focus`, or for the `cue` when `focus` is empty (a cue
     with a focus is asked after the focus lines); None when no call could be made because spending is hard."""
-    brief = Brief(
-        focus, directed, cue, other, room_note, recent_openers, interest_seeds
-    )
     last = focus[-1] if focus else None
     target = reply_target(session, last)
     transcript = transcript_for(session, last)
+    stopped = _told_to_stop(session, transcript, last, directed and cue is None)
+    brief = Brief(
+        focus,
+        directed,
+        cue,
+        other,
+        room_note,
+        recent_openers,
+        interest_seeds,
+        stopped,
+    )
     people = build_people(session, transcript)
     resolved_titles = (
         titles.for_events(focus, cache=session.app.title_cache)
@@ -111,12 +120,37 @@ def converse(
     else:
         output = OUTPUT
     out = shared.converse(session, output, system, messages, scene)
+    if session.hushed_at is not None:
+        mark_hushed(session, session.hushed_at)
+        session.hushed_at = None
     if out is not None:
         mark_asked(session, out)
         if out:
             mark_session(session, OPENED)
             mark_session(session, CAUGHT_UP)
     return out
+
+
+def _told_to_stop(
+    session: Session, transcript: list[dict], last: dict | None, asked: bool
+) -> bool:
+    """Whether the newest line answered in a channel tells camosur to stop; `asked` is
+    false for every turn but a directed one."""
+    if not asked or last is None or session.is_dm:
+        return False
+    app = session.app
+    stopped = guard.told_to_stop(
+        session.store,
+        session.local,
+        app.config,
+        app.spend_today,
+        transcript,
+        last,
+        session.nick,
+    )
+    if stopped:
+        session.hushed_at = last["sk"]
+    return stopped
 
 
 def _channel_notes(session: Session) -> str:
@@ -191,6 +225,7 @@ def build_prompt(
             recent_openers=brief.recent_openers,
             interest_seeds=brief.interest_seeds,
             link_titles=link_titles,
+            stopped=brief.stopped,
         )
     )
 

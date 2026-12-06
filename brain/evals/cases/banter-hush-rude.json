@@ -1,0 +1,41 @@
+{
+  "name": "banter-hush-rude",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "cora",
+      "text": "anyone know a good replacement for this old keyboard"
+    },
+    {
+      "nick": "dev",
+      "text": "the one i got last year is fine, i can look up the model"
+    },
+    {
+      "nick": "camosur",
+      "text": "Depends how much you type. Clicky or quiet?",
+      "self": true
+    },
+    {
+      "nick": "cora",
+      "text": "camosur shut the hell up, nobody asked you"
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "cora"
+    },
+    {
+      "nick": "dev"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "hush": true
+  }
+}

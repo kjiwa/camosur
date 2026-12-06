@@ -56,6 +56,7 @@ class Expect:
     verdict: str | None
     fields: dict[str, Patterns]
     tools: tuple[str, ...] = ()
+    hush: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -177,6 +178,7 @@ def _load(path: Path) -> Case:
                 if name in expect
             },
             tools=tuple(expect.get("tools", ())),
+            hush=expect.get("hush"),
         ),
     )
 
@@ -292,10 +294,28 @@ def _character(spec: dict) -> characters.Character:
     return replace(built, **changes)
 
 
+def _heard(case: Case, focus: list[dict]) -> list:
+    return [audience(e, case.transcript, (SELF_NICK,), PRIOR) for e in focus]
+
+
+def stop_line(case: Case) -> dict | None:
+    """The newest line production asks the stop check about: a plain banter case in a
+    channel with a line for camosur; None for any other case."""
+    if case.is_guard or case.is_west_marches or case.is_reflection:
+        return None
+    if case.is_dm or case.cue:
+        return None
+    focus = focus_of(case)
+    if any(a.kind == SELF for a in _heard(case, focus)):
+        return focus[-1]
+    return None
+
+
 def prompt(
     case: Case,
     persona: Persona,
     interest_seeds: tuple[str, ...] | None = None,
+    stopped: bool = False,
 ) -> tuple[str, list[dict]]:
     if case.is_guard:
         cue = GUARD_CUES.get(case.cue, guard.PROMPT)
@@ -312,7 +332,7 @@ def prompt(
             list(case.people), list(case.transcript), TODAY.isoformat(), SELF_NICK
         )
     focus = [] if case.cue in FOCUSLESS_CUES else focus_of(case)
-    heard = [audience(e, case.transcript, (SELF_NICK,), PRIOR) for e in focus]
+    heard = _heard(case, focus)
     directed = case.is_dm or any(a.kind == SELF for a in heard)
     other = "" if directed or not heard or heard[-1].kind != "other" else heard[-1].nick
     table_note = ""
@@ -346,5 +366,6 @@ def prompt(
             room_note=case.room_note,
             recent_openers=case.recent_openers,
             interest_seeds=seeds,
+            stopped=stopped,
         )
     )

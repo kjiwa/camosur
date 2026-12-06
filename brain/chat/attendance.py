@@ -5,9 +5,20 @@ from zoneinfo import ZoneInfo
 from brain import LOG, outbox
 from brain.app import App
 from brain.chat import presence
+from brain.chat.marks import HUSHED
 from brain.chat.presence import PresenceState
 from brain.chat.store import chat_store
-from brain.lines import chat_events, last_self_epoch, local_time
+from brain.lines import (
+    HUMAN_KINDS,
+    SELF,
+    audience,
+    chat_events,
+    is_own,
+    last_self_epoch,
+    last_self_sk,
+    local_time,
+    names,
+)
 from brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, Session, open_session
 from brain.turn.signoff import PENDING_SIGNOFFS
 from shared.keys import split_pk
@@ -40,6 +51,40 @@ def engaged(session: Session) -> bool:
     """True when camosur spoke in this session within the room's thread window."""
     spoke = last_self_epoch(chat_events(session.recent, session.ignore_prefixes))
     return session.now - spoke <= session.rhythm.thread and spoke_this_session(session)
+
+
+def landed(session: Session) -> bool:
+    """True when a line for camosur followed its last chat line; every line of a DM is."""
+    if session.is_dm:
+        return True
+    recent = chat_events(session.recent, session.ignore_prefixes)
+    floor = last_self_sk(recent)
+    return any(
+        e["sk"] > floor
+        and e["kind"] in HUMAN_KINDS
+        and not is_own(
+            e, session.app.config, session.network, extra_nicks=session.nicks
+        )
+        and audience(e, recent, session.nicks, session.rhythm).kind == SELF
+        for e in recent
+    )
+
+
+def hushed(session: Session) -> bool:
+    """True when camosur backed off in this session and no line has named it since."""
+    mark = session.pk_state.get(HUSHED)
+    since = session.store.presence(session.network).get("since")
+    if session.is_dm or not mark or mark.get("since") != since:
+        return False
+    return not any(
+        e["sk"] > mark["sk"]
+        and e["kind"] in HUMAN_KINDS
+        and not is_own(
+            e, session.app.config, session.network, extra_nicks=session.nicks
+        )
+        and names(e["text"], session.nicks)
+        for e in chat_events(session.recent, session.ignore_prefixes)
+    )
 
 
 def can_summon(session: Session) -> bool:

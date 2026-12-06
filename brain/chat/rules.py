@@ -22,6 +22,8 @@ class Situation:
     held: bool
     queued: bool
     engaged: bool
+    landed: bool
+    hushed: bool
     audience: str
     others: int
     room_question: bool
@@ -58,10 +60,20 @@ TURN = (
         lambda s: not s.here and s.owed,
     ),
     Rule("answer", "lines are owed to camosur: answer them", lambda s: s.owed),
+    Rule(
+        "hushed",
+        "camosur backed off this session and no line has named it since: do not roll",
+        lambda s: s.hushed,
+    ),
     Rule("quiet", "the budget is soft", lambda s: s.status != "normal"),
     Rule("held", "another activity keeps camosur in the channel", lambda s: s.held),
     Rule("quiet", "the level is 0", lambda s: not s.level.chime),
     Rule("queued", "camosur's own lines wait to be sent", lambda s: s.queued),
+    Rule(
+        "ignored",
+        "camosur spoke this session within the thread window and no line for it has followed: do not roll",
+        lambda s: s.engaged and not s.landed,
+    ),
     Rule(
         "other",
         "the newest line is for another nick: roll the level's chime-in chance",
@@ -70,8 +82,8 @@ TURN = (
     ),
     Rule(
         "engaged",
-        "camosur spoke this session within the thread window and the newest line is for the room: roll the level's engaged chance",
-        lambda s: s.engaged and s.audience == ROOM,
+        "camosur spoke this session within the thread window, a line for it followed and the newest line is for the room: roll the level's engaged chance",
+        lambda s: s.engaged and s.landed and s.audience == ROOM,
         lambda s: s.level.engaged,
     ),
     Rule(
@@ -86,18 +98,19 @@ TICK = (
     Rule("backlog", "lines are owed to camosur: answer them", lambda s: s.owed),
     Rule(
         "catchup",
-        "the budget is normal, nothing holds camosur and the level chimes in: once per session, a roll can remark on what was said while it was away",
+        "the budget is normal, nothing holds camosur, it is not hushed and the level chimes in: once per session, a roll can remark on what was said while it was away",
         lambda s: (
             s.status == "normal"
             and not s.held
+            and not s.hushed
             and not s.caught_up
             and s.level.chime > 0
         ),
     ),
     Rule(
         "opener",
-        "the budget is normal and nothing holds camosur: the opener rolls",
-        lambda s: s.status == "normal" and not s.held,
+        "the budget is normal, nothing holds camosur and it is not hushed: the opener rolls",
+        lambda s: s.status == "normal" and not s.held and not s.hushed,
     ),
 )
 

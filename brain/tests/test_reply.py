@@ -2,11 +2,23 @@
 import logging
 from dataclasses import replace
 
+import pytest
+
 from brain import context, guard, llm, outbox
 from brain.activity import Output
 from brain.chat import reply as chat_reply
 from brain.tests.conftest import logged
-from brain.tests.test_handler import ALICE, PK, Feed, app, clock, feed, here
+from brain.tests.state_support import put_state
+from brain.tests.test_handler import (
+    ALICE,
+    PK,
+    SESSION_STATE,
+    Feed,
+    app,
+    clock,
+    feed,
+    here,
+)
 from brain.tests.test_handler import outbox as read_outbox
 from brain.turn import reply as shared
 from brain.turn.people import build_people
@@ -320,3 +332,102 @@ def test_farewells_are_not_screened_for_repeats():
     assert chat_reply.OUTPUT.fresh
     assert chat_reply.DIRECTED_OUTPUT.fresh
     assert not chat_reply.FAREWELL_OUTPUT.fresh
+
+
+STOP_MARK = "You read an IRC channel"
+
+
+def _converse(app, feed, texts, line="camosur pipe down", pk=PK, **kwargs):
+    put_state(app.store, SESSION_STATE)
+    asked = feed.line(pk, ALICE, line, ago=5)
+    session = open_session(app, pk, BACKLOG_SECONDS, BACKLOG_EVENTS)
+    model = _ScriptedModel([llm.Reply(t, 10, 5, "end_turn", (), t) for t in texts])
+    llm.use(model)
+    focus = [asked] if kwargs.pop("focus", True) else []
+    chat_reply.converse(session, focus, **kwargs)
+    return asked, session, model
+
+
+def _stop_calls(model):
+    return [c for c in model.calls if STOP_MARK in c[1]]
+
+
+def test_a_directed_channel_turn_asks_the_stop_check_once_before_the_reply(app, feed):
+    asked, _, model = _converse(app, feed, ["NO", "sure", "KEEP"], directed=True)
+
+    assert STOP_MARK in model.calls[0][1]
+    assert len(_stop_calls(model)) == 1
+    assert "Newest line" in model.calls[0][2][0]["content"]
+    assert "camosur pipe down" in model.calls[0][2][0]["content"]
+
+
+def test_a_stop_check_that_says_yes_marks_the_line_and_leads_the_reply(app, feed):
+    asked, session, model = _converse(
+        app, feed, ["YES", "alright, alright", "KEEP"], directed=True
+    )
+
+    assert session.hushed_at is None
+    assert app.store.pk_state(PK)["hushed"]["sk"] == asked["sk"]
+    assert context.STOPPED in model.calls[1][2][0]["content"]
+
+
+@pytest.mark.parametrize("verdict", ["NO", "no.", "maybe", ""])
+def test_a_stop_check_that_does_not_say_yes_leaves_the_reply_prompt_alone(
+    app, feed, verdict
+):
+    _, session, model = _converse(app, feed, [verdict, "sure", "KEEP"], directed=True)
+
+    assert session.hushed_at is None
+    assert "hushed" not in app.store.pk_state(PK)
+    assert context.STOPPED not in model.calls[1][2][0]["content"]
+
+
+def test_a_failed_stop_check_leaves_the_reply_prompt_alone(app, feed, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(guard, "ask", broken)
+    _, session, model = _converse(app, feed, ["sure", "KEEP"], directed=True)
+
+    assert session.hushed_at is None
+    assert context.STOPPED not in model.calls[0][2][0]["content"]
+
+
+def test_a_stop_check_without_budget_leaves_the_reply_prompt_alone(
+    app, feed, monkeypatch
+):
+    monkeypatch.setattr(guard, "ask", lambda *args, **kwargs: None)
+    _, session, model = _converse(app, feed, ["sure", "KEEP"], directed=True)
+
+    assert session.hushed_at is None
+    assert context.STOPPED not in model.calls[0][2][0]["content"]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"directed": False},
+        {"directed": False, "other": "bob"},
+        {"directed": True, "cue": context.OPENER, "focus": False},
+        {"directed": True, "cue": context.FAREWELL, "focus": False},
+    ],
+)
+def test_no_other_chat_turn_asks_the_stop_check(app, feed, kwargs):
+    _, session, model = _converse(app, feed, ["sure", "KEEP", "sure"], **kwargs)
+
+    assert _stop_calls(model) == []
+    assert session.hushed_at is None
+
+
+def test_a_private_message_never_asks_the_stop_check(app, feed):
+    _, session, model = _converse(
+        app,
+        feed,
+        ["sure", "KEEP"],
+        line="shut up",
+        pk="PRIV#efnet#alice",
+        directed=True,
+    )
+
+    assert _stop_calls(model) == []
+    assert session.hushed_at is None

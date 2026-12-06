@@ -43,6 +43,10 @@ FOLLOWUP = (
     'asked about yourself, answer from "About you". Anything that tells you a fact, '
     f"an opinion or news gets a short reaction. {CONVERSE}:"
 )
+STOPPED = (
+    "The newest line tells you to stop talking: react as a person would, briefly or "
+    "not at all and in your own voice."
+)
 AMBIENT = (
     "Newest line, which may not be meant for you. Reply only if it is, "
     "or if you have something to add. Never repeat a point you already made in "
@@ -135,6 +139,7 @@ class PromptInputs:
     recent_openers: Sequence[str] = ()
     interest_seeds: tuple[str, ...] = ()
     link_titles: Sequence[tuple[str, str]] = ()
+    stopped: bool = False
 
 
 def build(inputs: PromptInputs) -> tuple[str, list[dict]]:
@@ -176,7 +181,7 @@ def _blocks(inputs: PromptInputs, history_events: list[dict]) -> list[str]:
     history = render_transcript(history_events, inputs.self_nick, tz=inputs.tz)
     shown = render_transcript(inputs.focus, inputs.self_nick, FOCUS_LINES, inputs.tz)
     if not cue:
-        shown = f"{lead(inputs.directed, inputs.followup, inputs.other)}\n{shown}"
+        shown = f"{lead(inputs.directed, inputs.followup, inputs.other, inputs.stopped)}\n{shown}"
     return [
         f"Conversation in {where}:\n{history}",
         _people_notes(inputs.people, inputs.room_note),
@@ -243,13 +248,15 @@ def fit_events(
     return body
 
 
-def lead(directed: bool, followup: bool, other: str) -> str:
+def lead(directed: bool, followup: bool, other: str, stopped: bool = False) -> str:
     """The instruction before the focus lines: for the nick `other` the line is meant for,
-    for camosur (a `followup` names it nowhere), or for the room."""
+    for camosur (a `followup` names it nowhere, and `stopped` says it was told to stop),
+    or for the room."""
     if other:
         return OTHER.format(nick=other)
     if directed:
-        return FOLLOWUP if followup else DIRECTED
+        base = FOLLOWUP if followup else DIRECTED
+        return f"{STOPPED} {base}" if stopped else base
     return AMBIENT
 
 

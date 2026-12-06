@@ -1,7 +1,6 @@
 import random
 from dataclasses import replace
 from datetime import datetime, timedelta
-from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -10,7 +9,8 @@ from botocore.exceptions import ClientError
 from brain import context, llm
 from brain import outbox as outbox_module
 from brain.app import App
-from brain.chat import chattiness, upkeep
+from brain.chat import chattiness, policy, upkeep
+from brain.chat import marks as marks_module
 from brain.chat.store import chat_store
 from brain.config import Budget, Config, NetworkConfig, Route
 from brain.lines import names
@@ -26,6 +26,7 @@ from brain.west_marches.store import campaign_store
 from shared.keys import chan_pk, event_sk, iso
 
 PK = "CHAN#efnet##lobby"
+STOP_CHECK_USD = 100 * 0.1e-6 + 10 * 0.4e-6
 ALICE = "alice!~alice@203.0.113.5"
 BOB = "bob!~bob@198.51.100.7"
 OWNER_PREFIX = "daVE|!~erin@2001:db8:754:3c00:1:2:3:4"
@@ -77,6 +78,8 @@ class FakeBedrock:
         self.calls = []
         self.text = "yo"
         self.guard_text = "KEEP"
+        self.stop_text = "NO"
+        self.stop_calls = []
         self.guard_calls = []
         self.guard_error = None
         self.error = None
@@ -84,6 +87,9 @@ class FakeBedrock:
 
     def converse(self, **kwargs):
         if kwargs["modelId"] == "model.g":
+            if kwargs["system"][0]["text"].startswith("You read an IRC channel"):
+                self.stop_calls.append(kwargs)
+                return self._answer(self.stop_text)
             self.guard_calls.append(kwargs)
             if self.guard_error:
                 raise self.guard_error
@@ -448,7 +454,7 @@ def test_a_conversation_camosur_joined_gets_a_turn_for_every_batch(
         },
     )
     app.rng.value = 0.0
-    feed.line(PK, "camosur", "hello", ago=60, own=True)
+    feed.line(PK, "camosur", "hello", ago=1500, own=True)
 
     deliver(app, feed.line(PK, BOB, "so you work at a bakery?"))
 
@@ -458,32 +464,43 @@ def test_a_conversation_camosur_joined_gets_a_turn_for_every_batch(
         assert "may not be meant for you" in text
 
 
-@pytest.mark.parametrize(
-    ("level", "roll", "calls"),
-    [
-        pytest.param(n, max(lv.engaged - 0.01, 0.0), bool(lv.engaged), id=f"{n}-win")
-        for n, lv in enumerate(chattiness.LEVELS)
-    ]
-    + [
-        pytest.param(n, lv.engaged, False, id=f"{n}-lose")
-        for n, lv in enumerate(chattiness.LEVELS)
-    ],
-)
-def test_every_level_rolls_its_engaged_chance(
-    app, session, feed, bedrock, db, caplog, level, roll, calls
+@pytest.mark.parametrize("level", range(1, len(chattiness.LEVELS)))
+def test_an_unheard_camosur_does_not_roll_for_a_room_line(
+    app, session, feed, bedrock, db, caplog, level
 ):
     set_chattiness(db, level)
     feed.line(PK, "camosur", "hello", ago=60, own=True)
-    app.rng.value = roll
+    app.rng.value = 0.0
 
     deliver(app, feed.line(PK, BOB, STATEMENT))
 
-    assert len(bedrock.calls) == int(calls)
-    if level:
-        action = "engaged" if calls else "pass"
-        chance = chattiness.level(level).engaged
-        said = " said=1" if calls else ""
-        assert f"action={action} chance={chance:.2f}{said}\n" in logged(caplog)
+    assert bedrock.calls == []
+    assert "action=ignored\n" in logged(caplog)
+
+
+def test_an_unheard_camosur_does_not_roll_for_a_line_to_another_nick(
+    app, session, feed, bedrock, caplog
+):
+    feed.line(PK, ALICE, "hello", ago=90)
+    feed.line(PK, "camosur", "hello", ago=60, own=True)
+    app.rng.value = 0.0
+
+    deliver(app, feed.line(PK, BOB, "alice: anyone watching the game"))
+
+    assert bedrock.calls == []
+    assert "action=ignored\n" in logged(caplog)
+
+
+def test_rolls_resume_when_the_thread_window_since_camosur_spoke_has_passed(
+    app, session, feed, bedrock, caplog
+):
+    feed.line(PK, "camosur", "hello", ago=1500, own=True)
+    app.rng.value = 0.0
+
+    deliver(app, feed.line(PK, BOB, STATEMENT))
+
+    assert len(bedrock.calls) == 1
+    assert "action=unprompted" in logged(caplog)
 
 
 def test_a_line_before_the_session_does_not_make_a_turn_engaged(
@@ -521,7 +538,7 @@ def test_a_burst_by_one_person_naming_no_one_draws_one_room_roll(
 def test_a_line_for_another_nick_rolls_the_plain_chime_with_a_cue(
     app, session, feed, bedrock, caplog, roll, calls
 ):
-    feed.line(PK, "camosur", "hello", ago=60, own=True)
+    feed.line(PK, "camosur", "hello", ago=1500, own=True)
     feed.line(PK, ALICE, "morning", ago=50)
     app.rng.value = roll
 
@@ -596,14 +613,14 @@ def test_an_unaddressed_batch_with_a_queued_line_is_queued_with_no_call(
 def test_a_line_queued_for_another_target_does_not_count(
     app, session, feed, bedrock, caplog
 ):
-    feed.line(PK, "camosur", "hello", ago=60, own=True)
+    feed.line(PK, "camosur", "hello", ago=1500, own=True)
     queue_line(app, "hi there", target="alice")
     app.rng.value = 0.0
 
     deliver(app, feed.line(PK, BOB, STATEMENT))
 
     assert len(bedrock.calls) == 1
-    assert "action=engaged chance=0.70 said=1\n" in logged(caplog)
+    assert "action=unprompted chance=0.30 said=1\n" in logged(caplog)
 
 
 def conversation_block(call):
@@ -652,7 +669,7 @@ def test_an_ambient_draft_repeating_an_own_line_queues_nothing_and_is_not_redraf
     app, session, feed, bedrock, db, caplog
 ):
     caplog.set_level("INFO")
-    feed.line(PK, "camosur", "hello", ago=60, own=True)
+    feed.line(PK, "camosur", "hello", ago=1500, own=True)
     app.rng.value = 0.0
     bedrock.text = "hello"
 
@@ -1012,7 +1029,7 @@ def test_access_denied_acts_as_hard(app, here, feed, bedrock, db):
 
     assert len(bedrock.calls) == 1
     assert [i["text"] for i in outbox(db)] == [app.persona.signoff[0]]
-    assert app.store.spend("2026-11-20", "2026-11")[0] == Decimal(0)
+    assert app.store.spend("2026-11-20", "2026-11")[0] == pytest.approx(STOP_CHECK_USD)
 
 
 LEAVING_STATE = {
@@ -1283,7 +1300,10 @@ def test_any_llm_failure_releases_the_reservation_and_propagates(
     with pytest.raises(RuntimeError):
         deliver(app, feed.line(PK, ALICE, "camosur: hi"))
 
-    assert store.spend("2026-11-20", "2026-11") == (0.0, 0.0)
+    assert store.spend("2026-11-20", "2026-11") == (
+        pytest.approx(STOP_CHECK_USD),
+        pytest.approx(STOP_CHECK_USD),
+    )
 
 
 def test_a_later_persons_failed_call_leaves_the_earlier_persons_line_answered(
@@ -1844,6 +1864,23 @@ def test_a_line_queued_mid_session_joins_the_session_queue(app, session):
     assert [i["text"] for i in opened.queued] == ["hi"]
 
 
+def test_a_second_reply_starts_after_the_first_ones_last_pending_line(app, session):
+    opened = open_session(app, PK, 3600, 50)
+    pace = outbox_module.CHAT_PACE
+    queue.queue(
+        opened,
+        "#Lobby",
+        "hello",
+        [outbox_module.Line("say", "one"), outbox_module.Line("say", "two")],
+        pace,
+    )
+    queue.queue(opened, "#Lobby", "hello", [outbox_module.Line("say", "three")], pace)
+
+    due = [outbox_module.outbox_epoch(i["sk"]) for i in opened.queued]
+    own_time = len("three") / pace.type_cps
+    assert due[2] >= due[1] + own_time
+
+
 ALICE_PRIV = "PRIV#efnet#alice"
 
 
@@ -2125,3 +2162,118 @@ def test_active_nick_drives_session_is_own_and_prompts(app, here, feed, bedrock,
     prompt = call["messages"][0]["content"][0]["text"]
     assert "You are Guest123," in system
     assert "Reply as Guest123 " in prompt
+
+
+def hushed_since(store, sk, since=SESSION_STATE["since"], pk=PK):
+    store.update_pk_state(pk, {"hushed": {"since": since, "sk": sk}})
+
+
+def test_a_told_to_stop_verdict_marks_the_channel_and_still_sends_the_reply(
+    app, here, session, feed, bedrock, db, store
+):
+    bedrock.stop_text = "YES"
+    bedrock.text = "alright, alright"
+    told = feed.line(PK, ALICE, "camosur shut it", ago=5)
+
+    deliver(app, told)
+
+    assert len(bedrock.stop_calls) == 1
+    assert context.STOPPED in bedrock.calls[0]["messages"][0]["content"][0]["text"]
+    assert [i["text"] for i in outbox(db)] == ["alright, alright"]
+    assert store.pk_state(PK)["hushed"] == {
+        "since": SESSION_STATE["since"],
+        "sk": told["sk"],
+    }
+
+
+def test_a_not_told_to_stop_verdict_leaves_the_prompt_and_the_channel_alone(
+    app, here, session, feed, bedrock, store
+):
+    deliver(app, feed.line(PK, ALICE, "camosur you there?", ago=5))
+
+    assert len(bedrock.stop_calls) == 1
+    assert context.STOPPED not in bedrock.calls[0]["messages"][0]["content"][0]["text"]
+    assert "hushed" not in store.pk_state(PK)
+
+
+def test_a_chance_roll_never_asks_the_stop_check(app, here, feed, bedrock):
+    app.rng.value = 0.0
+
+    deliver(app, feed.line(PK, BOB, STATEMENT))
+
+    assert len(bedrock.calls) == 1
+    assert bedrock.stop_calls == []
+
+
+def test_a_hushed_channel_passes_chance_rolls(
+    app, session, feed, bedrock, store, caplog
+):
+    told = feed.line(PK, ALICE, "camosur shut it", ago=1700)
+    feed.line(PK, "camosur", "fine", ago=1600, own=True)
+    hushed_since(store, told["sk"])
+    app.rng.value = 0.0
+
+    deliver(app, feed.line(PK, BOB, STATEMENT))
+
+    assert bedrock.calls == []
+    assert "action=hushed\n" in logged(caplog)
+
+
+def test_a_hushed_channel_still_answers_a_follow_up_for_camosur(
+    app, session, feed, bedrock, store
+):
+    told = feed.line(PK, ALICE, "camosur shut it", ago=200)
+    feed.line(PK, "camosur", "fine", ago=150, own=True)
+    hushed_since(store, told["sk"])
+
+    deliver(app, feed.line(PK, ALICE, "sorry, did I upset you?", ago=5))
+
+    assert len(bedrock.calls) == 1
+
+
+def test_a_line_naming_camosur_after_the_hush_clears_it(app, session, feed, store):
+    told = feed.line(PK, ALICE, "camosur shut it", ago=200)
+    hushed_since(store, told["sk"])
+    open_ = open_session(app, PK, 3600, 50)
+    assert policy.situate(open_, []).hushed
+
+    feed.line(PK, BOB, "camosur, what do you think?", ago=100)
+    reopened = open_session(app, PK, 3600, 50)
+
+    assert not policy.situate(reopened, []).hushed
+
+
+def test_a_follow_up_that_does_not_name_camosur_does_not_clear_the_hush(
+    app, session, feed, store
+):
+    told = feed.line(PK, ALICE, "camosur shut it", ago=200)
+    hushed_since(store, told["sk"])
+    feed.line(PK, ALICE, "sorry", ago=100)
+
+    assert policy.situate(open_session(app, PK, 3600, 50), []).hushed
+
+
+def test_a_new_presence_session_expires_the_hush(app, session, feed, store):
+    told = feed.line(PK, ALICE, "camosur shut it", ago=200)
+    hushed_since(store, told["sk"])
+    store.update_presence("efnet", {"since": "2026-11-20T19:45:00"})
+
+    assert not policy.situate(open_session(app, PK, 3600, 50), []).hushed
+
+
+def test_a_private_message_is_never_hushed_by_a_stale_mark(app, session, feed, store):
+    dm = "PRIV#efnet#bob"
+    told = feed.line(dm, BOB, "shut it", ago=200)
+    hushed_since(store, told["sk"], pk=dm)
+
+    assert not policy.situate(open_session(app, dm, 3600, 50), []).hushed
+
+
+def test_a_private_message_hush_is_not_recorded(app, session, feed, store):
+    dm = "PRIV#efnet#bob"
+    told = feed.line(dm, BOB, "shut it", ago=5)
+    opened = open_session(app, dm, 3600, 50)
+
+    marks_module.mark_hushed(opened, told["sk"])
+
+    assert "hushed" not in store.pk_state(dm)

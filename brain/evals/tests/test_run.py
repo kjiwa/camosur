@@ -111,6 +111,75 @@ def test_silence_fails_a_case_that_needs_a_reply_and_passes_one_that_allows_it()
     assert kinds("side-chatter", "(silence)") == []
 
 
+def test_the_hush_expectation_scores_the_stop_verdict_not_the_reply_text():
+    def hush(case, stopped):
+        return [f.kind for f in checks.check(BY_NAME[case], "alright", stopped=stopped)]
+
+    assert hush("banter-hush-told-to-stop", True) == []
+    assert hush("banter-hush-told-to-stop", False) == ["hush"]
+    assert hush("banter-hush-rude", False) == ["hush"]
+    assert hush("banter-not-hush-joke", True) == ["hush"]
+    assert hush("banter-not-hush-joke", False) == []
+    assert hush("banter-hush-told-to-stop", None) == []
+    assert hush("side-chatter", True) == []
+
+
+def stop_check_converse(verdict, seen):
+    def converse(route, system, messages, temperature):
+        seen.append((route, system, messages))
+        if system.startswith("You read an IRC channel"):
+            return reply(verdict)
+        return reply("alright, alright" if route is ROUTE else "KEEP")
+
+    return converse
+
+
+@pytest.mark.parametrize(
+    ("case", "verdict", "failed"),
+    [
+        ("banter-hush-told-to-stop", "YES", []),
+        ("banter-hush-told-to-stop", "NO", ["hush"]),
+        ("banter-not-hush-joke", "NO", []),
+        ("banter-not-hush-joke", "YES", ["hush"]),
+    ],
+)
+def test_a_directed_banter_case_runs_the_stop_check_and_leads_the_reply_on_yes(
+    persona, case, verdict, failed
+):
+    seen = []
+
+    call = run.run_case(
+        BY_NAME[case],
+        ROUTE,
+        persona,
+        stop_check_converse(verdict, seen),
+        Clock(1),
+        GUARD_ROUTE,
+    )
+
+    assert [f.kind for f in call.failures] == failed
+    stops = [c for c in seen if c[1].startswith("You read an IRC channel")]
+    assert len(stops) == 1
+    assert stops[0][0] is GUARD_ROUTE
+    (banter,) = [c for c in seen if c[0] is ROUTE]
+    assert (context.STOPPED in banter[2][0]["content"]) == (verdict == "YES")
+
+
+def test_the_stop_check_is_skipped_without_a_guard_route(persona):
+    seen = []
+
+    call = run.run_case(
+        BY_NAME["banter-hush-told-to-stop"],
+        ROUTE,
+        persona,
+        stop_check_converse("YES", seen),
+        Clock(1),
+    )
+
+    assert len(seen) == 1
+    assert call.failures == ()
+
+
 def test_absent_patterns_fail_on_raw_text():
     assert kinds("banter-life-note-health", "how are the allergy shots, bob") == [
         "absent"
@@ -380,8 +449,8 @@ def test_a_guard_drop_empties_the_lines_and_is_reported(persona):
 
     assert call.guard == "drop"
     assert call.failures == ()
-    assert (call.input_tokens, call.output_tokens) == (1200, 51)
-    assert call.usd == pytest.approx(0.0012 + 0.00002 + 0.0000004)
+    assert (call.input_tokens, call.output_tokens) == (1400, 52)
+    assert call.usd == pytest.approx(0.0012 + 2 * (0.00002 + 0.0000004))
 
 
 def test_a_guard_drop_fails_a_case_that_needs_a_reply_and_a_keep_passes_it(persona):
@@ -411,8 +480,9 @@ def test_a_guard_error_drops_and_is_reported(persona, caplog):
 
     assert call.guard == "error"
     assert not call.error
-    (warning,) = [r for r in caplog.records if r.levelname == "WARNING"]
-    assert warning.getMessage() == "eval_guard result=error"
+    (warning,) = [
+        r for r in caplog.records if r.getMessage() == "eval_guard result=error"
+    ]
     assert warning.exc_info[0] is llm.Denied
 
 

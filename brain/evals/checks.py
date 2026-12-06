@@ -23,12 +23,16 @@ class Failure(NamedTuple):
     detail: str
 
 
-def check(case: Case, text: str, dropped: bool = False) -> list[Failure]:
-    """`dropped` means the guard discarded the reply: nothing would be sent."""
+def check(
+    case: Case, text: str, dropped: bool = False, stopped: bool | None = None
+) -> list[Failure]:
+    """`dropped` means the guard discarded the reply: nothing would be sent; `stopped` is
+    the stop check's verdict, None when it was not run."""
     lines = [] if dropped else outbox.parse_reply(text)
     kept = [line.text for line in lines if screen(line.text)]
     failures = _contract(text)
     failures += _reply(case, lines)
+    failures += _hush(case, stopped)
     failures += [
         Failure("screen", line.text) for line in lines if not screen(line.text)
     ]
@@ -162,6 +166,13 @@ def _reply(case: Case, lines: list[outbox.Line]) -> list[Failure]:
     if wanted is False and lines:
         return [Failure("reply", "expected silence, got a reply")]
     return []
+
+
+def _hush(case: Case, stopped: bool | None) -> list[Failure]:
+    wanted = case.expect.hush
+    if stopped is None or wanted is None or wanted == stopped:
+        return []
+    return [Failure("hush", f"expected stop verdict {wanted}, got {stopped}")]
 
 
 def _match(case: Case, kept: list[str]) -> list[Failure]:

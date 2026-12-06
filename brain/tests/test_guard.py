@@ -1,6 +1,6 @@
 import pytest
 
-from brain import context, guard
+from brain import context, guard, llm
 
 TRANSCRIPT = [
     {"kind": "say", "source": "carol!u@h", "text": f"line {i}", "self": False}
@@ -104,3 +104,60 @@ def test_prompt_keeps_the_answered_line_outside_the_window():
     )
 
     assert "<bob> !weather 73834" in messages[0]["content"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("YES", True),
+        ("yes", True),
+        (" Yes.", True),
+        ("YES\nbecause", True),
+        ("NO", False),
+        ("YESTERDAY", False),
+        ("do not say YES", False),
+        ("", False),
+    ],
+)
+def test_only_a_reply_starting_with_yes_is_told_to_stop(text, expected):
+    assert guard.told(text) is expected
+
+
+def test_the_stop_prompt_names_the_nick_and_ends_on_the_newest_line():
+    system, messages = guard.stop_prompt(TRANSCRIPT, TRANSCRIPT[3], "camosur")
+    content = messages[0]["content"]
+
+    assert "camosur" in system
+    assert "{nick}" not in system
+    assert content.index("line 11") < content.index("Newest line")
+    assert content.rstrip().endswith("YES or NO?")
+    assert content.count("line 0") == 0
+    assert "line 3" in content.split("Newest line", 1)[1]
+
+
+def _reply(text):
+    return llm.Reply(text, 5, 1, "end_turn", (), text)
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [(_reply("YES"), True), (_reply("NO"), False), (None, False)],
+)
+def test_told_to_stop_is_true_only_for_a_yes(monkeypatch, answer, expected):
+    monkeypatch.setattr(guard, "ask", lambda *args: answer)
+
+    assert (
+        guard.told_to_stop(None, None, None, None, TRANSCRIPT, TRANSCRIPT[0], "c")
+        is expected
+    )
+
+
+def test_told_to_stop_is_false_when_the_call_fails(monkeypatch):
+    def broken(*args):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(guard, "ask", broken)
+
+    assert not guard.told_to_stop(
+        None, None, None, None, TRANSCRIPT, TRANSCRIPT[0], "c"
+    )
