@@ -126,9 +126,8 @@ def converse(
     except Denied:
         raise
     except Exception as error:
-        LOG.warning(
-            "converse result=error error=%s%s", type(error).__name__, _code(error)
-        )
+        kind, code = type(error).__name__, _code(error)
+        LOG.warning("converse result=error error=%s%s", kind, code)
         raise
 
 
