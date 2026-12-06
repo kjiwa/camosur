@@ -79,7 +79,7 @@ def _stored_row(label: str, stored: str, caption: str) -> dict:
 
 def presence(store: Store, config: Config, now: float, local: datetime) -> dict:
     section = {"title": "Presence", "rows": []}
-    for act in activities.ACTIVITIES:
+    for act in activities.activities():
         hook = getattr(act, "presence_section", None)
         if hook:
             section = hook(store, config, now, local)
@@ -169,7 +169,7 @@ def _newest(events: list[dict], self_line: bool, config: Config) -> str:
 
 
 def _channel_value(item: dict, config: Config | None = None) -> str:
-    for act in activities.ACTIVITIES:
+    for act in activities.activities():
         hook = getattr(act, "channel_value", None)
         if hook:
             return hook(item, config)
@@ -178,7 +178,7 @@ def _channel_value(item: dict, config: Config | None = None) -> str:
 
 def _status_summaries(item: dict) -> list[str]:
     parts = []
-    for activity in activities.ACTIVITIES:
+    for activity in activities.activities():
         hook = getattr(activity, "status_summary", None)
         if hook and (summary := hook(item)):
             parts.append(summary)

@@ -5,7 +5,8 @@ from dataclasses import replace
 from brain.west_marches import expedition
 from brain.west_marches.characters import build
 from brain.west_marches.srd import SRD_DIR, Srd
-from brain.west_marches.store import campaign_store
+from brain.west_marches.store import HEX_PREFIX, campaign_store
+from shared.keys import campaign_pk
 
 SRD = Srd.load(SRD_DIR)
 CHANNEL = "efnet##lobby"
@@ -32,6 +33,11 @@ def open_campaign(store):
     assert campaign_store(store).create_campaign(
         CAMPAIGN, CHANNEL, "2026-11-20", 7, "Oakby"
     )
+
+
+def discover_hex(gs, campaign, q, r, item) -> bool:
+    """Writes the hex unless it is already discovered."""
+    return gs.db.put_new(campaign_pk(campaign), f"{HEX_PREFIX}{q},{r}", item)
 
 
 def away(store, started, party=("ada", "bob"), classes=None, xp=300):

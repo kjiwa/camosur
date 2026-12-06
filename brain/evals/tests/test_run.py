@@ -399,7 +399,7 @@ def test_a_guard_drop_fails_a_case_that_needs_a_reply_and_a_keep_passes_it(perso
     assert (kept.guard, kept.failures) == ("keep", ())
 
 
-def test_a_guard_error_drops_and_is_reported(persona):
+def test_a_guard_error_drops_and_is_reported(persona, caplog):
     def converse(route, system, messages, temperature):
         if route is GUARD_ROUTE:
             raise llm.Denied
@@ -411,6 +411,9 @@ def test_a_guard_error_drops_and_is_reported(persona):
 
     assert call.guard == "error"
     assert not call.error
+    (warning,) = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert warning.getMessage() == "eval_guard result=error"
+    assert warning.exc_info[0] is llm.Denied
 
 
 def test_the_guard_is_skipped_for_a_screened_out_reply_and_without_a_route(persona):

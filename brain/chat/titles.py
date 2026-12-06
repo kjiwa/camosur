@@ -64,8 +64,6 @@ _OEMBED_PROVIDERS: tuple[tuple[frozenset[str], str], ...] = (
     ),
 )
 
-_CACHE: dict[str, tuple[float, LinkTitle | None]] = {}
-
 
 class LinkTitle(NamedTuple):
     url: str
@@ -74,11 +72,6 @@ class LinkTitle(NamedTuple):
 
     def formatted(self) -> str:
         return f"[link: {self.title} — {self.site}]"
-
-
-def clear_cache() -> None:
-    """Clears the in-memory URL title cache."""
-    _CACHE.clear()
 
 
 def _trim_url(raw: str) -> str:
@@ -258,40 +251,44 @@ def _fetch_html(url: str, fetcher: Callable[..., fetch.Response]) -> LinkTitle |
     return LinkTitle(url=url, title=title, site=site)
 
 
-def _prune_cache(current: float) -> None:
-    expired = [k for k, (exp, _) in _CACHE.items() if exp <= current]
+def _prune_cache(
+    cache: dict[str, tuple[float, LinkTitle | None]], current: float
+) -> None:
+    expired = [k for k, (exp, _) in cache.items() if exp <= current]
     for k in expired:
-        _CACHE.pop(k, None)
-    while len(_CACHE) >= CACHE_MAX_ENTRIES:
-        oldest = next(iter(_CACHE))
-        _CACHE.pop(oldest, None)
+        cache.pop(k, None)
+    while len(cache) >= CACHE_MAX_ENTRIES:
+        oldest = next(iter(cache))
+        cache.pop(oldest, None)
 
 
 def lookup(
     url: str,
     *,
+    cache: dict[str, tuple[float, LinkTitle | None]],
     fetcher: Callable[..., fetch.Response] = fetch.fetch,
     now: Callable[[], float] = time.monotonic,
 ) -> LinkTitle | None:
     """Looks up the title for `url` (oEmbed first, then HTML), using a bounded TTL cache."""
     current = now()
-    cached = _CACHE.get(url)
+    cached = cache.get(url)
     if cached is not None:
         expires, value = cached
         if current < expires:
             return value
-        _CACHE.pop(url, None)
+        cache.pop(url, None)
 
     result = _fetch_oembed(url, fetcher) or _fetch_html(url, fetcher)
     ttl = CACHE_TTL_SECONDS if result is not None else NEGATIVE_TTL_SECONDS
-    _prune_cache(current)
-    _CACHE[url] = (current + ttl, result)
+    _prune_cache(cache, current)
+    cache[url] = (current + ttl, result)
     return result
 
 
 def for_events(
     events: Iterable[dict],
     *,
+    cache: dict[str, tuple[float, LinkTitle | None]],
     fetcher: Callable[..., fetch.Response] = fetch.fetch,
     now: Callable[[], float] = time.monotonic,
 ) -> list[LinkTitle]:
@@ -313,7 +310,7 @@ def for_events(
 
     resolved: list[LinkTitle] = []
     for url in urls:
-        item = lookup(url, fetcher=fetcher, now=now)
+        item = lookup(url, cache=cache, fetcher=fetcher, now=now)
         if item is not None:
             resolved.append(item)
     return resolved

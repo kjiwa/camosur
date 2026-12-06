@@ -964,6 +964,8 @@ def test_a_guard_error_drops_the_reply_without_retry(
     assert outbox(db) == []
     assert len(bedrock.calls) == len(bedrock.guard_calls) == 1
     assert "guard verdict=error lines=1" in logged(caplog)
+    assert "guard_call result=error error=RuntimeError" in logged(caplog)
+    assert not any(r.exc_info for r in caplog.records)
 
 
 def test_guard_access_denied_drops_the_reply_and_is_hard(app, here, feed, bedrock, db):
@@ -1954,9 +1956,7 @@ def test_failed_claim_attempts_are_rate_limited(
     app, here, feed, bedrock, db, store, persona, clock
 ):
     from brain import identity
-    from brain.turn.owner import reset_claim_limits
 
-    reset_claim_limits()
     unowned = App(
         Config(
             timezone="America/Los_Angeles",

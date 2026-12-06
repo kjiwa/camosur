@@ -6,6 +6,7 @@ import os
 import re
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import fields
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import parse_qs, urlsplit
@@ -14,8 +15,8 @@ from brain import detect
 from brain.app import EXAMPLE_PERSONA
 from brain.chat import chattiness
 from brain.chat.schedule import Span, Week, parse_days
+from brain.config import CatchUp, MapConfig, Route
 from brain.config import Config as BrainConfig
-from brain.config import Route
 from brain.llm import split_model
 from brain.persona import Persona
 from camosur import irc
@@ -25,6 +26,7 @@ from relay.config import normalize_fingerprint
 from shared.keys import SCHEDULE_KEY, chan_pk, check_network
 from shared.sqlite import Db
 
+EXAMPLE_CONFIG = Path(__file__).parent / "camosur.example.toml"
 DEFAULT_DISCLOSURE_NOTE = "AI bot - https://camosur.com"
 DISCLOSURE_VENDORS = frozenset({"anthropic", "meta"})
 DEFAULT_BUDGET = {
@@ -47,6 +49,52 @@ RELAY_NETWORK_KEYS = (
     "botlist_commands",
     "sasl_username",
     "sasl_password_env",
+)
+TOP_KEYS = frozenset(
+    {
+        "persona",
+        "db",
+        "timezone",
+        "bedrock_region",
+        "routes",
+        "owner",
+        "owner_handle",
+        "disclosure",
+        "disclosure_note",
+        "networks",
+        "budget",
+        *BRAIN_KEYS,
+    }
+)
+NETWORK_KEYS = frozenset(
+    {
+        "servers",
+        "channels",
+        "nicks",
+        "realname",
+        "disclosure",
+        "disclosure_note",
+        "owner_masks",
+        "owner_accounts",
+        "family",
+        "ident",
+        # Known so that `_toml_network` rejects it with its own message.
+        "sasl_password",
+        *BRAIN_NETWORK_KEYS,
+        *RELAY_NETWORK_KEYS,
+    }
+)
+OWNER_KEYS = frozenset({"handle", "masks"})
+SERVER_KEYS = frozenset({"host", "port", "tls", "fingerprint"})
+# `slap` and `reflection` are shape-checked by `BrainConfig`.
+TOP_TABLES = ("owner", "budget", "catchup", "map", "routes")
+NETWORK_ARRAYS = (
+    "servers",
+    "channels",
+    "nicks",
+    "owner_masks",
+    "owner_accounts",
+    "botlist_commands",
 )
 
 
@@ -335,27 +383,6 @@ def from_urls(
     return _run_spec(settings, networks, {}, persona, p_path, db)
 
 
-def from_url(
-    url: str,
-    *,
-    persona_path: str | Path | None = None,
-    model: str | None = None,
-    nick: str | None = None,
-    fingerprint: str | None = None,
-    db: str = "camosur.db",
-    probes: Probes = LIVE_PROBES,
-) -> RunSpec:
-    return from_urls(
-        [url],
-        persona_path=persona_path,
-        model=model,
-        nick=nick,
-        fingerprint=fingerprint,
-        db=db,
-        probes=probes,
-    )
-
-
 def _parse_server(entry) -> dict:
     if isinstance(entry, str):
         host, sep, raw_port = entry.rpartition(":")
@@ -378,6 +405,68 @@ def _read_toml(target: Path) -> dict:
     if not isinstance(networks, dict) or not networks:
         raise ValueError(f"{target}: missing [networks.<name>] section")
     return raw
+
+
+def _require(target: Path, label: str, value: object, shape: type) -> None:
+    if not isinstance(value, shape):
+        noun = "a table" if shape is dict else "an array"
+        raise ValueError(f"{target}: {label} must be {noun}")
+
+
+def _check_shapes(target: Path, raw: dict) -> None:
+    """Rejects a value that is not the table or array its readers expect."""
+    for key in TOP_TABLES:
+        if key in raw:
+            _require(target, f"[{key}]", raw[key], dict)
+    for name, route in raw.get("routes", {}).items():
+        _require(target, f"[routes.{name}]", route, dict)
+    owner = raw.get("owner", {})
+    if "masks" in owner:
+        _require(target, "[owner].masks", owner["masks"], list)
+    for name, network in raw["networks"].items():
+        _require(target, f"[networks.{name}]", network, dict)
+        for key in NETWORK_ARRAYS:
+            if key in network:
+                _require(target, f"[networks.{name}] {key}", network[key], list)
+
+
+def _field_names(cls: type) -> frozenset[str]:
+    return frozenset(field.name for field in fields(cls))
+
+
+def _tables(raw: dict) -> list[tuple[str, object, frozenset[str]]]:
+    """Each table of the file with the keys read from it; `[slap]` and `[reflection]`
+    are checked by `BrainConfig`."""
+    tables = [
+        ("", raw, TOP_KEYS),
+        ("[owner]: ", raw.get("owner"), OWNER_KEYS),
+        ("[budget]: ", raw.get("budget"), frozenset(DEFAULT_BUDGET)),
+        ("[catchup]: ", raw.get("catchup"), _field_names(CatchUp)),
+        ("[map]: ", raw.get("map"), _field_names(MapConfig)),
+    ]
+    tables += [
+        (f"[routes.{name}]: ", table, _field_names(Route))
+        for name, table in raw.get("routes", {}).items()
+    ]
+    for name, network in raw["networks"].items():
+        tables.append((f"[networks.{name}]: ", network, NETWORK_KEYS))
+        tables += [
+            (f"[networks.{name}] server: ", server, SERVER_KEYS)
+            for server in network.get("servers", ())
+        ]
+    return tables
+
+
+def _check_keys(target: Path, raw: dict) -> None:
+    errors = [
+        f"{label}unknown key {key!r}"
+        for label, table, known in _tables(raw)
+        if isinstance(table, dict)
+        for key in sorted(set(table) - known)
+    ]
+    if errors:
+        joined = "\n  - ".join(errors)
+        raise ValueError(f"{target}: invalid config:\n  - {joined}")
 
 
 def _persona_path(
@@ -405,16 +494,14 @@ def _owner(target: Path, raw: dict) -> tuple[str, list[str]]:
 def _toml_network(
     target: Path,
     name: str,
-    table: object,
+    table: Mapping,
     persona: Persona,
     nick: str | None,
     owner_masks: list[str],
 ) -> _Network:
     check_network(name)
-    if not isinstance(table, dict):
-        raise ValueError(f"{target}: [networks.{name}] must be a table")
     raw_servers = table.get("servers")
-    if not isinstance(raw_servers, list) or not raw_servers:
+    if not raw_servers:
         raise ValueError(f"{target}: [networks.{name}] requires non-empty servers")
     nicks = tuple(table.get("nicks") or ())
     if nick or not nicks:
@@ -441,6 +528,8 @@ def load_toml(
 ) -> RunSpec:
     target = Path(path)
     raw = _read_toml(target)
+    _check_shapes(target, raw)
+    _check_keys(target, raw)
     p_path = _persona_path(persona_path, raw.get("persona"), target.parent)
     persona = Persona.load(p_path)
     routes, region = _resolve_routes(
@@ -507,23 +596,6 @@ def init_dir(directory: Path, force: bool = False) -> tuple[Path, Path]:
                 f"{names} already exist in {directory}; pass --force to overwrite"
             )
 
-    starter_toml = (
-        "# camosur configuration\n"
-        "# Models are auto-detected from ANTHROPIC_API_KEY, OPENAI_API_KEY, Ollama, or AWS.\n"
-        "# Add [routes] below to pin specific models.\n\n"
-        'persona = "persona.toml"\n'
-        'db = "camosur.db"\n'
-        f'disclosure = "on"\n'
-        f'disclosure_note = "{DEFAULT_DISCLOSURE_NOTE}"\n\n'
-        "[networks.irc]\n"
-        'servers = [{ host = "irc.example.org", port = 6697, tls = true }]\n'
-        'channels = ["#test"]\n\n'
-        "[budget]\n"
-        "usd_per_day = 1.0\n"
-        "usd_per_month = 10.0\n"
-        "soft_ratio = 0.8\n"
-        "lines_per_hour = 30\n"
-    )
-    config_path.write_text(starter_toml)
+    config_path.write_text(EXAMPLE_CONFIG.read_text())
     persona_path.write_text(EXAMPLE_PERSONA.read_text())
     return config_path, persona_path

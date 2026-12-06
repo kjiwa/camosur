@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
+- With `map.style = "generated"`, an install without the `bedrock` extra (for example `camosur[openai]`) no longer fails to import the map tile module. Generating a tile still needs boto3; without it, the map publishes with plain tiles where none is cached, and a warning is logged.
+- The status page signing key read and the S3 map upload time out after 5 s connecting and 10 s reading, and retry at most 3 times, as the log, metric and status calls do. Before, they used botocore's 60 s defaults.
+- A failed guard call logs `guard_call result=error` and a failed sincerity check `sincerity_check result=error`, each naming the exception type only, since a provider's error text can quote the lines it was sent. A failed eval guard call logs `eval_guard result=error` with its traceback.
+- Breaking for code that imports camosur: `runner.main.aws_client` is `shared.aws.client`, which passes keyword arguments to `boto3.client`, and `brain.links` no longer has a `boto3` attribute.
+- Breaking: a key `camosur.toml` does not read, at the top level or in a `[networks.<name>]`, `servers` entry, `[owner]`, `[routes.<name>]`, `[budget]`, `[catchup]` or `[map]` table, is now an error that names it. Before, it was ignored, except in `[budget]` and `[catchup]`, where it failed with a `TypeError`. `[slap]` and `[reflection]` already rejected unknown keys.
+- A table or array in `camosur.toml` written as another type is a config error that names it, not a traceback.
 - The campaign page lists the town and every explored hex in words under the map (`Town and explored hexes`).
 - A saved light or dark theme applies before the campaign page paints.
 - `map.svg` opened on its own under a dark OS theme sits on a dark background, not a white one.
@@ -9,6 +15,10 @@
 - A town name containing a double quote no longer produces an invalid `map.svg`.
 - Breaking for code that imports camosur: `brain.west_marches.mapsvg.LIGHT_PALETTE`, `DARK_PALETTE` and `site_mark`, `brain.west_marches.emblems.SHAPES` and `brain.west_marches.page.ASSETS` are removed, and `brain.west_marches.page.Snapshot` takes `hexes` after `map_svg`. The page's markup and styles are files under `brain/west_marches/web/`.
 - Breaking for code that imports camosur: `Persona` is imported from `brain.persona` (was `brain.config`), and `runner.config` takes `env`, `ollama_probe` and `aws_probe` as one `probes=Probes(...)` argument. `brain.fetch.fetch` takes `max_bytes`, `allow_truncate` and `allowed_content_types` as `policy=BodyPolicy(...)`, and `resolver`, `connect_fn` and `clock` as `env=FetchEnv(...)`. `camosur.irc.Client` takes `nicks`, `username`, `realname`, `version` and `sasl` as `identity=Identity(...)`. `relay.supervisor.Relay` takes `opener`, `timing`, `link`, `ident_port`, `env` and `queue_maxsize` as `seams=Seams(...)`, and `written` is now its fourth parameter. `brain.context.build` takes one `PromptInputs`, and `brain.chat.reply.build_prompt` takes `session`, `scene`, `brief=Brief(...)` and `link_titles`. `brain.budget.call` takes `store`, `now`, `budget` and `spend_today` as its first argument, `Meter(...)`. `CommandRegistry.command` takes `aliases`, `hidden`, `owner_only` and `section` as `traits=Traits(...)`.
+- Breaking for code that imports camosur: `brain.activities.ACTIVITIES` is the function `brain.activities.activities()`, which loads on first call. The modules `brain.seen.generate` and `brain.weather.generate` and the classes `brain.seen.activity.Seen` and `brain.weather.activity.Weather` are removed; `SEEN` and `WEATHER` are instances of `brain.lookup.LookupActivity`. The pace, cooldown and queue cap constants of both modules are `brain.lookup.LOOKUP_PACE`, `LOOKUP_COOLDOWN_SECONDS` and `MAX_QUEUED_LOOKUPS`.
+- Breaking for code that imports camosur: `brain.chat.titles.clear_cache`, `brain.weather.clear_cache`, `brain.weather.client.clear_cache` and `brain.turn.owner.reset_claim_limits` are removed, and their caches are fields of `App`. `brain.chat.titles.lookup` and `for_events` require `cache=`, and `brain.weather.client.lookup` requires `geocode_cache=` and `forecast_cache=`.
+- Breaking: the startup migration of the pre-0.1.0a1 key layout is removed, with `python -m scripts.migrate_state` and `shared.migrate`. A database written by 0.1.0a1 or later needs nothing. A database written by an earlier build must be started once with 0.5.2 before upgrading.
+- Breaking for code that imports camosur: `brain.commands.registry.CommandRegistry.player_nouns`, `brain.reflect.job.human_lines`, `brain.west_marches.store.CampaignStore.discover_hex`, `runner.config.from_url` (use `from_urls`), `shared.sqlite.Db.is_empty`, and `shared.keys.STATE_KEY`, `LOCK_PREFIX`, `CHANNEL`, `CTCP` and `LEGACY_SEEN` are removed.
 
 ## 0.5.2
 

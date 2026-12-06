@@ -4,6 +4,8 @@ from urllib.parse import urlsplit
 
 from brain import fetch
 from brain import outbox as brain_outbox
+from brain.lookup import LOOKUP_COOLDOWN_SECONDS as WEATHER_COOLDOWN_SECONDS
+from brain.lookup import MAX_QUEUED_LOOKUPS as MAX_QUEUED_WEATHER
 from brain.tests.test_handler import (
     ALICE,
     BOB,
@@ -17,8 +19,7 @@ from brain.tests.test_handler import (
     outbox,
 )
 from brain.turn.session import open_session
-from brain.weather import WEATHER, clear_cache
-from brain.weather.activity import MAX_QUEUED_WEATHER, WEATHER_COOLDOWN_SECONDS
+from brain.weather import WEATHER
 from brain.weather.client import (
     FORECAST_TTL_SECONDS,
     GEOCODE_MISS_TTL_SECONDS,
@@ -74,6 +75,10 @@ def _json_response(url: str, data: dict, status: int = 200) -> fetch.Response:
     )
 
 
+def _caches() -> dict[str, dict]:
+    return {"geocode_cache": {}, "forecast_cache": {}}
+
+
 def test_parse_weather_strips_control_chars_and_caps_length():
     assert parse_weather("!weather Seattle") == "Seattle"
     assert parse_weather("  !WEATHER   Portland,   OR\r\n\x00 ") == "Portland, OR"
@@ -94,6 +99,7 @@ def test_unit_helpers_and_wmo_codes():
 
 
 def test_lookup_success_and_two_tier_caching():
+    caches = _caches()
     calls = []
     now = [1000.0]
 
@@ -103,7 +109,7 @@ def test_lookup_success_and_two_tier_caching():
             return _json_response(url, GEO_OK)
         return _json_response(url, FORECAST_OK)
 
-    fact = lookup("Seattle", fetch_fn=fake_fetch, clock=lambda: now[0])
+    fact = lookup("Seattle", **caches, fetch_fn=fake_fetch, clock=lambda: now[0])
     assert fact.status == "ok"
     assert fact.location is not None
     assert fact.location.label == "Seattle, Washington, US"
@@ -114,22 +120,23 @@ def test_lookup_success_and_two_tier_caching():
 
     # Within forecast TTL (15m): both caches hit.
     now[0] += 300.0
-    lookup("seattle", fetch_fn=fake_fetch, clock=lambda: now[0])
+    lookup("seattle", **caches, fetch_fn=fake_fetch, clock=lambda: now[0])
     assert len(calls) == 2
 
     # Past forecast TTL, within geocode TTL (7d): only forecast re-fetches.
     now[0] += FORECAST_TTL_SECONDS + 1.0
-    lookup("Seattle", fetch_fn=fake_fetch, clock=lambda: now[0])
+    lookup("Seattle", **caches, fetch_fn=fake_fetch, clock=lambda: now[0])
     assert len(calls) == 3
     assert urlsplit(calls[-1]).hostname == "api.open-meteo.com"
 
     # Past geocode TTL: both re-fetch.
     now[0] += GEOCODE_TTL_SECONDS + 1.0
-    lookup("Seattle", fetch_fn=fake_fetch, clock=lambda: now[0])
+    lookup("Seattle", **caches, fetch_fn=fake_fetch, clock=lambda: now[0])
     assert len(calls) == 5
 
 
 def test_lookup_not_found_and_negative_cache():
+    caches = _caches()
     calls = []
     now = [100.0]
 
@@ -137,19 +144,21 @@ def test_lookup_not_found_and_negative_cache():
         calls.append(url)
         return _json_response(url, {})
 
-    fact = lookup("Nowhereville", fetch_fn=fake_fetch, clock=lambda: now[0])
+    fact = lookup("Nowhereville", **caches, fetch_fn=fake_fetch, clock=lambda: now[0])
     assert fact.status == "not_found"
     assert len(calls) == 1
 
     now[0] += 60.0
     assert (
-        lookup("nowhereville", fetch_fn=fake_fetch, clock=lambda: now[0]).status
+        lookup(
+            "nowhereville", **caches, fetch_fn=fake_fetch, clock=lambda: now[0]
+        ).status
         == "not_found"
     )
     assert len(calls) == 1
 
     now[0] += GEOCODE_MISS_TTL_SECONDS + 1.0
-    lookup("Nowhereville", fetch_fn=fake_fetch, clock=lambda: now[0])
+    lookup("Nowhereville", **caches, fetch_fn=fake_fetch, clock=lambda: now[0])
     assert len(calls) == 2
 
 
@@ -157,19 +166,19 @@ def test_lookup_handles_fetch_and_json_errors():
     def boom(url, **kwargs):
         raise fetch.FetchError("timed out")
 
-    assert lookup("Seattle", fetch_fn=boom).status == "unavailable"
+    assert lookup("Seattle", **_caches(), fetch_fn=boom).status == "unavailable"
 
     def bad_status(url, **kwargs):
         return _json_response(url, {}, status=503)
 
-    assert lookup("Seattle", fetch_fn=bad_status).status == "unavailable"
+    assert lookup("Seattle", **_caches(), fetch_fn=bad_status).status == "unavailable"
 
     def bad_json(url, **kwargs):
         return fetch.Response(
             url=url, status=200, content_type="application/json", body=b"{bad"
         )
 
-    assert lookup("Seattle", fetch_fn=bad_json).status == "unavailable"
+    assert lookup("Seattle", **_caches(), fetch_fn=bad_json).status == "unavailable"
 
 
 def test_lookup_uses_proxy_when_configured():
@@ -181,7 +190,7 @@ def test_lookup_uses_proxy_when_configured():
             return GEO_OK
         return FORECAST_OK
 
-    fact = lookup("Seattle", proxy=proxy)
+    fact = lookup("Seattle", **_caches(), proxy=proxy)
     assert fact.status == "ok"
     assert seen_requests[0] == {"action": "geocode", "query": "Seattle"}
     assert seen_requests[1]["action"] == "forecast"

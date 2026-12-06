@@ -20,7 +20,7 @@ ollama pull qwen2.5:7b
 camosur run ircs://irc.example.org/#channel
 ```
 
-`camosur run` with an IRC URL seeds the channel and an always-on schedule in `camosur.db`, turns disclosure on (`AI bot - https://camosur.com`), auto-detects Ollama on `http://127.0.0.1:11434`, and prints a one-time `/msg <nick> claim <code>` instruction to stderr so you can claim ownership on IRC.
+`camosur run` with an IRC URL seeds the channel and an always-on schedule in `camosur.db`, turns disclosure on (`AI bot - https://camosur.com`), picks a model from the first of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, Ollama on `http://127.0.0.1:11434` and AWS credentials, and prints a one-time `/msg <nick> claim <code>` instruction to stderr so you can claim ownership on IRC.
 
 ### Cloud providers
 
@@ -48,7 +48,7 @@ camosur init
 camosur run
 ```
 
-`camosur init` writes a starter `camosur.toml` and `persona.toml` (copied from `brain/persona.example.toml`). Without a URL, `camosur run` reads `camosur.toml`, or falls back to `relay.json` and `brain.json`. Pass `--only relay` or `--only brain` to run the two sides in separate processes sharing `--db`.
+`camosur init` writes a starter `camosur.toml` and `persona.toml` (copied from `runner/camosur.example.toml` and `brain/persona.example.toml`). An unknown key anywhere in `camosur.toml` is an error. Without a URL, `camosur run` reads `camosur.toml`, or falls back to `relay.json` and `brain.json`. Pass `--only relay` or `--only brain` to run the two sides in separate processes sharing `--db`.
 
 ## Models and evals
 
@@ -96,8 +96,11 @@ Private messages from configured owner masks or IRCv3 accounts are commands answ
 ```sh
 pip install -r requirements-dev.txt
 pytest
+pre-commit install
 pre-commit run --all-files
 ```
+
+Set `PRIVACY_DENYLIST_FILE` for the pre-push hook; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Layout:
 
@@ -106,7 +109,7 @@ Layout:
 - `brain/`: Activity dispatch, chat presence/rhythm/guard/budget, nightly reflection, West Marches GM, owner commands, and evals.
 - `shared/`: Shared SQLite store, key encoding, event helpers, and package version lookup.
 - `runner/`: CLI (`camosur`), `camosur.toml`/URL config, CloudWatch/status/map wiring.
-- `scripts/`: Utility scripts (`models.py`, `transcript.py`, `corpus.py`, `migrate_state.py`).
+- `scripts/`: Utility scripts (`models.py`, `transcript.py`, `corpus.py`) and the wheel check (`ci-wheel.sh`).
 
 ## License
 

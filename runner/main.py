@@ -15,7 +15,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from brain import identity, llm, worker
+from brain import activities, identity, llm, worker
 from brain.app import App, build, ignore
 from brain.config import Config as BrainConfig
 from brain.store import Store as BrainStore
@@ -32,6 +32,7 @@ from runner.config import (
     seed_startup,
 )
 from runner.maps import map_publisher
+from shared import aws
 from shared.sqlite import Db
 
 SIDES = ("relay", "brain")
@@ -74,18 +75,6 @@ def parse(argv: list[str]) -> argparse.Namespace:
     options.explicit_json = _has_flag(argv, "--relay", "--brain")
     options.explicit_db = _has_flag(argv, "--db")
     return options
-
-
-def aws_client(service: str):
-    import boto3
-    from botocore.config import Config as BotoConfig
-
-    return boto3.client(
-        service,
-        config=BotoConfig(
-            connect_timeout=5, read_timeout=10, retries={"max_attempts": 3}
-        ),
-    )
 
 
 def chat_model(config: BrainConfig) -> llm.ChatModel:
@@ -161,18 +150,18 @@ def weather_proxy(config: BrainConfig) -> Callable[[dict], dict] | None:
 
 
 def log_shipper(group: str, side: str) -> CloudWatchHandler | None:
-    return ship_logs(aws_client("logs"), group, side) if group else None
+    return ship_logs(aws.client("logs"), group, side) if group else None
 
 
 def metric(group: str, name: str) -> Callable[..., None]:
     """The CloudWatch publisher of `name` when a log group says AWS is wired, else a no-op."""
-    return metric_publisher(aws_client("cloudwatch"), name) if group else ignore
+    return metric_publisher(aws.client("cloudwatch"), name) if group else ignore
 
 
 def status_publisher(config: BrainConfig) -> Callable[[dict], None]:
     if not (config.status and config.status.bucket):
         return ignore
-    client = aws_client("s3")
+    client = aws.client("s3")
     bucket = config.status.bucket
 
     def publish(document: dict) -> None:
@@ -289,16 +278,11 @@ async def run(
 
 
 async def serve(options: argparse.Namespace) -> int:
-    from shared.migrate import migrate
-
+    # Loaded here so a broken built-in stops the process, not each pass.
+    activities.activities()
     spec = resolve_spec(options)
     db = Db(spec.db_path if spec else options.db)
     if spec:
-        migrate(
-            db,
-            networks=tuple(spec.brain.networks),
-            default_network=spec.brain.default_network,
-        )
         seed_startup(
             db,
             spec.channels,
@@ -320,16 +304,6 @@ async def serve(options: argparse.Namespace) -> int:
         )
         app, shipper = load_app(brain_target, db, persona_path=persona_target)
         shippers.append(shipper)
-    if not spec:
-        nets: tuple[str, ...] = ()
-        default_net = "efnet"
-        if app is not None and hasattr(app, "config"):
-            nets = tuple(app.config.networks)
-            default_net = app.config.default_network
-        elif relay is not None:
-            nets = tuple(relay.config.networks)
-            default_net = next(iter(nets), "efnet")
-        migrate(db, networks=nets, default_network=default_net)
     if app is not None and hasattr(app, "config"):
         ensure_claim_code(BrainStore(db), app.config)
     stop = relay.stop if relay else asyncio.Event()

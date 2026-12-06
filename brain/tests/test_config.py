@@ -97,16 +97,21 @@ def test_persona_schema_and_example(persona):
     assert repr(persona).isascii()
 
 
-def test_persona_validation_errors_are_actionable(tmp_path):
+@pytest.mark.parametrize(
+    ("table", "key"),
+    [
+        ('[sheet]\nvoice = "hi"\n', "sheet"),
+        ('[sheet.people]\nbob = "nice"\n', "sheet"),
+        ('[people]\nbob = "nice"\n', "people"),
+    ],
+)
+def test_persona_validation_errors_are_actionable(tmp_path, table, key):
     p = tmp_path / "persona.toml"
-    p.write_text(
-        '[sheet]\nvoice = "hi"\n[sheet.people]\nbob = "nice"\n[lines]\nsignoff = ["bye"]\n'
-    )
+    p.write_text(f'{table}[lines]\nsignoff = ["bye"]\n')
     with pytest.raises(ValueError) as exc:
         Persona.load(p)
     msg = str(exc.value)
-    assert "legacy [sheet]" in msg
-    assert "directive add" in msg
+    assert f"unknown key {key!r}" in msg
     assert "name:" in msg
 
 

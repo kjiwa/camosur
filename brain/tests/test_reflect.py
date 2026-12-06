@@ -679,6 +679,10 @@ def test_a_guard_error_drops_the_candidate_and_the_run_completes(
     assert store.notes("alice")["life"] == []
     assert "dropped=1" in logged(caplog)
     assert store.pk_state(PK)["reflected"].startswith("EV#")
+    (warning,) = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert warning.name == "brain.reflect"
+    assert warning.getMessage() == "sincerity_check result=error error=RuntimeError"
+    assert warning.exc_info is None
 
 
 def test_a_denied_guard_call_drops_the_candidate(

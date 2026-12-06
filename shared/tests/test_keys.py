@@ -64,7 +64,7 @@ LITERALS = (
     "CTCP#",
     "SEEN#",
 )
-FIXED_PKS = ("SELF", "OUTBOX", "CHANNEL", "MASK")
+FIXED_PKS = ("SELF", "OUTBOX", "MASK")
 
 
 def key_literals(path):

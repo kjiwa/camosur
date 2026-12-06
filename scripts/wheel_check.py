@@ -1,0 +1,33 @@
+"""Loads a starter camosur.toml and imports every module of the installed wheel."""
+
+import importlib
+import pkgutil
+import sys
+
+PACKAGES = ("brain", "camosur", "relay", "runner", "shared")
+# AWS code by purpose; the openai extra installs no boto3.
+NEEDS_BOTO = ("brain.bedrock_proxy", "brain.evals")
+
+
+def module_names():
+    for package in PACKAGES:
+        yield package
+        path = importlib.import_module(package).__path__
+        for found in pkgutil.walk_packages(path, f"{package}."):
+            yield found.name
+
+
+def checked(name: str) -> bool:
+    return not any(name == p or name.startswith(f"{p}.") for p in NEEDS_BOTO)
+
+
+def main(config: str) -> None:
+    from runner.config import Probes, load_toml
+
+    load_toml(config, probes=Probes(env={"OPENAI_API_KEY": "unused"}))
+    for name in filter(checked, module_names()):
+        importlib.import_module(name)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "camosur"
-version = "0.5.2"
+version = "0.6.0"
 description = "An IRC chat persona and game master backed by a language model"
 readme = "README.md"
 license = "Apache-2.0"
@@ -48,6 +48,7 @@ brain = [
   "west_marches/srd/*.json",
   "west_marches/web/*",
 ]
+runner = ["camosur.example.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["camosur", "relay", "shared", "scripts", "brain", "runner"]
@@ -58,4 +59,4 @@ addopts = ["--import-mode=importlib"]
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "I", "B", "UP", "C901", "PLR0911", "PLR0912", "PLR0915"]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP", "C901", "PLR0911", "PLR0912", "PLR0915", "BLE", "RUF100"]

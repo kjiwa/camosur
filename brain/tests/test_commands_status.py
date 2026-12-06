@@ -72,11 +72,19 @@ class FakeSsm:
 
 
 def use_ssm(monkeypatch, parameters):
-    monkeypatch.setattr(links.boto3, "client", lambda name: FakeSsm(parameters))
+    """The configs the SSM clients were built with."""
+    configs = []
+
+    def build_client(name, config=None):
+        configs.append(config)
+        return FakeSsm(parameters)
+
+    monkeypatch.setattr("boto3.client", build_client)
+    return configs
 
 
 def test_status_appends_a_sign_in_link_when_the_page_is_configured(store, monkeypatch):
-    use_ssm(monkeypatch, {"/k": "secret\n"})
+    configs = use_ssm(monkeypatch, {"/k": "secret\n"})
     first, page = ask(store, "status", config=PAGE_CONFIG)
     assert first.startswith("away")
     prefix = "page: https://example.test/signin#token="
@@ -85,6 +93,7 @@ def test_status_appends_a_sign_in_link_when_the_page_is_configured(store, monkey
     expiry = int(token.partition(".")[0])
     assert token == links.issue(b"secret", expiry - links.TOKEN_TTL_SECONDS, 7 * 86400)
     assert walltime.time() + 6 * 86400 < expiry < walltime.time() + 8 * 86400
+    assert [(c.connect_timeout, c.read_timeout) for c in configs] == [(5, 10)]
 
 
 def test_the_token_matches_the_vector_the_status_page_accepts():

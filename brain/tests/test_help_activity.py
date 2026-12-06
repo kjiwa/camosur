@@ -1,7 +1,7 @@
 """Tests for the channel `!help` activity."""
 
 # ruff: noqa: F401, F811
-from brain.activities import ACTIVITIES, public_commands
+from brain.activities import activities, public_commands
 from brain.help.activity import HELP
 from brain.tests.test_handler import (
     ALICE,
@@ -20,7 +20,7 @@ OWNER = "erin!~erin@2001:db8:754:3c00::1"
 
 
 def test_help_is_registered_and_public():
-    assert HELP in ACTIVITIES
+    assert HELP in activities()
     assert "!help" in public_commands()
 
 

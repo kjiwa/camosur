@@ -7,8 +7,11 @@ python3.13 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements-dev.txt
 pytest
+pre-commit install
 pre-commit run --all-files
 ```
+
+`pre-commit install` also installs a pre-push hook that scans the tree and history for private strings. Set `PRIVACY_DENYLIST_FILE` to a file with one fixed string per line (blank and `#` lines are ignored); the hook blocks a push when it is unset, when the file lists no string, or on a match. It needs pre-commit 4.4.0 or later.
 
 `camosur/irc/` must stay standard-library-only (a test enforces this boundary). Shell scripts are POSIX `sh` (`shellcheck -s sh`). A bug fix should include a test for the defect class, not only the reported instance.
 

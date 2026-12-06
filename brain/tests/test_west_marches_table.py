@@ -1,7 +1,13 @@
 from dataclasses import replace
 from random import Random
 
-from brain.tests.west_marches_support import CAMPAIGN, SRD, away, open_campaign
+from brain.tests.west_marches_support import (
+    CAMPAIGN,
+    SRD,
+    away,
+    discover_hex,
+    open_campaign,
+)
 from brain.west_marches import expedition, table
 from brain.west_marches.characters import Character, build
 from brain.west_marches.store import campaign_store
@@ -17,7 +23,7 @@ def loaded(store, **kwargs):
 
 
 def test_load_reads_the_campaign_party_and_hexes(store):
-    campaign_store(store).discover_hex(CAMPAIGN, 1, 0, {"terrain": "F", "notes": []})
+    discover_hex(campaign_store(store), CAMPAIGN, 1, 0, {"terrain": "F", "notes": []})
     t = loaded(store)
     assert (t.campaign, t.seed, t.expedition.status) == (CAMPAIGN, 7, "active")
     assert sorted(t.pcs) == ["ada", "bob"]

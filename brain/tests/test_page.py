@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from brain.tests.commands_support import CONFIG
+from brain.tests.west_marches_support import discover_hex
 from brain.west_marches import (
     assets,
     emblems,
@@ -67,7 +68,8 @@ def _world(store, handles=HANDLES, seed=SEED, note=NOTE, combat=True):
     assert gs.create_campaign(CAMP, "efnet##tavern", "2026-12-01", seed, "Ashford")
     for handle, name in zip(handles, NAMES, strict=True):
         assert gs.create_pc(CAMP, handle, build(SRD, name, "Human", "Fighter").item())
-    gs.discover_hex(
+    discover_hex(
+        gs,
         CAMP,
         1,
         0,
@@ -147,7 +149,8 @@ def _hex_list(html: str) -> list[str]:
 def test_hex_list_names_every_explored_hex_and_nothing_private(store):
     _world(store)
     gs = campaign_store(store)
-    gs.discover_hex(
+    discover_hex(
+        gs,
         CAMP,
         0,
         1,
@@ -325,8 +328,13 @@ def test_assets_hold_no_python_templating():
 
 def test_wheel_ships_the_assets():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text())
-    globs = data["tool"]["setuptools"]["package-data"]["brain"]
-    assert {"west_marches/web/*", "west_marches/srd/*.json"} <= set(globs)
+    shipped = data["tool"]["setuptools"]["package-data"]
+    assert {
+        "persona.example.toml",
+        "west_marches/web/*",
+        "west_marches/srd/*.json",
+    } <= set(shipped["brain"])
+    assert "camosur.example.toml" in shipped["runner"]
 
 
 SHOWN_CHANGES = {

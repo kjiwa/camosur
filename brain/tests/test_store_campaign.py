@@ -2,6 +2,7 @@ from dataclasses import replace
 
 import pytest
 
+from brain.tests.west_marches_support import discover_hex
 from brain.west_marches import expedition, hexmap, journal
 from brain.west_marches.characters import Character, build
 from brain.west_marches.srd import SRD_DIR, Srd
@@ -145,16 +146,16 @@ def test_save_expedition_saves_a_done_expedition_beside_an_active_one(store):
 
 
 def test_discover_hex_writes_once(store):
-    assert store.discover_hex(CAMP, 1, -2, {"terrain": "F"})
-    assert not store.discover_hex(CAMP, 1, -2, {"terrain": "M"})
-    store.discover_hex(CAMP, 0, 3, {"terrain": "P"})
+    assert discover_hex(store, CAMP, 1, -2, {"terrain": "F"})
+    assert not discover_hex(store, CAMP, 1, -2, {"terrain": "M"})
+    discover_hex(store, CAMP, 0, 3, {"terrain": "P"})
     assert store.hexes(CAMP) == {(1, -2): {"terrain": "F"}, (0, 3): {"terrain": "P"}}
     assert store.hexes("other") == {}
 
 
 def test_a_hex_stage_survives_a_round_trip(store):
     item = hexmap.hex_item(7, 1, -2, "2026-11-23", "0001")
-    store.discover_hex(CAMP, 1, -2, item)
+    discover_hex(store, CAMP, 1, -2, item)
     assert store.hexes(CAMP)[(1, -2)]["stage"] == 0
     store.put_hex(CAMP, 1, -2, {**item, "stage": 2})
     assert store.hexes(CAMP)[(1, -2)]["stage"] == 2
@@ -168,7 +169,7 @@ def test_an_expedition_target_survives_a_round_trip(store):
 
 
 def test_put_hex_overwrites(store):
-    store.discover_hex(CAMP, 1, -2, {"terrain": "F", "notes": []})
+    discover_hex(store, CAMP, 1, -2, {"terrain": "F", "notes": []})
     store.put_hex(CAMP, 1, -2, {"terrain": "F", "notes": ["a cold spring"]})
     assert store.hexes(CAMP) == {(1, -2): {"terrain": "F", "notes": ["a cold spring"]}}
 
@@ -210,7 +211,9 @@ def test_forget_player_scrubs_the_handle_from_logs_journal_and_hexes(store, db):
     store.save_expedition(CAMP, exp, {})
     store.add_journal(CAMP, 1.0, journal.entry("ada", "mine", None))
     store.add_journal(CAMP, 2.0, journal.entry("bob", "adagio is not ada", None))
-    store.discover_hex(CAMP, 1, 0, {"terrain": "F", "notes": ["Ada saw a well", "dry"]})
+    discover_hex(
+        store, CAMP, 1, 0, {"terrain": "F", "notes": ["Ada saw a well", "dry"]}
+    )
     store.forget_player("ada")
     assert store.expedition(CAMP, exp.id).log == ("the party rests",)
     assert [e["text"] for e in store.journal(CAMP, 9)] == ["adagio is not ada"]
@@ -243,8 +246,12 @@ def test_forget_player_scrubs_character_name_too(store):
         1.0,
         journal.entry("GraceVale", "found tracks", None, author_handle="erin"),
     )
-    store.discover_hex(
-        CAMP, 1, 0, {"terrain": "F", "notes": ["GraceVale marked the tree", "dry"]}
+    discover_hex(
+        store,
+        CAMP,
+        1,
+        0,
+        {"terrain": "F", "notes": ["GraceVale marked the tree", "dry"]},
     )
     store.forget_player("erin")
     assert store.expedition(CAMP, exp.id).log == ("Bob keeps watch",)

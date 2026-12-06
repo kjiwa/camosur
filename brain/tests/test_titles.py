@@ -4,17 +4,8 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
 from brain import fetch
 from brain.chat import titles
-
-
-@pytest.fixture(autouse=True)
-def _reset_cache():
-    titles.clear_cache()
-    yield
-    titles.clear_cache()
 
 
 def test_extract_urls_trims_punctuation_and_preserves_balanced_parens():
@@ -46,11 +37,15 @@ def test_lookup_youtube_uses_oembed_and_caches():
         )
 
     t = 100.0
+    cache = {}
     first = titles.lookup(
-        "https://youtu.be/dQw4w9WgXcQ", fetcher=fake_fetch, now=lambda: t
+        "https://youtu.be/dQw4w9WgXcQ", cache=cache, fetcher=fake_fetch, now=lambda: t
     )
     second = titles.lookup(
-        "https://youtu.be/dQw4w9WgXcQ", fetcher=fake_fetch, now=lambda: t + 10
+        "https://youtu.be/dQw4w9WgXcQ",
+        cache=cache,
+        fetcher=fake_fetch,
+        now=lambda: t + 10,
     )
     assert first == titles.LinkTitle(
         "https://youtu.be/dQw4w9WgXcQ", "Never Gonna Give You Up", "YouTube"
@@ -81,7 +76,9 @@ def test_lookup_falls_back_to_html_when_oembed_fails():
             body=html.encode(),
         )
 
-    res = titles.lookup("https://www.youtube.com/watch?v=abc", fetcher=fake_fetch)
+    res = titles.lookup(
+        "https://www.youtube.com/watch?v=abc", cache={}, fetcher=fake_fetch
+    )
     assert res == titles.LinkTitle(
         "https://www.youtube.com/watch?v=abc", "Cool Video & More", "YouTube"
     )
@@ -101,7 +98,7 @@ def test_lookup_html_uses_title_tag_and_sanitizes_control_and_angle_chars():
             body=html.encode(),
         )
 
-    res = titles.lookup("https://www.example.org/post", fetcher=fake_fetch)
+    res = titles.lookup("https://www.example.org/post", cache={}, fetcher=fake_fetch)
     assert res == titles.LinkTitle(
         "https://www.example.org/post", "Hello World", "example.org"
     )
@@ -116,13 +113,22 @@ def test_lookup_sanitizes_injection_characters_and_negative_caches():
         raise fetch.FetchError("IPv4-only host unreachable")
 
     t = 50.0
+    cache = {}
     assert (
-        titles.lookup("https://ipv4.example/", fetcher=failing_fetch, now=lambda: t)
+        titles.lookup(
+            "https://ipv4.example/",
+            cache=cache,
+            fetcher=failing_fetch,
+            now=lambda: t,
+        )
         is None
     )
     assert (
         titles.lookup(
-            "https://ipv4.example/", fetcher=failing_fetch, now=lambda: t + 60.0
+            "https://ipv4.example/",
+            cache=cache,
+            fetcher=failing_fetch,
+            now=lambda: t + 60.0,
         )
         is None
     )
@@ -132,6 +138,7 @@ def test_lookup_sanitizes_injection_characters_and_negative_caches():
     assert (
         titles.lookup(
             "https://ipv4.example/",
+            cache=cache,
             fetcher=failing_fetch,
             now=lambda: t + titles.NEGATIVE_TTL_SECONDS + 1.0,
         )
@@ -162,7 +169,7 @@ def test_for_events_caps_urls_per_turn_and_skips_failures():
             body=f"<html><head><title>Title for {url}</title></head></html>".encode(),
         )
 
-    out = titles.for_events(events, fetcher=fake_fetch)
+    out = titles.for_events(events, cache={}, fetcher=fake_fetch)
     assert len(seen) == titles.MAX_URLS_PER_TURN
     assert [t.url for t in out] == ["https://a.example/1", "https://c.example/3"]
 

@@ -1,6 +1,7 @@
 """The activities in the order they are offered a channel's lines."""
 
 from collections.abc import Iterable
+from functools import cache
 from importlib import import_module
 from importlib.metadata import entry_points
 
@@ -63,14 +64,17 @@ def load_activities(
     return tuple(found)
 
 
-ACTIVITIES: tuple[Activity, ...] = load_activities()
+@cache
+def activities() -> tuple[Activity, ...]:
+    """The loaded activities, loaded on first use."""
+    return load_activities()
 
 
 def public_commands(items: Iterable[Activity] | None = None) -> tuple[str, ...]:
     """Unique non-hidden command triggers declared by `items` in declaration order."""
     triggers = [
         trigger
-        for activity in (ACTIVITIES if items is None else items)
+        for activity in (activities() if items is None else items)
         for spec in getattr(activity, "commands", ())
         if not spec.hidden
         for trigger in spec.triggers
@@ -84,7 +88,7 @@ def is_activity_command(text: str, items: Iterable[Activity] | None = None) -> b
     if not stripped:
         return False
     head = stripped.split(None, 1)[0].lower()
-    for activity in ACTIVITIES if items is None else items:
+    for activity in activities() if items is None else items:
         for spec in getattr(activity, "commands", ()):
             for trigger in spec.triggers:
                 if head == trigger.lower():
@@ -113,7 +117,7 @@ def unclaimed_events(
             else identity.Identity("", identity.NONE)
         )
         remaining.append(Heard(event, who))
-    for activity in ACTIVITIES if items is None else items:
+    for activity in activities() if items is None else items:
         if activity is CHAT:
             continue
         mine = activity.claim(session, remaining)

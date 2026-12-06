@@ -8,10 +8,6 @@ PROBABLE_TTL_SECONDS = 7 * 86400
 STATS_TTL_SECONDS = 90 * 86400
 
 
-def _fields(item: dict) -> dict:
-    return strip(item)
-
-
 class People(Base):
     def mask_items(self) -> list[dict]:
         return self.db.between(MASK)

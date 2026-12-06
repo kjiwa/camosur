@@ -12,7 +12,7 @@ from brain.commands.registry import Context, command
 )
 def status(ctx: Context) -> list[str]:
     lines: list[str] = []
-    for activity in activities.ACTIVITIES:
+    for activity in activities.activities():
         hook = getattr(activity, "status_lines", None)
         if hook:
             lines.extend(hook(ctx))

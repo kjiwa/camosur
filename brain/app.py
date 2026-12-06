@@ -2,13 +2,17 @@
 
 import random
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from brain import llm
 from brain.config import Config
 from brain.persona import Persona
 from brain.store import Store
+
+if TYPE_CHECKING:
+    from brain.weather.client import Conditions, Location
 
 EXAMPLE_PERSONA = Path(__file__).parent / "persona.example.toml"
 
@@ -27,6 +31,15 @@ class App:
     publish_status: Callable[[dict], None] = ignore
     publish_map: Callable[[str, dict[str, tuple[bytes, str]]], None] = ignore
     weather_proxy: Callable[[dict], dict] | None = None
+    claim_failures: dict[tuple[str, str], float] = field(default_factory=dict)
+    # Core does not import `brain.chat`; the value is its `LinkTitle | None`.
+    title_cache: dict[str, tuple[float, object]] = field(default_factory=dict)
+    geocode_cache: "dict[str, tuple[float, Location | None]]" = field(
+        default_factory=dict
+    )
+    forecast_cache: "dict[tuple[float, float], tuple[float, Conditions]]" = field(
+        default_factory=dict
+    )
 
 
 def build(

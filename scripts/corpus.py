@@ -289,7 +289,7 @@ def extract(archive: tarfile.TarFile, data: Path) -> None:
 
 
 def download(data: Path) -> None:
-    with urllib.request.urlopen(TARBALL, timeout=120) as response:  # noqa: S310
+    with urllib.request.urlopen(TARBALL, timeout=120) as response:
         with tarfile.open(fileobj=response, mode="r|gz") as archive:
             extract(archive, data)
 

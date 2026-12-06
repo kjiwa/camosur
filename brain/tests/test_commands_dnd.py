@@ -4,7 +4,7 @@ import pytest
 
 from brain.commands.registry import PLAYER, listed
 from brain.tests.commands_support import CONFIG, LOCAL, ask
-from brain.tests.west_marches_support import CAMPAIGN, SRD, open_campaign
+from brain.tests.west_marches_support import CAMPAIGN, SRD, discover_hex, open_campaign
 from brain.west_marches import expedition, hexmap, journal, sites
 from brain.west_marches.characters import Character
 from brain.west_marches.commands import (
@@ -409,7 +409,7 @@ def test_map_summarizes_around_the_town_without_grid(store):
 
 def test_map_shows_the_party_on_expedition(store):
     exp = started(store, "ada")
-    campaign_store(store).discover_hex(CAMPAIGN, 1, 0, {"terrain": "F", "feature": ""})
+    discover_hex(campaign_store(store), CAMPAIGN, 1, 0, {"terrain": "F", "feature": ""})
     campaign_store(store).save_expedition(
         CAMPAIGN, expedition.Expedition(**{**exp.__dict__, "hex": (1, 0)}), {}
     )
@@ -553,8 +553,12 @@ def seed_world(store, db):
     logged = expedition.add_log(exp, "ada hp 3/12")
     logged = expedition.add_log(logged, "the party rests")
     campaign_store(store).save_expedition(CAMPAIGN, logged, {})
-    campaign_store(store).discover_hex(
-        CAMPAIGN, 1, 0, {"terrain": "F", "notes": ["ada found a well"]}
+    discover_hex(
+        campaign_store(store),
+        CAMPAIGN,
+        1,
+        0,
+        {"terrain": "F", "notes": ["ada found a well"]},
     )
     as_(store, "ada", "journal add ada was here")
     as_(store, "bob", "journal add bob was here")

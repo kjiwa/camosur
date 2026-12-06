@@ -95,7 +95,7 @@ def converse(
     transcript = transcript_for(session, last)
     people = build_people(session, transcript)
     resolved_titles = (
-        titles.for_events(focus)
+        titles.for_events(focus, cache=session.app.title_cache)
         if focus
         and cue != context.FAREWELL
         and session.app.config.link_titles_for(session.network)
@@ -123,7 +123,7 @@ def _channel_notes(session: Session) -> str:
     from brain import activities
 
     notes = []
-    for activity in activities.ACTIVITIES:
+    for activity in activities.activities():
         if activity is activities.FALLBACK:
             continue
         note_fn = getattr(activity, "channel_note", None)

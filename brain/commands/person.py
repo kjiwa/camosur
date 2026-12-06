@@ -153,7 +153,7 @@ def rm(ctx: Context, found: str) -> list[str]:
 def _forget_all(ctx: Context, found: str) -> list[str]:
     return [
         line
-        for activity in activities.ACTIVITIES
+        for activity in activities.activities()
         for line in activity.forget(ctx.store, found)
     ]
 

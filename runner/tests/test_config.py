@@ -1,3 +1,6 @@
+import re
+import tomllib
+
 import pytest
 
 from brain.persona import Persona
@@ -42,9 +45,9 @@ def test_effective_realname_disclosure_on_and_auto():
         runner_config.effective_realname("wren", "off")
 
 
-def test_from_url_uses_detected_model_and_disclosure_on(tmp_path):
-    spec = runner_config.from_url(
-        "irc://127.0.0.1:6667/#test",
+def test_from_urls_uses_detected_model_and_disclosure_on(tmp_path):
+    spec = runner_config.from_urls(
+        ["irc://127.0.0.1:6667/#test"],
         probes=runner_config.Probes(env={"ANTHROPIC_API_KEY": "sk-ant"}),
         db=str(tmp_path / "c.db"),
     )
@@ -183,6 +186,109 @@ def test_load_toml_rejects_literal_sasl_password(tmp_path):
         runner_config.load_toml(
             cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
         )
+
+
+def test_load_toml_rejects_unknown_keys(tmp_path):
+    cfg_path = tmp_path / "camosur.toml"
+    cfg_path.write_text(
+        'timezon = "UTC"\n\n'
+        "[networks.efnet]\n"
+        'servers = ["irc.efnet.org"]\n'
+        'chanels = ["#a"]\n\n'
+        "[budget]\n"
+        "usd_per_dya = 2.0\n"
+    )
+    with pytest.raises(ValueError) as raised:
+        runner_config.load_toml(
+            cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
+        )
+    message = str(raised.value)
+    assert "unknown key 'timezon'" in message
+    assert "[networks.efnet]: unknown key 'chanels'" in message
+    assert "[budget]: unknown key 'usd_per_dya'" in message
+
+
+@pytest.mark.parametrize(
+    ("extra", "named"),
+    [
+        ('timezon = "UTC"\n', "timezon"),
+        ('[owner]\nhandel = "wren"\n', "handel"),
+        ('[networks.tilde]\nservers = ["irc.tilde.chat"]\nchanels = []\n', "chanels"),
+        ('[networks.tilde]\nservers = [{ host = "a", prot = 1 }]\n', "prot"),
+        (
+            '[routes.banter]\nmodel_id = "openai:m"\nspeaks = true\n'
+            "max_output_tokens = 1\nmax_output_token = 1\n",
+            "max_output_token",
+        ),
+        ("[budget]\nusd_per_dya = 2.0\n", "usd_per_dya"),
+        ("[catchup]\nlines_halflife = 2.0\n", "lines_halflife"),
+        ("[slap]\ntrout_chanse = 0.5\n", "trout_chanse"),
+        ("[reflection]\nenable = false\n", "enable"),
+        ('[map]\nurl = "https://example.org"\nstlye = "plain"\n', "stlye"),
+    ],
+)
+def test_load_toml_rejects_an_unknown_key_in_every_table(tmp_path, extra, named):
+    cfg_path = tmp_path / "camosur.toml"
+    network = '[networks.efnet]\nservers = ["irc.efnet.org"]\n'
+    # A bare key must precede the first table header.
+    parts = (network, extra) if extra.startswith("[") else (extra, network)
+    cfg_path.write_text("\n".join(parts))
+    with pytest.raises(ValueError, match=rf"unknown keys?:? .*\b{named}\b"):
+        runner_config.load_toml(
+            cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
+        )
+
+
+@pytest.mark.parametrize(
+    ("extra", "named"),
+    [
+        ("networks = 5\n", "networks"),
+        ("[networks]\nother = 5\n", "networks.other"),
+        ("owner = 5\n", "owner"),
+        ("budget = 5\n", "budget"),
+        ("catchup = 5\n", "catchup"),
+        ("map = 0\n", "map"),
+        ("routes = 5\n", "routes"),
+        ("[routes]\nbanter = 5\n", "routes.banter"),
+        ("slap = 5\n", "slap"),
+        ("reflection = 5\n", "reflection"),
+        ("[owner]\nmasks = 5\n", "masks"),
+        ("[networks.other]\nservers = 5\n", "servers"),
+        ('[networks.other]\nservers = "irc.example.org"\n', "servers"),
+        ("[networks.other]\nservers = [5]\n", "server entry"),
+        ('[networks.other]\nservers = ["a"]\nchannels = 5\n', "channels"),
+        ('[networks.other]\nservers = ["a"]\nchannels = "#a"\n', "channels"),
+        ('[networks.other]\nservers = ["a"]\nnicks = 5\n', "nicks"),
+        ('[networks.other]\nservers = ["a"]\nowner_masks = 5\n', "owner_masks"),
+        ('[networks.other]\nservers = ["a"]\nowner_accounts = 5\n', "owner_accounts"),
+        (
+            '[networks.other]\nservers = ["a"]\nbotlist_commands = 5\n',
+            "botlist_commands",
+        ),
+    ],
+)
+def test_load_toml_rejects_a_wrongly_shaped_value(tmp_path, extra, named):
+    cfg_path = tmp_path / "camosur.toml"
+    network = '[networks.efnet]\nservers = ["irc.efnet.org"]\n'
+    if extra.startswith("[networks"):
+        text = f"{network}\n{extra}"
+    elif extra.startswith("["):
+        text = f"{extra}\n{network}"
+    elif extra.startswith("networks"):
+        text = extra
+    else:
+        text = f"{extra}\n{network}"
+    cfg_path.write_text(text)
+    with pytest.raises(ValueError, match=re.escape(named)):
+        runner_config.load_toml(
+            cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
+        )
+
+
+def test_example_config_holds_the_defaults():
+    raw = tomllib.loads(runner_config.EXAMPLE_CONFIG.read_text())
+    assert raw["budget"] == runner_config.DEFAULT_BUDGET
+    assert raw["disclosure_note"] == runner_config.DEFAULT_DISCLOSURE_NOTE
 
 
 def test_seed_startup_does_not_overwrite_existing_schedule():

@@ -119,6 +119,14 @@ class CommandRegistry:
         self.commands: list[Command] = []
         self.nouns: dict[str, str] = {}
         self.sections: dict[str, str] = {}
+        self._registered: set[str] = set()
+
+    def register_once(self, key: str, register: Callable[[], None]) -> None:
+        """Runs `register` the first time this registry sees `key`."""
+        if key in self._registered:
+            return
+        self._registered.add(key)
+        register()
 
     def help_cmd(self) -> str:
         return f"{self.prefix} help".strip()
@@ -187,9 +195,6 @@ class CommandRegistry:
         return any(
             c.noun == noun or (not c.verb and noun in c.aliases) for c in self.commands
         )
-
-    def player_nouns(self) -> set[str]:
-        return {c.noun for c in self.commands if c.audience != OWNER}
 
     def lookup(self, text: str, audience: str = OWNER) -> tuple[Command, str]:
         """The command `text` names for the audience, and the text after it."""

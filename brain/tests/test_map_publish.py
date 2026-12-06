@@ -2,6 +2,7 @@ import pytest
 
 from brain.app import ignore
 from brain.config import Config, MapConfig
+from brain.tests.west_marches_support import discover_hex
 from runner.maps import map_publisher
 
 
@@ -127,6 +128,20 @@ def test_s3_compatible_publisher_sets_endpoint_and_cache_control():
     ]
 
 
+def test_s3_publisher_builds_its_client_with_short_timeouts(monkeypatch):
+    made = []
+    monkeypatch.setattr(
+        "boto3.client", lambda service, **kwargs: made.append((service, kwargs))
+    )
+
+    map_publisher(_base_config({"url": "https://x/map", "bucket": "b", "region": "r"}))
+
+    ((service, kwargs),) = made
+    assert (service, kwargs["region_name"]) == ("s3", "r")
+    config = kwargs["config"]
+    assert (config.connect_timeout, config.read_timeout) == (5, 10)
+
+
 def test_disabled_map_returns_ignore():
     assert map_publisher(_base_config(None)) is ignore
     assert map_publisher(_base_config({"url": "https://x/map"})) is ignore
@@ -165,13 +180,14 @@ def test_worker_publishes_map_only_when_public_state_changes(db):
     assert len(published) == 1
 
     # Adding a hex note does NOT republish
-    gs.discover_hex(
-        "west", 1, 0, {"terrain": "F", "feature": "ruins", "stage": 0, "notes": []}
+    discover_hex(
+        gs, "west", 1, 0, {"terrain": "F", "feature": "ruins", "stage": 0, "notes": []}
     )
     publish_all(app, state)
     assert len(published) == 2
 
-    gs.discover_hex(
+    discover_hex(
+        gs,
         "west",
         1,
         0,

@@ -1,5 +1,6 @@
 import base64
 import json
+import sys
 
 from botocore.exceptions import ClientError
 
@@ -145,3 +146,23 @@ def test_ensure_tiles_access_denied_marks_hard_budget(db):
     )
     assert hrefs == {}
     assert store.budget_state().get("hard_until", "") > "2023-11-14"
+
+
+def test_ensure_tiles_without_boto3_keeps_cached_tiles_and_leaves_the_rest_plain(
+    db, monkeypatch, caplog
+):
+    monkeypatch.setitem(sys.modules, "boto3", None)
+    store = Store(db, clock=lambda: 1_700_000_000.0)
+    app = build(_config(), store, object())
+    store.put_channel("efnet", "#tavern", {"joined": True})
+    campaign_store(store).create_campaign(
+        "west", "efnet##tavern", "2026-12-01", 42, "Ashford"
+    )
+    cached = base64.b64encode(b"cached").decode("ascii")
+    campaign_store(store).put_tile("west", "town", cached, "image/webp")
+
+    with caplog.at_level("WARNING", logger="brain"):
+        hrefs, _files, _hashes = ensure_tiles(app, "west", "Ashford")
+
+    assert list(hrefs) == ["town"]
+    assert caplog.text.count("boto3") == 1

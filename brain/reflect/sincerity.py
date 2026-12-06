@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 from brain import guard, llm
+from brain.reflect import LOG
 from brain.reflect.model import Followup, Person, Revised, Revision
 from brain.reflect.prompts import sincerity_prompt
 from brain.transport import fold as casefold
@@ -58,6 +59,7 @@ class _Asker(NamedTuple):
         )
         try:
             reply = self.ask(system, messages)
-        except Exception:  # noqa: BLE001 - a failed check drops the note
+        except Exception as error:  # noqa: BLE001 - a failed check drops the note
+            LOG.warning("sincerity_check result=error error=%s", type(error).__name__)
             return False
         return reply is not None and guard.verdict(reply.text)
