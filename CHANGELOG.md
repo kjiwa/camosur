@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0
+
+- An unnamed line is for camosur only when no other person spoke between it and the line that linked it to camosur. Before, a person camosur had answered stayed its addressee for the thread window (840 s by default) and up to 14 lines, so camosur kept answering a conversation between two other people, and each answer renewed the link.
+- A new `ignored` turn rule: within the thread window of camosur's last line, with no line for it since, camosur does not roll the chime-in or engaged chance. `engaged` rolls only after a line for camosur has followed.
+- A reply starts after the last line camosur already has queued for that channel, so two replies from one burst no longer type at the same time.
+- Each directed channel turn makes one extra `guard`-route call that answers `YES` or `NO` to whether the newest line tells camosur to stop talking. On `YES` camosur reacts as a person would, briefly or not at all, and a new `hushed` turn rule stops chance rolls in that channel until a line names camosur or the presence session ends. Lines for camosur are still answered. A private message is never hushed. The prompt of every other turn is unchanged. The check logs `hush asked verdict=yes|no`, and a failed call `hush_call result=error`.
+- The eval case key `hush` (true or false) scores that check, and the public eval suite gains `banter-hush-told-to-stop`, `banter-hush-rude` and `banter-not-hush-joke`.
+- Breaking for code that imports camosur: `Situation` gains `landed` and `hushed`, `Session` gains `hushed_at`, `PromptInputs` and `Brief` gain `stopped`, and `brain.evals.checks.check` takes `stopped=`.
+
 ## 0.6.2
 
 - Every failed model call logs one `converse result=error error=<type>` warning, plus `code=<AWS error code>` when the error carries one, from the `brain.llm` logger, whichever feature made the call. The exception message is not logged. A denied call logs nothing.
