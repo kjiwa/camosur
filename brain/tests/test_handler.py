@@ -458,32 +458,43 @@ def test_a_conversation_camosur_joined_gets_a_turn_for_every_batch(
         assert "may not be meant for you" in text
 
 
-@pytest.mark.parametrize(
-    ("level", "roll", "calls"),
-    [
-        pytest.param(n, max(lv.engaged - 0.01, 0.0), bool(lv.engaged), id=f"{n}-win")
-        for n, lv in enumerate(chattiness.LEVELS)
-    ]
-    + [
-        pytest.param(n, lv.engaged, False, id=f"{n}-lose")
-        for n, lv in enumerate(chattiness.LEVELS)
-    ],
-)
-def test_every_level_rolls_its_engaged_chance(
-    app, session, feed, bedrock, db, caplog, level, roll, calls
+@pytest.mark.parametrize("level", range(1, len(chattiness.LEVELS)))
+def test_an_unheard_camosur_does_not_roll_for_a_room_line(
+    app, session, feed, bedrock, db, caplog, level
 ):
     set_chattiness(db, level)
     feed.line(PK, "camosur", "hello", ago=60, own=True)
-    app.rng.value = roll
+    app.rng.value = 0.0
 
     deliver(app, feed.line(PK, BOB, STATEMENT))
 
-    assert len(bedrock.calls) == int(calls)
-    if level:
-        action = "engaged" if calls else "pass"
-        chance = chattiness.level(level).engaged
-        said = " said=1" if calls else ""
-        assert f"action={action} chance={chance:.2f}{said}\n" in logged(caplog)
+    assert bedrock.calls == []
+    assert "action=ignored\n" in logged(caplog)
+
+
+def test_an_unheard_camosur_does_not_roll_for_a_line_to_another_nick(
+    app, session, feed, bedrock, caplog
+):
+    feed.line(PK, ALICE, "hello", ago=90)
+    feed.line(PK, "camosur", "hello", ago=60, own=True)
+    app.rng.value = 0.0
+
+    deliver(app, feed.line(PK, BOB, "alice: anyone watching the game"))
+
+    assert bedrock.calls == []
+    assert "action=ignored\n" in logged(caplog)
+
+
+def test_rolls_resume_when_the_thread_window_since_camosur_spoke_has_passed(
+    app, session, feed, bedrock, caplog
+):
+    feed.line(PK, "camosur", "hello", ago=1500, own=True)
+    app.rng.value = 0.0
+
+    deliver(app, feed.line(PK, BOB, STATEMENT))
+
+    assert len(bedrock.calls) == 1
+    assert "action=unprompted" in logged(caplog)
 
 
 def test_a_line_before_the_session_does_not_make_a_turn_engaged(
@@ -1842,6 +1853,23 @@ def test_a_line_queued_mid_session_joins_the_session_queue(app, session):
     )
 
     assert [i["text"] for i in opened.queued] == ["hi"]
+
+
+def test_a_second_reply_starts_after_the_first_ones_last_pending_line(app, session):
+    opened = open_session(app, PK, 3600, 50)
+    pace = outbox_module.CHAT_PACE
+    queue.queue(
+        opened,
+        "#Lobby",
+        "hello",
+        [outbox_module.Line("say", "one"), outbox_module.Line("say", "two")],
+        pace,
+    )
+    queue.queue(opened, "#Lobby", "hello", [outbox_module.Line("say", "three")], pace)
+
+    due = [outbox_module.outbox_epoch(i["sk"]) for i in opened.queued]
+    own_time = len("three") / pace.type_cps
+    assert due[2] >= due[1] + own_time
 
 
 ALICE_PRIV = "PRIV#efnet#alice"

@@ -17,6 +17,7 @@ CALM = Situation(
     held=False,
     queued=False,
     engaged=False,
+    landed=False,
     audience="room",
     others=0,
     room_question=False,
@@ -45,7 +46,12 @@ TURN_ROWS = [
     ("quiet", when(level=chattiness.level(0)), Decision("quiet")),
     ("queued", when(queued=True), Decision("queued")),
     ("other", when(audience="other"), Decision("other", LEVEL.chime)),
-    ("engaged", when(engaged=True), Decision("engaged", LEVEL.engaged)),
+    ("ignored", when(engaged=True), Decision("ignored")),
+    (
+        "engaged",
+        when(engaged=True, landed=True),
+        Decision("engaged", LEVEL.engaged),
+    ),
     ("unprompted", when(), Decision("unprompted", LEVEL.chime)),
     ("unprompted", when(room_question=True), Decision("unprompted", LEVEL.question)),
 ]
@@ -110,7 +116,7 @@ def test_queued_beats_engaged():
 
 
 def test_other_beats_engaged_and_a_room_question():
-    other = when(audience="other", engaged=True, room_question=True)
+    other = when(audience="other", engaged=True, landed=True, room_question=True)
     assert decide(other) == Decision("other", LEVEL.chime)
 
 
@@ -122,8 +128,23 @@ def test_a_line_for_another_nick_is_not_engaged_without_the_other_rule_applying(
 
 
 def test_engaged_beats_a_room_question():
-    engaged = when(engaged=True, room_question=True)
+    engaged = when(engaged=True, landed=True, room_question=True)
     assert decide(engaged) == Decision("engaged", LEVEL.engaged)
+
+
+def test_ignored_beats_other_and_a_room_question():
+    ignored = when(engaged=True, audience="other", room_question=True)
+    assert decide(ignored) == Decision("ignored")
+    assert decide(when(engaged=True, room_question=True)) == Decision("ignored")
+
+
+def test_ignored_does_not_apply_once_a_line_landed_or_the_window_expired():
+    assert decide(when(engaged=True, landed=True)).action == "engaged"
+    assert decide(when(engaged=False)).action == "unprompted"
+
+
+def test_queued_beats_ignored():
+    assert decide(when(queued=True, engaged=True)) == Decision("queued")
 
 
 def test_owed_beats_the_opener():

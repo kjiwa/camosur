@@ -334,3 +334,41 @@ def test_effective_nicks_and_is_own_with_runtime_fallback():
         )
         == SELF
     )
+
+
+def test_an_unnamed_line_after_other_humans_spoke_since_camosurs_reply_is_for_the_room():
+    recent = [
+        {**line("camosur", "long day?", 100, 1, own=True), "reply_to": "ada"},
+        line("bo", "anyone seen the game", 80, 2),
+    ]
+
+    assert audience_of(line("ada", "long, thanks", 60, 3), recent) == ROOM
+
+
+def test_an_unnamed_line_after_other_humans_spoke_since_naming_camosur_is_for_the_room():
+    recent = [
+        line("ada", "camosur: how was the day", 120, 1),
+        line("camosur", "long", 100, 2, own=True),
+        line("bo", "anyone seen the game", 80, 3),
+    ]
+
+    assert audience_of(line("ada", "lol the game is on", 60, 4), recent) == ROOM
+
+
+def test_an_author_burst_after_naming_camosur_stays_for_camosur():
+    recent = [
+        line("ada", "camosur: how was the day", 120, 1),
+        line("ada", "and the weather", 90, 2),
+    ]
+
+    assert audience_of(line("ada", "and the food", 60, 3), recent) == SELF
+
+
+def test_a_human_link_keeps_the_exchange_across_other_lines():
+    recent = [
+        line("bo", "hello", 130, 1),
+        line("ada", "bo: how was the day", 120, 2),
+        line("cy", "a", 100, 3),
+    ]
+
+    assert audience_of(line("ada", "ugh, mine was long", 60, 4), recent) == other("bo")
