@@ -10,7 +10,7 @@ from botocore.exceptions import ClientError
 from brain import context, llm
 from brain import outbox as outbox_module
 from brain.app import App
-from brain.chat import chattiness, upkeep
+from brain.chat import chattiness, policy, upkeep
 from brain.chat.store import chat_store
 from brain.config import Budget, Config, NetworkConfig, Route
 from brain.lines import names
@@ -2153,3 +2153,86 @@ def test_active_nick_drives_session_is_own_and_prompts(app, here, feed, bedrock,
     prompt = call["messages"][0]["content"][0]["text"]
     assert "You are Guest123," in system
     assert "Reply as Guest123 " in prompt
+
+
+def hushed_since(store, sk, since=SESSION_STATE["since"], pk=PK):
+    store.update_pk_state(pk, {"hushed": {"since": since, "sk": sk}})
+
+
+def test_a_hush_signal_marks_the_channel_and_still_sends_the_rest(
+    app, here, session, feed, bedrock, db, store
+):
+    bedrock.text = "alright, alright (hush)"
+    told = feed.line(PK, ALICE, "camosur shut it", ago=5)
+
+    deliver(app, told)
+
+    assert [i["text"] for i in outbox(db)] == ["alright, alright"]
+    assert store.pk_state(PK)["hushed"] == {
+        "since": SESSION_STATE["since"],
+        "sk": told["sk"],
+    }
+
+
+def test_a_hushed_channel_passes_chance_rolls(
+    app, session, feed, bedrock, store, caplog
+):
+    told = feed.line(PK, ALICE, "camosur shut it", ago=1700)
+    feed.line(PK, "camosur", "fine", ago=1600, own=True)
+    hushed_since(store, told["sk"])
+    app.rng.value = 0.0
+
+    deliver(app, feed.line(PK, BOB, STATEMENT))
+
+    assert bedrock.calls == []
+    assert "action=hushed\n" in logged(caplog)
+
+
+def test_a_hushed_channel_still_answers_a_follow_up_for_camosur(
+    app, session, feed, bedrock, store
+):
+    told = feed.line(PK, ALICE, "camosur shut it", ago=200)
+    feed.line(PK, "camosur", "fine", ago=150, own=True)
+    hushed_since(store, told["sk"])
+
+    deliver(app, feed.line(PK, ALICE, "sorry, did I upset you?", ago=5))
+
+    assert len(bedrock.calls) == 1
+
+
+def test_a_line_naming_camosur_after_the_hush_clears_it(app, session, feed, store):
+    told = feed.line(PK, ALICE, "camosur shut it", ago=200)
+    hushed_since(store, told["sk"])
+    open_ = open_session(app, PK, 3600, 50)
+    assert policy.situate(open_, []).hushed
+
+    feed.line(PK, BOB, "camosur, what do you think?", ago=100)
+    reopened = open_session(app, PK, 3600, 50)
+
+    assert not policy.situate(reopened, []).hushed
+
+
+def test_a_follow_up_that_does_not_name_camosur_does_not_clear_the_hush(
+    app, session, feed, store
+):
+    told = feed.line(PK, ALICE, "camosur shut it", ago=200)
+    hushed_since(store, told["sk"])
+    feed.line(PK, ALICE, "sorry", ago=100)
+
+    assert policy.situate(open_session(app, PK, 3600, 50), []).hushed
+
+
+def test_a_new_presence_session_expires_the_hush(app, session, feed, store):
+    told = feed.line(PK, ALICE, "camosur shut it", ago=200)
+    hushed_since(store, told["sk"])
+    store.update_presence("efnet", {"since": "2026-11-20T19:45:00"})
+
+    assert not policy.situate(open_session(app, PK, 3600, 50), []).hushed
+
+
+def test_a_private_message_is_never_hushed_by_a_stale_mark(app, session, feed, store):
+    dm = "PRIV#efnet#bob"
+    told = feed.line(dm, BOB, "shut it", ago=200)
+    hushed_since(store, told["sk"], pk=dm)
+
+    assert not policy.situate(open_session(app, dm, 3600, 50), []).hushed

@@ -299,6 +299,14 @@ def test_a_followup_keeps_the_answer_rule_and_asks_for_a_reaction():
     assert context.DIRECTED not in content
 
 
+def test_only_the_leads_for_camosur_offer_the_hush_marker():
+    for lead in (context.DIRECTED, context.FOLLOWUP):
+        assert "(hush)" in lead
+        assert "quiet" in lead
+    for lead in (context.AMBIENT, context.OTHER, context.OPENER, context.CONTRACT):
+        assert "(hush)" not in lead
+
+
 def test_directed_lines_without_a_followup_do_not_allow_silence():
     content = lead_of(directed=True)
 
