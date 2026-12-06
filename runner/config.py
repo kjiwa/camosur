@@ -6,6 +6,7 @@ import os
 import re
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import fields
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import parse_qs, urlsplit
@@ -14,8 +15,8 @@ from brain import detect
 from brain.app import EXAMPLE_PERSONA
 from brain.chat import chattiness
 from brain.chat.schedule import Span, Week, parse_days
+from brain.config import CatchUp, MapConfig, Route
 from brain.config import Config as BrainConfig
-from brain.config import Route
 from brain.llm import split_model
 from brain.persona import Persona
 from camosur import irc
@@ -83,6 +84,8 @@ NETWORK_KEYS = frozenset(
         *RELAY_NETWORK_KEYS,
     }
 )
+OWNER_KEYS = frozenset({"handle", "masks"})
+SERVER_KEYS = frozenset({"host", "port", "tls", "fingerprint"})
 
 
 class ParsedUrl(NamedTuple):
@@ -394,16 +397,38 @@ def _read_toml(target: Path) -> dict:
     return raw
 
 
-def _check_keys(target: Path, raw: dict) -> None:
-    tables = [("", raw, TOP_KEYS)]
-    tables += [
-        (f"[networks.{name}]: ", table, NETWORK_KEYS)
-        for name, table in raw["networks"].items()
+def _field_names(cls: type) -> frozenset[str]:
+    return frozenset(field.name for field in fields(cls))
+
+
+def _tables(raw: dict) -> list[tuple[str, object, frozenset[str]]]:
+    """Each table of the file with the keys read from it; `[slap]` and `[reflection]`
+    are checked by `BrainConfig`."""
+    tables = [
+        ("", raw, TOP_KEYS),
+        ("[owner]: ", raw.get("owner"), OWNER_KEYS),
+        ("[budget]: ", raw.get("budget"), frozenset(DEFAULT_BUDGET)),
+        ("[catchup]: ", raw.get("catchup"), _field_names(CatchUp)),
+        ("[map]: ", raw.get("map"), _field_names(MapConfig)),
     ]
-    tables.append(("[budget]: ", raw.get("budget"), frozenset(DEFAULT_BUDGET)))
+    tables += [
+        (f"[routes.{name}]: ", table, _field_names(Route))
+        for name, table in raw.get("routes", {}).items()
+    ]
+    for name, network in raw["networks"].items():
+        tables.append((f"[networks.{name}]: ", network, NETWORK_KEYS))
+        if isinstance(network, dict):
+            tables += [
+                (f"[networks.{name}] server: ", server, SERVER_KEYS)
+                for server in network.get("servers", ())
+            ]
+    return tables
+
+
+def _check_keys(target: Path, raw: dict) -> None:
     errors = [
         f"{label}unknown key {key!r}"
-        for label, table, known in tables
+        for label, table, known in _tables(raw)
         if isinstance(table, dict)
         for key in sorted(set(table) - known)
     ]

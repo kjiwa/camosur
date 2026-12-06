@@ -48,7 +48,7 @@ camosur init
 camosur run
 ```
 
-`camosur init` writes a starter `camosur.toml` and `persona.toml` (copied from `runner/camosur.example.toml` and `brain/persona.example.toml`). An unknown key at the top level, in a `[networks.<name>]` table or in `[budget]` of `camosur.toml` is an error. Without a URL, `camosur run` reads `camosur.toml`, or falls back to `relay.json` and `brain.json`. Pass `--only relay` or `--only brain` to run the two sides in separate processes sharing `--db`.
+`camosur init` writes a starter `camosur.toml` and `persona.toml` (copied from `runner/camosur.example.toml` and `brain/persona.example.toml`). An unknown key anywhere in `camosur.toml` is an error. Without a URL, `camosur run` reads `camosur.toml`, or falls back to `relay.json` and `brain.json`. Pass `--only relay` or `--only brain` to run the two sides in separate processes sharing `--db`.
 
 ## Models and evals
 

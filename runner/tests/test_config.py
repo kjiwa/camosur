@@ -207,6 +207,37 @@ def test_load_toml_rejects_unknown_keys(tmp_path):
     assert "[budget]: unknown key 'usd_per_dya'" in message
 
 
+@pytest.mark.parametrize(
+    ("extra", "named"),
+    [
+        ('timezon = "UTC"\n', "timezon"),
+        ('[owner]\nhandel = "wren"\n', "handel"),
+        ('[networks.tilde]\nservers = ["irc.tilde.chat"]\nchanels = []\n', "chanels"),
+        ('[networks.tilde]\nservers = [{ host = "a", prot = 1 }]\n', "prot"),
+        (
+            '[routes.banter]\nmodel_id = "openai:m"\nspeaks = true\n'
+            "max_output_tokens = 1\nmax_output_token = 1\n",
+            "max_output_token",
+        ),
+        ("[budget]\nusd_per_dya = 2.0\n", "usd_per_dya"),
+        ("[catchup]\nlines_halflife = 2.0\n", "lines_halflife"),
+        ("[slap]\ntrout_chanse = 0.5\n", "trout_chanse"),
+        ("[reflection]\nenable = false\n", "enable"),
+        ('[map]\nurl = "https://example.org"\nstlye = "plain"\n', "stlye"),
+    ],
+)
+def test_load_toml_rejects_an_unknown_key_in_every_table(tmp_path, extra, named):
+    cfg_path = tmp_path / "camosur.toml"
+    network = '[networks.efnet]\nservers = ["irc.efnet.org"]\n'
+    # A bare key must precede the first table header.
+    parts = (network, extra) if extra.startswith("[") else (extra, network)
+    cfg_path.write_text("\n".join(parts))
+    with pytest.raises(ValueError, match=rf"unknown keys?:? .*\b{named}\b"):
+        runner_config.load_toml(
+            cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
+        )
+
+
 def test_example_config_holds_the_defaults():
     raw = tomllib.loads(runner_config.EXAMPLE_CONFIG.read_text())
     assert raw["budget"] == runner_config.DEFAULT_BUDGET
