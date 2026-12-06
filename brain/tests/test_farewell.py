@@ -141,6 +141,7 @@ def test_farewell_converse_uses_farewell_guard_cue(monkeypatch):
         target="#c",
         is_dm=False,
         seens={},
+        hushed_at=None,
     )
     reply.converse(sess, [], cue=context.FAREWELL)
     assert len(seen) == 1

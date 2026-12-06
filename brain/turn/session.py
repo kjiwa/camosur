@@ -37,6 +37,7 @@ class Session:
     held: bool = False
     transport: TransportProfile = IRC
     active_nick: str | None = None
+    hushed_at: str | None = None
 
     @property
     def store(self) -> Store:

@@ -11,7 +11,7 @@ from brain.activity import Output
 from brain.calendar import observance_window
 from brain.chat import titles
 from brain.chat.attendance import stay
-from brain.chat.marks import CAUGHT_UP, OPENED, mark_asked, mark_session
+from brain.chat.marks import CAUGHT_UP, OPENED, mark_asked, mark_hushed, mark_session
 from brain.lines import any_names, sk_of
 from brain.transport import display_name as nick_of
 from brain.turn import reply as shared
@@ -111,6 +111,8 @@ def converse(
     else:
         output = OUTPUT
     out = shared.converse(session, output, system, messages, scene)
+    if session.hushed_at is not None:
+        mark_hushed(session, session.hushed_at)
     if out is not None:
         mark_asked(session, out)
         if out:

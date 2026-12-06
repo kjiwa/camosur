@@ -23,6 +23,7 @@ class Situation:
     queued: bool
     engaged: bool
     landed: bool
+    hushed: bool
     audience: str
     others: int
     room_question: bool
@@ -59,6 +60,11 @@ TURN = (
         lambda s: not s.here and s.owed,
     ),
     Rule("answer", "lines are owed to camosur: answer them", lambda s: s.owed),
+    Rule(
+        "hushed",
+        "camosur backed off this session and no line has named it since: do not roll",
+        lambda s: s.hushed,
+    ),
     Rule("quiet", "the budget is soft", lambda s: s.status != "normal"),
     Rule("held", "another activity keeps camosur in the channel", lambda s: s.held),
     Rule("quiet", "the level is 0", lambda s: not s.level.chime),

@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from brain import LOG, outbox
 from brain.app import App
 from brain.chat import presence
+from brain.chat.marks import HUSHED
 from brain.chat.presence import PresenceState
 from brain.chat.store import chat_store
 from brain.lines import (
@@ -16,6 +17,7 @@ from brain.lines import (
     last_self_epoch,
     last_self_sk,
     local_time,
+    names,
 )
 from brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, Session, open_session
 from brain.turn.signoff import PENDING_SIGNOFFS
@@ -65,6 +67,23 @@ def landed(session: Session) -> bool:
         )
         and audience(e, recent, session.nicks, session.rhythm).kind == SELF
         for e in recent
+    )
+
+
+def hushed(session: Session) -> bool:
+    """True when camosur backed off in this session and no line has named it since."""
+    mark = session.pk_state.get(HUSHED)
+    since = session.store.presence(session.network).get("since")
+    if session.is_dm or not mark or mark.get("since") != since:
+        return False
+    return not any(
+        e["sk"] > mark["sk"]
+        and e["kind"] in HUMAN_KINDS
+        and not is_own(
+            e, session.app.config, session.network, extra_nicks=session.nicks
+        )
+        and names(e["text"], session.nicks)
+        for e in chat_events(session.recent, session.ignore_prefixes)
     )
 
 

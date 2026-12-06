@@ -7,6 +7,7 @@ from brain.turn.session import Session
 
 OPENED = "opened"
 CAUGHT_UP = "caught_up"
+HUSHED = "hushed"
 
 
 def mark_session(session: Session, key: str) -> None:
@@ -21,6 +22,15 @@ def done(session: Session, key: str) -> bool:
     """True when `key` was done in this session, or when there is no session to do it in."""
     since = session.store.presence(session.network).get("since")
     return not since or session.pk_state.get(key) == since
+
+
+def mark_hushed(session: Session, sk: str) -> None:
+    """Records that camosur backed off at the line `sk` for this session of the channel.
+    A private message is never hushed."""
+    since = session.store.presence(session.network).get("since")
+    if since and not session.is_dm:
+        session.pk_state[HUSHED] = {"since": since, "sk": sk}
+        session.store.update_pk_state(session.pk, {HUSHED: session.pk_state[HUSHED]})
 
 
 def mark_asked(session: Session, lines: list[outbox.Line]) -> None:

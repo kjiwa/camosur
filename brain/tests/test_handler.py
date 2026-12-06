@@ -11,6 +11,7 @@ from brain import context, llm
 from brain import outbox as outbox_module
 from brain.app import App
 from brain.chat import chattiness, policy, upkeep
+from brain.chat import marks as marks_module
 from brain.chat.store import chat_store
 from brain.config import Budget, Config, NetworkConfig, Route
 from brain.lines import names
@@ -2236,3 +2237,13 @@ def test_a_private_message_is_never_hushed_by_a_stale_mark(app, session, feed, s
     hushed_since(store, told["sk"], pk=dm)
 
     assert not policy.situate(open_session(app, dm, 3600, 50), []).hushed
+
+
+def test_a_private_message_hush_is_not_recorded(app, session, feed, store):
+    dm = "PRIV#efnet#bob"
+    told = feed.line(dm, BOB, "shut it", ago=5)
+    opened = open_session(app, dm, 3600, 50)
+
+    marks_module.mark_hushed(opened, told["sk"])
+
+    assert "hushed" not in store.pk_state(dm)

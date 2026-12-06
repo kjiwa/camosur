@@ -340,63 +340,46 @@ def _hush_converse(app, feed, texts, output=chat_reply.OUTPUT):
     shared.converse(
         session, output, "SYSTEM", [{"role": "user", "content": "hi"}], _scene(session)
     )
-    return asked, app.store.pk_state(PK)
+    return asked, session
 
 
-def test_a_hush_marks_the_channel_with_the_session_and_the_hush_line(app, feed):
-    asked, state = _hush_converse(app, feed, ["alright, alright (hush)", "KEEP"])
+def test_a_hush_signal_carries_the_sk_of_the_line_answered(app, feed):
+    asked, session = _hush_converse(app, feed, ["alright, alright (hush)", "KEEP"])
 
-    assert state["hushed"] == {"since": SESSION_STATE["since"], "sk": asked["sk"]}
+    assert session.hushed_at == asked["sk"]
 
 
 def test_a_hush_alone_is_recorded_with_no_line_queued(app, feed, db):
-    asked, state = _hush_converse(app, feed, ["(hush)"])
+    asked, session = _hush_converse(app, feed, ["(hush)"])
 
-    assert state["hushed"]["sk"] == asked["sk"]
+    assert session.hushed_at == asked["sk"]
     assert read_outbox(db) == []
 
 
 def test_a_hush_is_recorded_when_the_reply_is_screened(app, feed, db):
-    _, state = _hush_converse(app, feed, ["I am a real person (hush)"])
+    _, session = _hush_converse(app, feed, ["I am a real person (hush)"])
 
-    assert "hushed" in state
+    assert session.hushed_at is not None
     assert read_outbox(db) == []
 
 
 def test_a_hush_is_recorded_when_the_reply_repeats_a_line_already_said(app, feed, db):
     feed.line(PK, "camosur", "okay okay", ago=20, own=True)
 
-    _, state = _hush_converse(app, feed, ["okay okay (hush)"])
+    _, session = _hush_converse(app, feed, ["okay okay (hush)"])
 
-    assert "hushed" in state
+    assert session.hushed_at is not None
     assert read_outbox(db) == []
 
 
 def test_a_hush_is_recorded_when_the_guard_drops_the_reply(app, feed, db):
-    _, state = _hush_converse(app, feed, ["fine, fine (hush)", "DROP"])
+    _, session = _hush_converse(app, feed, ["fine, fine (hush)", "DROP"])
 
-    assert "hushed" in state
+    assert session.hushed_at is not None
     assert read_outbox(db) == []
 
 
 def test_no_hush_marker_leaves_the_channel_unmarked(app, feed):
-    _, state = _hush_converse(app, feed, ["sure thing", "KEEP"])
+    _, session = _hush_converse(app, feed, ["sure thing", "KEEP"])
 
-    assert "hushed" not in state
-
-
-def test_a_private_message_is_never_hushed(app, feed):
-    put_state(app.store, SESSION_STATE)
-    feed.line("PRIV#efnet#alice", ALICE, "pipe down", ago=5)
-    session = open_session(app, "PRIV#efnet#alice", BACKLOG_SECONDS, BACKLOG_EVENTS)
-    llm.use(_ScriptedModel([llm.Reply("(hush)", 10, 5, "end_turn", (), "(hush)")]))
-
-    shared.converse(
-        session,
-        chat_reply.OUTPUT,
-        "SYSTEM",
-        [{"role": "user", "content": "hi"}],
-        _scene(session),
-    )
-
-    assert "hushed" not in app.store.pk_state("PRIV#efnet#alice")
+    assert session.hushed_at is None
