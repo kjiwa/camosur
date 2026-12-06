@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0
+
+- When the model answers a `!dnd` action or the opening scene with a throttling or unavailable error, the party is told `The GM could not answer just now (the model is busy); send your action again in a minute.` and the lines count as answered. Before, a failed turn said nothing, and its lines were replayed later as one stale batch. A busy model during the opening scene skips the narration and still posts the start lines and the `Next:` line. A busy model while redrafting a reply keeps the results already printed. `brain.llm.Busy` is raised by `ConverseChatModel` for `ThrottlingException`, `ServiceUnavailableException` and `ModelNotReadyException`, and by the other providers for HTTP 429 and 503; the `converse result=error` log line is unchanged.
+- A contract's target keeps its bearing and bounty after it is accepted: the `expedition accept` reply, the `Target:` line of the start lines and of `!dnd status` (which now gives the bearing from the party, and the bounty), the GM's prompt and the campaign page's current expedition card.
+- The GM opens an expedition with a contract as a game master would, in up to three lines: who wants the site cleared and why, and what is said of it, with the bearing and the bounty as stated.
+- `!dnd help` gives `board` its own summary. Before, it repeated the town's. `expedition join` and `propose` name the expedition a person is already in.
+- With `map.style = "generated"`, at most one missing tile is requested a minute (`brain.west_marches.tiles.TILE_INTERVAL_SECONDS`), the pace of Stable Image Core's quota, and a failed request waits the same minute. Before, every poll requested all the missing tiles, so a quota of one request a minute failed most of them again and again. The map publishes each tile as it arrives.
+- Breaking for code that imports camosur: `brain.west_marches.commands.town.board` is `brain.west_marches.commands.board.board`, `brain.west_marches.town._bearing` is `bearing(target, origin)`, and `guide._target_line` shares `guide.target_line(gs, campaign, exp)`.
+
 ## 0.7.0
 
 - An unnamed line is for camosur only when no other person spoke between it and the line that linked it to camosur. Before, a person camosur had answered stayed its addressee for the thread window (840 s by default) and up to 14 lines, so camosur kept answering a conversation between two other people, and each answer renewed the link.

@@ -238,7 +238,7 @@ def test_expedition_refusals(store):
     roster(store, "ada", "bob")
     as_(store, "ada", "expedition propose find the tower")
     assert as_(store, "ada", "expedition propose again") == [
-        "ada is already in an expedition"
+        "ada is already in expedition 0001"
     ]
     assert as_(store, "bob", "expedition join 9") == [
         'no expedition 9; "!dnd expedition list" shows them'
@@ -247,7 +247,9 @@ def test_expedition_refusals(store):
     assert as_(store, "bob", "expedition propose mail me at a@b.co") == [
         "a goal cannot carry a personal identifier"
     ]
-    assert as_(store, "ada", "expedition join 1") == ["ada is already in an expedition"]
+    assert as_(store, "ada", "expedition join 1") == [
+        "ada is already in expedition 0001"
+    ]
 
 
 def test_propose_without_a_character_names_character_new(store):
@@ -778,7 +780,8 @@ def test_board_says_so_in_one_line_when_nothing_is_left(store):
 def test_accept_proposes_the_contract_led_by_the_sender_and_names_join_and_start(store):
     roster(store, "ada")
     assert as_(store, "ada", "expedition accept 2") == [
-        "proposed expedition 0001: Clear the Hollow Lair; "
+        "proposed expedition 0001: Clear the Hollow Lair, 2 hexes w, "
+        "bounty 200 xp and 700 cp; "
         'others "!dnd expedition join 1", then the leader runs "!dnd expedition start"'
     ]
     exp = campaign_store(store).expedition(CAMPAIGN, "0001")
@@ -816,7 +819,7 @@ def test_accept_refusals_reuse_the_proposal_wording(store):
     )
     as_(store, "ada", "expedition accept 1")
     assert as_(store, "ada", "expedition accept 2") == [
-        "ada is already in an expedition"
+        "ada is already in expedition 0001"
     ]
     _kill(store, "bob")
     assert as_(store, "bob", "expedition accept 2") == ["Bob is dead"]

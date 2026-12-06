@@ -292,3 +292,11 @@ def test_a_registry_built_after_one_is_collected_gets_the_activity_commands():
         registry = _activity_commands_on_a_new_registry()
         _assert_has_activity_commands(registry)
         del registry
+
+
+def test_every_dnd_noun_has_its_own_help_summary():
+    from brain.west_marches.commands import DND_REGISTRY, register_channel_commands
+
+    register_channel_commands()
+    summaries = DND_REGISTRY.nouns
+    assert len(set(summaries.values())) == len(summaries), summaries

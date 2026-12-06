@@ -54,6 +54,16 @@ def test_expedition_started_points_at_status_and_the_board():
     assert all(len(line.encode()) < 400 for line in lines)
 
 
+def test_expedition_started_names_the_target_when_given_one():
+    exp = expedition.propose("0001", "ada", "Clear it", [], target=SITE_HEX)
+    line = (
+        "Target: Hollow Shrine at -1,1, 1 hex sw, stage 0/3, bounty 200 xp and 700 cp."
+    )
+    lines = guide.expedition_started(exp, "Oakby", ("Ada",), line)
+    assert lines[1] == line
+    assert all(len(x.encode()) < 400 for x in lines)
+
+
 def test_campaign_create_announces_and_list_show_delete_manage_closed(store):
     seed_channel(store)
 
@@ -433,7 +443,10 @@ def test_status_shows_the_active_expeditions_target_site_and_stage(store, clock)
     open_campaign(store)
     _afield(store, clock, hex_=(1, 0), stages={SITE_HEX: 2}, target=SITE_HEX)
     lines = guide.status(store, CONFIG, CAMPAIGN, "ada", "efnet")
-    assert f"Target: {SITE_NAME} at -1,1, stage 2/3." in lines
+    assert (
+        f"Target: {SITE_NAME} at -1,1, 2 hexes w, stage 2/3, bounty 200 xp and 700 cp."
+        in lines
+    )
 
 
 def test_status_shows_stage_zero_for_a_target_nobody_has_reached(store, clock):
@@ -441,7 +454,10 @@ def test_status_shows_stage_zero_for_a_target_nobody_has_reached(store, clock):
     _afield(store, clock, target=FAR_HEX)
     name = sites.site(7, *FAR_HEX).name
     lines = guide.status(store, CONFIG, CAMPAIGN, "ada", "efnet")
-    assert f"Target: {name} at 2,-1, stage 0/3." in lines
+    assert (
+        f"Target: {name} at 2,-1, 2 hexes e, stage 0/3, bounty 200 xp and 700 cp."
+        in lines
+    )
 
 
 def test_status_has_no_target_line_without_a_target_or_an_active_expedition(
@@ -480,7 +496,7 @@ def test_the_longest_afield_lines_fit_one_irc_line():
     lines = [
         foes,
         f"Next: !dnd explore the {site}",
-        f"Target: {site} at -99,-99, stage 3/3.",
+        f"Target: {site} at -99,-99, 99 hexes nw, stage 3/3, bounty 99999 xp and 99999 cp.",
         f"Your last expedition: {expedition.summary(SRD, replace(expedition.propose('0001', 'ada', 'x' * expedition.GOAL_MAX, []), party=('a',) * 60, target=(9, 9), done=True, xp=99999))} Returned 2026-11-20.",
     ]
     assert all(len(line.encode()) < 400 for line in lines)

@@ -56,8 +56,9 @@ class Expedition:
 
 
 def _require_free(handle: str, others) -> None:
-    if any(e.status != DONE and handle in e.party for e in others):
-        raise ExpeditionError(f"{handle} is already in an expedition")
+    for e in others:
+        if e.status != DONE and handle in e.party:
+            raise ExpeditionError(f"{handle} is already in expedition {e.id}")
 
 
 def _require_status(exp: Expedition, status: str) -> None:

@@ -95,4 +95,7 @@ class ScriptedBedrock:
             self.guard_requests.append(request)
             return says(self.guard)
         self.requests.append(request)
-        return self.responses.pop(0)
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response

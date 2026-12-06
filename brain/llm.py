@@ -37,6 +37,16 @@ class Denied(Exception):
     pass
 
 
+class Busy(Exception):
+    """The model cannot take the call now; the same call may work in a minute."""
+
+
+BUSY_STATUSES = frozenset({429, 503})
+BUSY_CODES = frozenset(
+    {"ThrottlingException", "ServiceUnavailableException", "ModelNotReadyException"}
+)
+
+
 class ToolSpec(NamedTuple):
     name: str
     description: str
@@ -126,7 +136,8 @@ def converse(
     except Denied:
         raise
     except Exception as error:
-        kind, code = type(error).__name__, _code(error)
+        raised = error.__cause__ if isinstance(error, Busy) else error
+        kind, code = type(raised).__name__, _code(raised)
         LOG.warning("converse result=error error=%s%s", kind, code)
         raise
 
@@ -171,10 +182,15 @@ class ConverseChatModel:
         except Exception as error:
             from botocore.exceptions import ClientError
 
-            if isinstance(error, ClientError) and error.response["Error"][
-                "Code"
-            ].startswith("AccessDenied"):
+            code = (
+                error.response["Error"]["Code"]
+                if isinstance(error, ClientError)
+                else ""
+            )
+            if code.startswith("AccessDenied"):
                 raise Denied from error
+            if code in BUSY_CODES:
+                raise Busy from error
             raise
         blocks = response["output"]["message"]["content"]
         usage = response.get("usage", {})
@@ -265,7 +281,7 @@ class PydanticAIChatModel:
     ) -> Reply:
         from pydantic_ai import TextPart, ToolCallPart
         from pydantic_ai.direct import model_request_sync
-        from pydantic_ai.exceptions import ModelAuthenticationError
+        from pydantic_ai.exceptions import ModelAuthenticationError, ModelHTTPError
         from pydantic_ai.settings import ModelSettings
 
         provider, name = split_model(route.model_id)
@@ -284,6 +300,10 @@ class PydanticAIChatModel:
             )
         except ModelAuthenticationError as error:
             raise Denied from error
+        except ModelHTTPError as error:
+            if error.status_code in BUSY_STATUSES:
+                raise Busy from error
+            raise
         raw_text = "".join(
             part.content for part in response.parts if isinstance(part, TextPart)
         )
