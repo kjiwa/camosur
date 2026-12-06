@@ -115,14 +115,11 @@ def generate_slap_line(
     messages = [{"role": "user", "content": user}]
     try:
         result = budget.call(
-            session.store,
-            session.local,
+            session.meter,
             app.config.routes["banter"],
-            app.config.budget,
             system,
             messages,
             SLAP_TEMPERATURE,
-            app.spend_today,
         )
     except Exception:  # noqa: BLE001 - fall back to static slap on model error
         LOG.warning("slap_llm result=error", exc_info=True)

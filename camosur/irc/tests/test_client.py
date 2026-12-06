@@ -344,53 +344,65 @@ def test_stop_sends_quit():
     scenario(body)
 
 
+async def read_command(reader):
+    raw = await reader.readline()
+    return raw.decode().rstrip("\r\n")
+
+
+async def reply_with(writer, data):
+    writer.write(data)
+    await writer.drain()
+
+
+async def negotiate_sasl(reader, writer):
+    """Expects registration with CAP, then a SASL PLAIN login, and accepts it."""
+    assert await read_command(reader) == "CAP LS 302"
+    assert await read_command(reader) == "NICK camosur"
+    assert await read_command(reader) == "USER camosur 0 * camosur"
+    await reply_with(
+        writer,
+        b":srv CAP * LS * :multi-prefix sasl=EXTERNAL,PLAIN\r\n"
+        b":srv CAP * LS :account-tag extended-join chghost\r\n",
+    )
+    assert await read_command(reader) == "CAP REQ :account-tag extended-join sasl"
+    await reply_with(
+        writer, b":srv CAP camosur ACK :account-tag extended-join sasl\r\n"
+    )
+    assert await read_command(reader) == "AUTHENTICATE PLAIN"
+    await reply_with(writer, b"AUTHENTICATE +\r\n")
+    auth_line = await read_command(reader)
+    expected = base64.b64encode(b"camosur\x00camosur\x00s3cr3t").decode("ascii")
+    assert auth_line == f"AUTHENTICATE {expected}"
+    await reply_with(
+        writer,
+        b":srv 900 camosur camosur!~c@h camosur :You are now logged in as camosur\r\n"
+        b":srv 903 camosur :SASL authentication successful\r\n",
+    )
+    assert await read_command(reader) == "CAP END"
+
+
+async def welcome_with_accounts(reader, writer):
+    """Welcomes the client and sends lines that carry accounts, and one that does not."""
+    await reply_with(
+        writer, b":srv 001 camosur :welcome\r\n:srv 376 camosur :end of MOTD\r\n"
+    )
+    assert await read_command(reader) == "JOIN #test"
+    await reply_with(
+        writer,
+        b":camosur!~c@h JOIN #test camosur :camosur\r\n"
+        b":alice!~a@h JOIN #test alice_acct :Alice\r\n"
+        b"@account=alice_acct :alice!~a@h PRIVMSG #test :hello\r\n"
+        b":alice!~a@h PRIVMSG camosur :logged out dm\r\n",
+    )
+
+
 def test_sasl_plain_success_and_capabilities_from_transcript():
     async def body():
-        received = []
         done = asyncio.Event()
 
         async def handler(reader, writer):
-            async def read_cmd():
-                raw = await reader.readline()
-                line = raw.decode().rstrip("\r\n")
-                received.append(line)
-                return line
-
-            assert await read_cmd() == "CAP LS 302"
-            assert await read_cmd() == "NICK camosur"
-            assert await read_cmd() == "USER camosur 0 * camosur"
-            writer.write(
-                b":srv CAP * LS * :multi-prefix sasl=EXTERNAL,PLAIN\r\n"
-                b":srv CAP * LS :account-tag extended-join chghost\r\n"
-            )
-            await writer.drain()
-            assert await read_cmd() == "CAP REQ :account-tag extended-join sasl"
-            writer.write(b":srv CAP camosur ACK :account-tag extended-join sasl\r\n")
-            await writer.drain()
-            assert await read_cmd() == "AUTHENTICATE PLAIN"
-            writer.write(b"AUTHENTICATE +\r\n")
-            await writer.drain()
-            auth_line = await read_cmd()
-            expected = base64.b64encode(b"camosur\x00camosur\x00s3cr3t").decode("ascii")
-            assert auth_line == f"AUTHENTICATE {expected}"
-            writer.write(
-                b":srv 900 camosur camosur!~c@h camosur :You are now logged in as camosur\r\n"
-                b":srv 903 camosur :SASL authentication successful\r\n"
-            )
-            await writer.drain()
-            assert await read_cmd() == "CAP END"
-            writer.write(
-                b":srv 001 camosur :welcome\r\n:srv 376 camosur :end of MOTD\r\n"
-            )
-            await writer.drain()
-            assert await read_cmd() == "JOIN #test"
-            writer.write(
-                b":camosur!~c@h JOIN #test camosur :camosur\r\n"
-                b":alice!~a@h JOIN #test alice_acct :Alice\r\n"
-                b"@account=alice_acct :alice!~a@h PRIVMSG #test :hello\r\n"
-                b":alice!~a@h PRIVMSG camosur :logged out dm\r\n"
-            )
-            await writer.drain()
+            await negotiate_sasl(reader, writer)
+            await welcome_with_accounts(reader, writer)
             done.set()
             while await reader.readline():
                 pass
@@ -747,10 +759,7 @@ def test_a_server_error_reason_outlives_a_silent_server():
         client = irc.Client(
             asyncio.StreamReader(),
             None,
-            nicks=("bot",),
-            username="bot",
-            realname="bot",
-            version="test",
+            identity=irc.Identity(("bot",), "bot", "bot", "test"),
             timing=irc.Timing(idle_ping=0.01),
             stop=asyncio.Event(),
         )

@@ -44,14 +44,11 @@ def generate_seen_line(
     messages = [{"role": "user", "content": user}]
     try:
         result = budget.call(
-            session.store,
-            session.local,
+            session.meter,
             app.config.routes["banter"],
-            app.config.budget,
             system,
             messages,
             SEEN_TEMPERATURE,
-            app.spend_today,
         )
     except Exception:  # noqa: BLE001 - fall back to deterministic reply on model error
         LOG.warning("seen_llm result=error", exc_info=True)

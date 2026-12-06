@@ -6,6 +6,7 @@ import logging
 import math
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 
 from camosur import irc
 from relay.config import Config, NetworkConfig, Timing
@@ -29,6 +30,22 @@ Opener = Callable[
 ]
 
 
+@dataclass(frozen=True)
+class Seams:
+    """Overrides of how `Relay` reaches the network, the clock and the environment; None
+    selects the real one."""
+
+    opener: Opener | None = None
+    timing: Timing | None = None
+    link: irc.Timing | None = None
+    ident_port: int = IDENT_PORT
+    env: Mapping[str, str] | None = None
+    queue_maxsize: int = QUEUE_MAXSIZE
+
+
+LIVE_SEAMS = Seams()
+
+
 class Relay:
     """Runs one session loop per network with backoff and writes events in order."""
 
@@ -37,30 +54,25 @@ class Relay:
         config: Config,
         store: Store,
         metric: Callable[..., None],
-        opener: Opener | None = None,
-        timing: Timing | None = None,
-        ident_port: int = IDENT_PORT,
-        link: irc.Timing | None = None,
         written: Callable[[], None] | None = None,
-        env: Mapping[str, str] | None = None,
-        queue_maxsize: int = QUEUE_MAXSIZE,
+        seams: Seams = LIVE_SEAMS,
     ):
         for net in config.networks.values():
-            net.sasl_credentials(env)
+            net.sasl_credentials(seams.env)
         self.config = config
         self.store = store
         self.metric = metric
-        self.opener = opener or self.open_pinned
-        self.timing = timing or Timing()
-        self.link = link or irc.Timing()
-        self.ident = IdentServer(config, self.timing, ident_port)
+        self.opener = seams.opener or self.open_pinned
+        self.timing = seams.timing or Timing()
+        self.link = seams.link or irc.Timing()
+        self.ident = IdentServer(config, self.timing, seams.ident_port)
         self.written = written
-        self.env = env
+        self.env = seams.env
         self.stop = asyncio.Event()
         self.connected_networks: set[str] = set()
         self.exit_code = 0
         self.seq = 0
-        self.queue: asyncio.Queue = asyncio.Queue(maxsize=queue_maxsize)
+        self.queue: asyncio.Queue = asyncio.Queue(maxsize=seams.queue_maxsize)
 
     @property
     def connected(self) -> bool:

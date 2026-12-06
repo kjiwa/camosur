@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from brain import context, guard, outbox
@@ -28,6 +29,19 @@ FAREWELL_OUTPUT = Output(
     "banter", outbox.MAX_LINES, False, guard.FAREWELL, outbox.CHAT_PACE
 )
 PENDING_LINES = 5
+
+
+class Brief(NamedTuple):
+    """What one prompt is asked to answer: the focus lines or the cue, and the notes
+    that go with them."""
+
+    focus: list[dict]
+    directed: bool = False
+    cue: str | None = None
+    other: str = ""
+    room_note: str = ""
+    recent_openers: Sequence[str] = ()
+    interest_seeds: tuple[str, ...] = ()
 
 
 def answer(
@@ -73,6 +87,9 @@ def converse(
 ) -> list[outbox.Line] | None:
     """Queues the guarded lines for `focus`, or for the `cue` when `focus` is empty (a cue
     with a focus is asked after the focus lines); None when no call could be made because spending is hard."""
+    brief = Brief(
+        focus, directed, cue, other, room_note, recent_openers, interest_seeds
+    )
     last = focus[-1] if focus else None
     target = reply_target(session, last)
     transcript = transcript_for(session, last)
@@ -85,21 +102,8 @@ def converse(
         else []
     )
     link_titles = [(item.url, item.formatted()) for item in resolved_titles]
-    system, messages = build_prompt(
-        session,
-        transcript,
-        people,
-        target,
-        focus,
-        directed,
-        cue,
-        other,
-        room_note,
-        recent_openers,
-        interest_seeds,
-        link_titles,
-    )
     scene = Scene(target, last, transcript, people)
+    system, messages = build_prompt(session, scene, brief, link_titles)
     if cue == context.FAREWELL:
         output = FAREWELL_OUTPUT
     elif directed:
@@ -153,42 +157,39 @@ def _channel_time_and_observances(
 
 def build_prompt(
     session: Session,
-    transcript: list[dict],
-    people: list[context.Person],
-    target: str,
-    focus: list[dict],
-    directed: bool,
-    cue: str | None,
-    other: str,
-    room_note: str = "",
-    recent_openers: Sequence[str] = (),
-    interest_seeds: tuple[str, ...] = (),
+    scene: Scene,
+    brief: Brief,
     link_titles: Sequence[tuple[str, str]] = (),
 ) -> tuple[str, list[dict]]:
     app = session.app
-    followup = directed and not session.is_dm and not any_names(focus, session.nicks)
-    note = "" if cue in (context.FAREWELL, context.OPENER) else _channel_notes(session)
+    followup = (
+        brief.directed
+        and not session.is_dm
+        and not any_names(brief.focus, session.nicks)
+    )
+    quiet = brief.cue in (context.FAREWELL, context.OPENER)
+    note = "" if quiet else _channel_notes(session)
     zone, local, observances = _channel_time_and_observances(session)
     return context.build(
         context.PromptInputs(
             persona=app.persona,
-            transcript=transcript,
+            transcript=scene.transcript,
             presence_note=context.presence_note(local, observances),
-            people=people,
-            channel=target,
+            people=scene.people,
+            channel=scene.target,
             is_dm=session.is_dm,
             self_nick=session.nick,
-            focus=focus,
-            directed=directed,
+            focus=brief.focus,
+            directed=brief.directed,
             tz=zone,
-            cue=cue,
+            cue=brief.cue,
             followup=followup,
-            other=other,
+            other=brief.other,
             table_note=note,
             max_context_tokens=app.config.routes[OUTPUT.route].max_context_tokens,
-            room_note=room_note,
-            recent_openers=recent_openers,
-            interest_seeds=interest_seeds,
+            room_note=brief.room_note,
+            recent_openers=brief.recent_openers,
+            interest_seeds=brief.interest_seeds,
             link_titles=link_titles,
         )
     )

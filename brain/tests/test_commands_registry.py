@@ -201,25 +201,41 @@ def test_help_lists_the_nouns_in_a_fixed_order(store):
 
 def test_registry_hidden_and_aliases(store):
     from brain.commands.help import register_help
-    from brain.commands.registry import BOTH, PLAYER, CommandRegistry
+    from brain.commands.registry import BOTH, PLAYER, CommandRegistry, Traits
 
     reg = CommandRegistry(prefix="!test")
     register_help(reg)
 
-    @reg.command("ping", "", "", "ping the bot", audience=BOTH, aliases=("p",))
+    @reg.command(
+        "ping", "", "", "ping the bot", audience=BOTH, traits=Traits(aliases=("p",))
+    )
     def ping(ctx):
         return ["pong"]
 
-    @reg.command("secret", "", "", "hidden command", audience=PLAYER, hidden=True)
+    @reg.command(
+        "secret", "", "", "hidden command", audience=PLAYER, traits=Traits(hidden=True)
+    )
     def secret(ctx):
         return ["shh"]
 
-    @reg.command("item", "show", "", "show item", audience=BOTH, aliases=("s", "get"))
+    @reg.command(
+        "item",
+        "show",
+        "",
+        "show item",
+        audience=BOTH,
+        traits=Traits(aliases=("s", "get")),
+    )
     def item_show(ctx):
         return ["shown"]
 
     @reg.command(
-        "item", "debug", "", "debug item", audience=BOTH, hidden=True, aliases=("dbg",)
+        "item",
+        "debug",
+        "",
+        "debug item",
+        audience=BOTH,
+        traits=Traits(aliases=("dbg",), hidden=True),
     )
     def item_debug(ctx):
         return ["debugged"]

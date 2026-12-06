@@ -136,13 +136,9 @@ class Recorder(irc.Client):
         super().__init__(
             reader,
             writer,
-            nicks=nicks,
-            username="camosur",
-            realname="camosur",
-            version="camosur test",
+            identity=irc.Identity(nicks, "camosur", "camosur", "camosur test", sasl),
             timing=FAST,
             stop=stop,
-            sasl=sasl,
         )
         self.join = join
         self.channel_events = []

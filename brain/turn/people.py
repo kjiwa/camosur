@@ -1,5 +1,7 @@
 """Who is speaking: resolving prefixes, recording SEEN and building the prompt's people."""
 
+from collections.abc import Callable
+
 from brain import context, identity, memory, outbox
 from brain.lines import HUMAN_KINDS, epoch_of, is_chat_event
 from brain.transport import display_name as nick_of
@@ -54,66 +56,76 @@ def record_channel_seen(session: Session, event: dict) -> None:
     src = nick_of(event["source"])
     if not src:
         return
+    if recorder := _RECORDERS.get(event["kind"]):
+        recorder(session, event, src, _event_epoch(session, event))
+
+
+def _event_epoch(session: Session, event: dict) -> int:
     sk = event.get("sk", "")
-    at = int(epoch_of(sk)) if sk.startswith(EVENT_PREFIX) else int(session.now)
-    kind = event["kind"]
-    if kind in (SAY, ACT):
-        session.store.put_channel_seen(
-            session.pk,
-            src,
-            {
-                "nick": src,
-                "kind": kind,
-                "seen_at": at,
-                "text": _clean_snippet(event.get("text", "")),
-            },
-        )
+    return int(epoch_of(sk)) if sk.startswith(EVENT_PREFIX) else int(session.now)
+
+
+def _put_seen_here(session: Session, nick: str, rec: dict) -> None:
+    session.store.put_channel_seen(session.pk, nick, rec)
+
+
+def _with_text(rec: dict, snippet: str) -> dict:
+    return {**rec, "text": snippet} if snippet else rec
+
+
+def _record_line(session: Session, event: dict, src: str, at: int) -> None:
+    rec = {"nick": src, "kind": event["kind"], "seen_at": at}
+    rec["text"] = _clean_snippet(event.get("text", ""))
+    _put_seen_here(session, src, rec)
+
+
+def _record_join(session: Session, event: dict, src: str, at: int) -> None:
+    _put_seen_here(session, src, {"nick": src, "kind": "join", "seen_at": at})
+
+
+def _record_leave(session: Session, event: dict, src: str, at: int) -> None:
+    rec = {"nick": src, "kind": event["kind"].lower(), "seen_at": at}
+    _put_seen_here(session, src, _with_text(rec, _clean_snippet(event.get("text", ""))))
+
+
+def _record_kick(session: Session, event: dict, src: str, at: int) -> None:
+    """The kicker's record, and the victim's unless camosur is the victim."""
+    victim = event.get("target", "")
+    snippet = _clean_snippet(event.get("text", ""))
+    rec = {"nick": src, "kind": "kick", "seen_at": at, "target": victim}
+    _put_seen_here(session, src, _with_text(rec, snippet))
+    own = {casefold(n) for n in session.nicks}
+    if victim and casefold(victim) not in own:
+        vrec = {"nick": victim, "kind": "kicked", "seen_at": at, "by": src}
+        _put_seen_here(session, victim, _with_text(vrec, snippet))
+
+
+def _record_nick(session: Session, event: dict, src: str, at: int) -> None:
+    """A change of case carries the record over; any other change links old and new."""
+    new_nick = event.get("new_nick", "")
+    if not new_nick:
         return
-    if kind == "JOIN":
-        session.store.put_channel_seen(
-            session.pk, src, {"nick": src, "kind": "join", "seen_at": at}
-        )
+    if casefold(new_nick) == casefold(src):
+        existing = session.store.channel_seen(session.pk, src)
+        rec = {**existing, "nick": new_nick, "seen_at": at}
+        rec.setdefault("kind", "join")
+        _put_seen_here(session, new_nick, rec)
         return
-    if kind in ("PART", "QUIT"):
-        rec: dict = {"nick": src, "kind": kind.lower(), "seen_at": at}
-        if snippet := _clean_snippet(event.get("text", "")):
-            rec["text"] = snippet
-        session.store.put_channel_seen(session.pk, src, rec)
-        return
-    if kind == "KICK":
-        victim = event.get("target", "")
-        snippet = _clean_snippet(event.get("text", ""))
-        rec = {"nick": src, "kind": "kick", "seen_at": at, "target": victim}
-        if snippet:
-            rec["text"] = snippet
-        session.store.put_channel_seen(session.pk, src, rec)
-        own = {casefold(n) for n in session.nicks}
-        if victim and casefold(victim) not in own:
-            vrec: dict = {"nick": victim, "kind": "kicked", "seen_at": at, "by": src}
-            if snippet:
-                vrec["text"] = snippet
-            session.store.put_channel_seen(session.pk, victim, vrec)
-        return
-    if kind == "NICK":
-        new_nick = event.get("new_nick", "")
-        if not new_nick:
-            return
-        if casefold(new_nick) == casefold(src):
-            existing = session.store.channel_seen(session.pk, src)
-            rec = {**existing, "nick": new_nick, "seen_at": at}
-            rec.setdefault("kind", "join")
-            session.store.put_channel_seen(session.pk, new_nick, rec)
-            return
-        session.store.put_channel_seen(
-            session.pk,
-            src,
-            {"nick": src, "kind": "nick", "seen_at": at, "new_nick": new_nick},
-        )
-        session.store.put_channel_seen(
-            session.pk,
-            new_nick,
-            {"nick": new_nick, "kind": "nick_from", "seen_at": at, "old_nick": src},
-        )
+    old = {"nick": src, "kind": "nick", "seen_at": at, "new_nick": new_nick}
+    new = {"nick": new_nick, "kind": "nick_from", "seen_at": at, "old_nick": src}
+    _put_seen_here(session, src, old)
+    _put_seen_here(session, new_nick, new)
+
+
+_RECORDERS: dict[str, Callable[[Session, dict, str, int], None]] = {
+    SAY: _record_line,
+    ACT: _record_line,
+    "JOIN": _record_join,
+    "PART": _record_leave,
+    "QUIT": _record_leave,
+    "KICK": _record_kick,
+    "NICK": _record_nick,
+}
 
 
 def record_seen(session: Session, event: dict, who: identity.Identity) -> None:

@@ -19,6 +19,15 @@ STATE_MEANINGS = {
 }
 
 
+class Meter(NamedTuple):
+    """Where one model call's spend is checked, recorded and reported."""
+
+    store: Store
+    now: datetime
+    budget: Budget
+    spend_today: Callable[[float], None]
+
+
 class Reservation(NamedTuple):
     day: str
     month: str
@@ -96,18 +105,16 @@ def reserve(
 
 
 def call(
-    store: Store,
-    now: datetime,
+    meter: Meter,
     route: Route,
-    budget: Budget,
     system: str,
     messages: Sequence[llm.Turn | dict],
     temperature: float,
-    spend_today: Callable[[float], None],
     converse: Callable[..., llm.Reply] = llm.converse,
     tools: Sequence[llm.ToolSpec | dict] | None = None,
 ) -> llm.Reply | None:
     """Reserve, converse, settle. None means no call was made or it was Denied."""
+    store, now, budget, spend_today = meter
     reservation = reserve(store, now, route, chars(system, messages, tools), budget)
     if reservation is None:
         return None

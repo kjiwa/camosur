@@ -2,7 +2,7 @@
 the name does not shadow `camosur.irc.ctcp`."""
 
 from camosur.irc import numerics
-from camosur.irc.client import CLOSED, Client, SaslPlain, Timing
+from camosur.irc.client import CLOSED, Client, Identity, SaslPlain, Timing
 from camosur.irc.message import (
     Message,
     build,
@@ -21,6 +21,7 @@ __all__ = [
     "PLAIN_PORT",
     "PORT",
     "Client",
+    "Identity",
     "Message",
     "RateLimiter",
     "SaslPlain",

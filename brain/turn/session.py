@@ -43,6 +43,12 @@ class Session:
         return self.app.store
 
     @property
+    def meter(self) -> budget.Meter:
+        return budget.Meter(
+            self.store, self.local, self.app.config.budget, self.app.spend_today
+        )
+
+    @property
     def owner(self) -> Owner:
         return identity.effective_owner(
             self.app.config, self.runtime, self.auth, self.network

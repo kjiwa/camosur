@@ -1,6 +1,7 @@
 """The reply pipeline every activity shares: model call, screen, guard, queue and mark."""
 
 import uuid
+from functools import partial
 from typing import NamedTuple
 
 from brain import LOG, budget, context, guard, llm, outbox
@@ -87,6 +88,22 @@ def _redraft_messages(messages: list[dict], raw_text: str, reason: str) -> list[
     ]
 
 
+def _call(
+    session: Session, output: Output, system: str, messages: list[dict]
+) -> llm.Reply | None:
+    """One budgeted call; None, with the sign-off queued, when spending is hard."""
+    result = budget.call(
+        session.meter,
+        session.app.config.routes[output.route],
+        system,
+        messages,
+        llm.TEMPERATURE,
+    )
+    if result is None:
+        signoff.queue_signoff(session)
+    return result
+
+
 def converse(
     session: Session,
     output: Output,
@@ -96,50 +113,27 @@ def converse(
 ) -> list[outbox.Line] | None:
     """Queues the guarded lines the prompt draws; None when no call could be made
     because spending is hard."""
-    app = session.app
-    result = budget.call(
-        session.store,
-        session.local,
-        app.config.routes[output.route],
-        app.config.budget,
-        system,
-        messages,
-        llm.TEMPERATURE,
-        app.spend_today,
-    )
+    result = _call(session, output, system, messages)
     if result is None:
-        signoff.queue_signoff(session)
         return None
     known_nicks = (
         nicks_in(scene.transcript) | {p.nick for p in scene.people} | set(session.nicks)
     )
+    redraft = partial(
+        _retry_converse, session, output, system, messages, scene, known_nicks
+    )
     if result.filtered:
         LOG.info("reply filtered route=%s", output.route)
-        if not output.retry:
-            return []
-        return _retry_converse(
-            session, output, system, messages, scene, known_nicks, "", FILTER_REASON
-        )
+        return redraft("", FILTER_REASON) if output.retry else []
     screened = _draft(session, output, result.text, known_nicks)
     fresh = _unsaid(output, screened, scene)
     if not fresh:
         if screened and output.retry:
-            return _retry_converse(
-                session,
-                output,
-                system,
-                messages,
-                scene,
-                known_nicks,
-                result.text,
-                REPEAT_REASON,
-            )
+            return redraft(result.text, REPEAT_REASON)
         return []
     kept, outcome, reason = check_guard(session, fresh, scene, output.cue)
     if outcome == "drop" and output.retry:
-        return _retry_converse(
-            session, output, system, messages, scene, known_nicks, result.text, reason
-        )
+        return redraft(result.text, reason)
     deliver(session, scene, kept, output.pace, output.activity or None)
     return kept
 
@@ -154,20 +148,9 @@ def _retry_converse(
     prior_text: str,
     reason: str,
 ) -> list[outbox.Line] | None:
-    app = session.app
     retry_messages = _redraft_messages(messages, prior_text, reason)
-    result = budget.call(
-        session.store,
-        session.local,
-        app.config.routes[output.route],
-        app.config.budget,
-        system,
-        retry_messages,
-        llm.TEMPERATURE,
-        app.spend_today,
-    )
+    result = _call(session, output, system, retry_messages)
     if result is None:
-        signoff.queue_signoff(session)
         return None
     if result.filtered:
         LOG.info("reply retry filtered route=%s", output.route)

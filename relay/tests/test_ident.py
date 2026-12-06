@@ -6,6 +6,7 @@ from dataclasses import replace
 import pytest
 
 from camosur.irc.tests.support import FakeServer, scenario, wait_for
+from relay.supervisor import Seams
 from relay.tests.support import CONFIG, EFNET, FakeStore, running
 
 IDENT_CONFIG = replace(CONFIG, networks={"efnet": replace(EFNET, ident=True)})
@@ -217,10 +218,7 @@ def test_ident_tracks_two_simultaneous_links_by_local_port():
             cfg,
             FakeStore(),
             lambda v, _ts=None: None,
-            opener,
-            FAST,
-            ident_port=0,
-            link=LINK,
+            seams=Seams(opener, FAST, LINK, ident_port=0),
         )
         task = asyncio.create_task(relay.run())
         try:

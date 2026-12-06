@@ -234,7 +234,7 @@ def test_build_people_skips_recent_lines_in_dm_or_without_life_followups(app, fe
 def test_build_prompt_uses_channel_timezone_and_calendars_precedence(app, feed, clock):
     from datetime import UTC, datetime
 
-    from brain.chat.reply import build_prompt
+    from brain.chat.reply import Brief, build_prompt
 
     # 2026-11-28 02:00 UTC is 2026-11-27 18:00 America/Los_Angeles (Black Friday)
     # and 2026-11-28 13:00 Australia/Sydney.
@@ -250,9 +250,9 @@ def test_build_prompt_uses_channel_timezone_and_calendars_precedence(app, feed, 
     feed.line(PK, ALICE, "hey camosur", ago=5)
 
     session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
-    system, _ = build_prompt(
-        session, session.recent, [], "#lobby", [session.recent[-1]], True, None, ""
-    )
+    scene = shared.Scene("#lobby", session.recent[-1], session.recent, [])
+    brief = Brief([session.recent[-1]], True)
+    system, _ = build_prompt(session, scene, brief)
     assert "Friday, November 27, 2026, 18:00 local time" in system
     assert "Yesterday: Thanksgiving. Today: Black Friday." in system
 
@@ -260,9 +260,7 @@ def test_build_prompt_uses_channel_timezone_and_calendars_precedence(app, feed, 
     app.store.put_channel(
         "efnet", "#lobby", {"calendars": [], "timezone": "Australia/Sydney"}
     )
-    system_override, _ = build_prompt(
-        session, session.recent, [], "#lobby", [session.recent[-1]], True, None, ""
-    )
+    system_override, _ = build_prompt(session, scene, brief)
     assert "Saturday, November 28, 2026, 13:00 local time" in system_override
     assert "Thanksgiving" not in system_override
 

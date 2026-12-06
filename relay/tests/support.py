@@ -4,7 +4,7 @@ import socket
 
 from camosur import irc
 from relay.config import Config, NetworkConfig, Timing
-from relay.supervisor import Relay
+from relay.supervisor import Relay, Seams
 from shared.keys import split_pk
 
 FAST = Timing(
@@ -82,7 +82,7 @@ class FakeStore:
 
 
 @contextlib.asynccontextmanager
-async def running(store, server, opener=None, config=CONFIG, **options):
+async def running(store, server, opener=None, config=CONFIG, written=None, **seams):
     metrics = []
     await server.start()
 
@@ -93,10 +93,8 @@ async def running(store, server, opener=None, config=CONFIG, **options):
         config,
         store,
         lambda value, _ts=None: metrics.append(value),
-        opener or connect,
-        FAST,
-        link=LINK,
-        **options,
+        written,
+        Seams(opener or connect, FAST, LINK, **seams),
     )
     relay.metrics = metrics
     task = asyncio.create_task(relay.run())

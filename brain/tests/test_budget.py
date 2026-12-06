@@ -179,14 +179,11 @@ def converse_stub(reply=None, error=None):
 
 def run_call(store, converse, caps=CAPS, messages=None, tools=None):
     return budget.call(
-        store,
-        NOON,
+        budget.Meter(store, NOON, caps, ignore),
         ROUTE,
-        caps,
         "sys",
         messages or [{"role": "user", "content": "yo"}],
         0.0,
-        ignore,
         converse,
         tools,
     )
