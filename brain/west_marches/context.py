@@ -3,6 +3,8 @@
 No life notes or directives: the GM knows the party, the map and the expedition's own talk.
 """
 
+from collections.abc import Sequence
+
 from brain import context, outbox
 from brain.limits import LIMITS
 from brain.persona import Persona
@@ -25,7 +27,8 @@ You are the game master of a West Marches table, running an expedition in this I
 - A turn gives each character one action and one bonus action, and each foe its listed attacks once.
 - A stated attempt that could fail ("I try to jump across", a climb, sneaking past) is enough: call check at once with a DC you set, 10 easy, 15 moderate, 20 hard, then tell what happened. Do not ask how they go about it or offer options first.
 - A trap or hazard: first call check with a saving throw ("dex save", "con save") for each character it threatens, and only then call damage for those who fail. Never call damage for a trap without its save.
-- Code moves the party when a player says go, flee or return, and the move is in "Results so far"; never move the party in the story without a move result, and never contradict one. State no coordinates and do not describe what lies in other hexes; code prints them.
+- Code moves the party when a player says go, flee or return, and the move is listed under "Done by code this turn"; never move the party in the story without a move result, and never contradict one. State no coordinates and do not describe what lies in other hexes; code prints them.
+- What code did this turn, listed under "Done by code this turn", is done: narrate its arrival from the party's place and never restate a refusal, such as that the party already moved.
 - To investigate, enter or search a site (ruins, cave, shrine, tower, lair), call explore.
 - Call encounter only when the story brings danger, never to fill a pause. If a tool refuses a call, change it or answer without it; do not repeat a refused call.
 - If a player gives a vague prompt (such as "roll"), frame the immediate stakes and offer two or three concrete options for what to do next.
@@ -84,8 +87,10 @@ def build(
     talk: list[dict],
     self_nick: str,
     max_context_tokens: int | None = None,
+    done: Sequence[str] = (),
 ) -> tuple[str, list[dict]]:
-    """`heard` are the lines being answered, `talk` the expedition's own recent lines."""
+    """`heard` are the lines being answered, `talk` the expedition's own recent lines,
+    `done` the result lines code printed this turn before the GM plays."""
     system = _system(persona, self_nick)
     exp = table.expedition
     head = [
@@ -95,6 +100,7 @@ def build(
         _foes(table),
         "Party:\n" + "\n".join(_character(c) for c in table.pcs.values()),
         _results(table),
+        _done(done),
     ]
     tail = "Lines to answer:\n" + context.render_transcript(heard, self_nick)
 
@@ -115,6 +121,16 @@ def build(
         max_context_tokens,
     )
     return system, [{"role": "user", "content": message}]
+
+
+def _done(done: Sequence[str]) -> str:
+    if not done:
+        return ""
+    return (
+        "Done by code this turn, before you answer:\n"
+        + "\n".join(f"- {line}" for line in done)
+        + "\nThis is already done: narrate it from the party's place and do not repeat or retry it."
+    )
 
 
 def _here(table: Table) -> str:

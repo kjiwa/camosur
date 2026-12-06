@@ -251,9 +251,11 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
         talk,
         session.nick,
         max_context_tokens=session.app.config.routes[ROUTE].max_context_tokens,
+        done=[c.public for c in auto_calls if c.ok and c.public],
     )
+    specs = _specs_after(moves)
     try:
-        played = play(board_for_play, system, messages, _ask(session))
+        played = play(board_for_play, system, messages, _ask(session, specs))
     except llm.Busy:
         return _busy(session, heard, step)
     if auto_calls:
@@ -322,7 +324,14 @@ def active(store: Store, campaign: str) -> Expedition | None:
     return active[0] if active else None
 
 
-def _ask(session: Session) -> Ask:
+def _specs_after(moves: list[Call]) -> list[llm.ToolSpec]:
+    """A move code already tried is spent for the turn, so the model is not offered one."""
+    if moves:
+        return [s for s in tools.SPECS if s.name != "move"]
+    return tools.SPECS
+
+
+def _ask(session: Session, specs: list[llm.ToolSpec]) -> Ask:
     def ask(system: str, messages: list[dict]) -> llm.Reply | None:
         if not session.store.renew_lock(session.pk, session.holder):
             raise LockBusy
@@ -332,7 +341,7 @@ def _ask(session: Session) -> Ask:
             system,
             messages,
             llm.TEMPERATURE,
-            tools=tools.SPECS,
+            tools=specs,
         )
 
     return ask

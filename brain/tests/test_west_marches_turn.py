@@ -333,7 +333,7 @@ def test_a_stop_after_the_tools_ran_still_marks_the_lines_answered(
     )
     route = Route("model.a", True, 400, 1.0, 4.0)
     answers = iter([llm.converse(route, "s", [], 0.8, gm.tools.SPECS), None])
-    monkeypatch.setattr(gm, "_ask", lambda session: lambda s, m: next(answers))
+    monkeypatch.setattr(gm, "_ask", lambda session, specs: lambda s, m: next(answers))
 
     session = turn(
         west_marches_app, feed, ScriptedBedrock(), (ALICE, "I sneak past the guard")
@@ -871,6 +871,58 @@ def test_a_travel_line_moves_the_party_before_the_gm_plays(
     q, r = (int(n) for n in where.split(","))
     assert gs.expedition(CAMPAIGN, exp.id).hex == (q, r)
     assert "moved" in bedrock.requests[0]["messages"][0]["content"][0]["text"]
+
+
+def tool_names(request):
+    return [t["toolSpec"]["name"] for t in request["toolConfig"]["tools"]]
+
+
+def test_after_a_code_move_the_gm_is_told_and_is_not_offered_move(
+    west_marches_app, feed, db, clock
+):
+    exp = start(west_marches_app, clock)
+    gs = campaign_store(west_marches_app.store)
+    gs.save_expedition(CAMPAIGN, replace(exp, hex=(0, 1)), {})
+    bedrock = ScriptedBedrock(says("The party reaches the ridge."))
+
+    turn(west_marches_app, feed, bedrock, (ALICE, "!dnd go sw"))
+
+    (request,) = bedrock.requests
+    text = request["messages"][0]["content"][0]["text"]
+    assert "Done by code this turn, before you answer:" in text
+    assert "- moved sw to " in text
+    assert "move" not in tool_names(request)
+    assert "check" in tool_names(request)
+
+
+def test_every_call_of_a_turn_with_a_code_move_lacks_move(
+    west_marches_app, feed, db, clock
+):
+    exp = start(west_marches_app, clock)
+    gs = campaign_store(west_marches_app.store)
+    gs.save_expedition(CAMPAIGN, replace(exp, hex=(0, 1)), {})
+    bedrock = ScriptedBedrock(
+        calls(("move", {"direction": "se"})), says("The party reaches the ridge.")
+    )
+
+    turn(west_marches_app, feed, bedrock, (ALICE, "!dnd go sw"))
+
+    assert len(bedrock.requests) == 2
+    assert all("move" not in tool_names(r) for r in bedrock.requests)
+    assert gs.expedition(CAMPAIGN, exp.id).hex == (-1, 2)
+
+
+def test_a_turn_with_no_travel_order_still_offers_move(
+    west_marches_app, feed, db, clock
+):
+    start(west_marches_app, clock)
+    bedrock = ScriptedBedrock(says("The door creaks."))
+
+    turn(west_marches_app, feed, bedrock, (ALICE, "I open the door"))
+
+    (request,) = bedrock.requests
+    assert "move" in tool_names(request)
+    assert "Done by code" not in request["messages"][0]["content"][0]["text"]
 
 
 def test_a_due_north_line_gets_a_code_reply_and_leaves_the_gm_unasked(
