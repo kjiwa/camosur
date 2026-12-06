@@ -66,6 +66,8 @@ TICK_ROWS = [
     ("opener", when(level=chattiness.level(0)), Decision("opener")),
     ("none", when(status="soft"), None),
     ("none", when(held=True), None),
+    ("none", when(hushed=True), None),
+    ("none", when(hushed=True, caught_up=True), None),
 ]
 
 

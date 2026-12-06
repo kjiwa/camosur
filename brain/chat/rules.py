@@ -98,18 +98,19 @@ TICK = (
     Rule("backlog", "lines are owed to camosur: answer them", lambda s: s.owed),
     Rule(
         "catchup",
-        "the budget is normal, nothing holds camosur and the level chimes in: once per session, a roll can remark on what was said while it was away",
+        "the budget is normal, nothing holds camosur, it is not hushed and the level chimes in: once per session, a roll can remark on what was said while it was away",
         lambda s: (
             s.status == "normal"
             and not s.held
+            and not s.hushed
             and not s.caught_up
             and s.level.chime > 0
         ),
     ),
     Rule(
         "opener",
-        "the budget is normal and nothing holds camosur: the opener rolls",
-        lambda s: s.status == "normal" and not s.held,
+        "the budget is normal, nothing holds camosur and it is not hushed: the opener rolls",
+        lambda s: s.status == "normal" and not s.held and not s.hushed,
     ),
 )
 
