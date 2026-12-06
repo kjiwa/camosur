@@ -32,6 +32,7 @@ from runner.config import (
     seed_startup,
 )
 from runner.maps import map_publisher
+from shared import aws
 from shared.sqlite import Db
 
 SIDES = ("relay", "brain")
@@ -74,18 +75,6 @@ def parse(argv: list[str]) -> argparse.Namespace:
     options.explicit_json = _has_flag(argv, "--relay", "--brain")
     options.explicit_db = _has_flag(argv, "--db")
     return options
-
-
-def aws_client(service: str):
-    import boto3
-    from botocore.config import Config as BotoConfig
-
-    return boto3.client(
-        service,
-        config=BotoConfig(
-            connect_timeout=5, read_timeout=10, retries={"max_attempts": 3}
-        ),
-    )
 
 
 def chat_model(config: BrainConfig) -> llm.ChatModel:
@@ -161,18 +150,18 @@ def weather_proxy(config: BrainConfig) -> Callable[[dict], dict] | None:
 
 
 def log_shipper(group: str, side: str) -> CloudWatchHandler | None:
-    return ship_logs(aws_client("logs"), group, side) if group else None
+    return ship_logs(aws.client("logs"), group, side) if group else None
 
 
 def metric(group: str, name: str) -> Callable[..., None]:
     """The CloudWatch publisher of `name` when a log group says AWS is wired, else a no-op."""
-    return metric_publisher(aws_client("cloudwatch"), name) if group else ignore
+    return metric_publisher(aws.client("cloudwatch"), name) if group else ignore
 
 
 def status_publisher(config: BrainConfig) -> Callable[[dict], None]:
     if not (config.status and config.status.bucket):
         return ignore
-    client = aws_client("s3")
+    client = aws.client("s3")
     bucket = config.status.bucket
 
     def publish(document: dict) -> None:

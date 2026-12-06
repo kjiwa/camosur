@@ -3,12 +3,8 @@
 import hmac
 import time
 
-try:
-    import boto3
-except ImportError:
-    boto3 = None
-
 from brain.config import StatusPage
+from shared import aws
 
 TOKEN_TTL_SECONDS = 7 * 86400
 PAGE_UNAVAILABLE = (
@@ -34,7 +30,7 @@ class Links:
         from botocore.exceptions import BotoCoreError, ClientError
 
         try:
-            parameter = boto3.client("ssm").get_parameter(
+            parameter = aws.client("ssm").get_parameter(
                 Name=self.page.parameter, WithDecryption=True
             )["Parameter"]["Value"]
         except (BotoCoreError, ClientError):

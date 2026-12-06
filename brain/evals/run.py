@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 from botocore.exceptions import ClientError
 
-from brain import budget, guard, llm, outbox
+from brain import LOG, budget, guard, llm, outbox
 from brain.chat.opener import least_recent_interests
 from brain.config import Route
 from brain.evals import cases as case_module
@@ -233,6 +233,7 @@ def _review_banter(
     try:
         reply = converse(guard_route, system, messages, guard.TEMPERATURE)
     except Exception:  # noqa: BLE001 - a guard failure drops the reply
+        LOG.warning("eval_guard result=error", exc_info=True)
         return Review("error", ())
     return Review("keep" if guard.verdict(reply.text) else "drop", (reply,))
 

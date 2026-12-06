@@ -6,11 +6,8 @@ import json
 from collections.abc import Callable
 from datetime import datetime
 
-from botocore.exceptions import ClientError
-
 from brain import LOG, budget, llm
 from brain.app import App
-from brain.bedrock_proxy import ProxyClient
 from brain.west_marches.store import campaign_store
 
 TILE_PROMPTS = {
@@ -31,6 +28,8 @@ def _invoke_client(app: App, client_factory: Callable[..., object] | None = None
 
     cfg = app.config
     if cfg.bedrock_function:
+        from brain.bedrock_proxy import ProxyClient
+
         return ProxyClient(
             boto3.client("lambda", region_name=cfg.bedrock_region),
             cfg.bedrock_function,
@@ -39,6 +38,8 @@ def _invoke_client(app: App, client_factory: Callable[..., object] | None = None
 
 
 def _generate_tile(client, model_id: str, prompt: str) -> tuple[bytes, str]:
+    from botocore.exceptions import ClientError
+
     payload = json.dumps(
         {"prompt": prompt, "aspect_ratio": "1:1", "output_format": "webp"}
     )

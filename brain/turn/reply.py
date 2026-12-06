@@ -215,6 +215,7 @@ def check_guard(
         scene.last,
     )
     reason = ""
+    failure = None
     try:
         outcome, reason = _guard_outcome(
             guard.ask(
@@ -226,12 +227,12 @@ def check_guard(
                 messages,
             )
         )
-    except Exception:  # noqa: BLE001 - any guard failure drops the reply
-        outcome = "error"
+    except Exception as error:  # noqa: BLE001 - any guard failure drops the reply
+        outcome, failure = "error", error
     if reason:
         LOG.info("guard verdict=%s lines=%d reason=%s", outcome, len(lines), reason)
     else:
-        LOG.info("guard verdict=%s lines=%d", outcome, len(lines))
+        LOG.info("guard verdict=%s lines=%d", outcome, len(lines), exc_info=failure)
     if outcome == "budget":
         signoff.queue_signoff(session)
     if outcome == "drop":

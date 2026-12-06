@@ -243,7 +243,7 @@ def load_with(monkeypatch, config):
     recorder = Recorder()
     monkeypatch.setattr(runner.BrainConfig, "load", lambda path: config)
     monkeypatch.setattr(runner, "chat_model", lambda c: "model")
-    monkeypatch.setattr(runner, "aws_client", lambda service: recorder)
+    monkeypatch.setattr(runner.aws, "client", lambda service: recorder)
     monkeypatch.setattr(
         runner, "ship_logs", lambda client, group, side: ("shipper", group, side)
     )
@@ -311,7 +311,7 @@ def test_a_status_page_without_a_bucket_publishes_nothing(monkeypatch):
 def test_the_relay_ships_its_logs_and_sends_site_up(tmp_path, monkeypatch):
     recorder = Recorder()
     shipped = []
-    monkeypatch.setattr(runner, "aws_client", lambda service: recorder)
+    monkeypatch.setattr(runner.aws, "client", lambda service: recorder)
     monkeypatch.setattr(
         runner, "ship_logs", lambda client, group, side: shipped.append((group, side))
     )

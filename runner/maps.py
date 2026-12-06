@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 
 from brain.app import ignore
 from brain.config import Config, MapConfig
+from shared import aws
 
 
 def _safe_parts(value: str) -> tuple[str, ...]:
@@ -80,9 +81,5 @@ def map_publisher(
     if cfg.directory:
         return _filesystem_publisher(cfg.directory)
     if cfg.bucket:
-        if client_factory is None:
-            import boto3
-
-            client_factory = boto3.client
-        return _s3_publisher(cfg, client_factory)
+        return _s3_publisher(cfg, client_factory or aws.client)
     return ignore

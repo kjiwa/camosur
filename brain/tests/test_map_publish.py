@@ -128,6 +128,20 @@ def test_s3_compatible_publisher_sets_endpoint_and_cache_control():
     ]
 
 
+def test_s3_publisher_builds_its_client_with_short_timeouts(monkeypatch):
+    made = []
+    monkeypatch.setattr(
+        "boto3.client", lambda service, **kwargs: made.append((service, kwargs))
+    )
+
+    map_publisher(_base_config({"url": "https://x/map", "bucket": "b", "region": "r"}))
+
+    ((service, kwargs),) = made
+    assert (service, kwargs["region_name"]) == ("s3", "r")
+    config = kwargs["config"]
+    assert (config.connect_timeout, config.read_timeout) == (5, 10)
+
+
 def test_disabled_map_returns_ignore():
     assert map_publisher(_base_config(None)) is ignore
     assert map_publisher(_base_config({"url": "https://x/map"})) is ignore

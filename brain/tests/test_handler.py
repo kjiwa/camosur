@@ -964,6 +964,8 @@ def test_a_guard_error_drops_the_reply_without_retry(
     assert outbox(db) == []
     assert len(bedrock.calls) == len(bedrock.guard_calls) == 1
     assert "guard verdict=error lines=1" in logged(caplog)
+    (record,) = [r for r in caplog.records if r.msg.startswith("guard verdict=")]
+    assert record.exc_info[0] is RuntimeError
 
 
 def test_guard_access_denied_drops_the_reply_and_is_hard(app, here, feed, bedrock, db):
