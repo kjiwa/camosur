@@ -1,4 +1,4 @@
-"""games"""
+"""West Marches campaigns and their channels"""
 
 import secrets
 

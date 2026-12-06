@@ -6,10 +6,12 @@ import socket
 import sys
 import threading
 import time
+import traceback
 from collections.abc import Callable
 from datetime import UTC, datetime
 
 MAX_MESSAGE = 4000
+CUT = "\n...\n"
 MAX_BATCH = 1000
 MAX_BATCH_BYTES = 1_048_576 - 16_384
 EVENT_OVERHEAD = 26
@@ -25,6 +27,15 @@ def _aws_errors():
     from botocore.exceptions import BotoCoreError, ClientError
 
     return BotoCoreError, ClientError
+
+
+def _clip(message: str) -> str:
+    """Cuts the middle: a traceback ends with the exception that was raised."""
+    if len(message) <= MAX_MESSAGE:
+        return message
+    head = (MAX_MESSAGE - len(CUT)) // 2
+    tail = MAX_MESSAGE - len(CUT) - head
+    return f"{message[:head]}{CUT}{message[-tail:]}"
 
 
 class CloudWatchHandler(logging.Handler):
@@ -54,7 +65,7 @@ class CloudWatchHandler(logging.Handler):
             self.incoming.put(
                 {
                     "timestamp": int(record.created * 1000),
-                    "message": self.format(record)[:MAX_MESSAGE],
+                    "message": _clip(self.format(record)),
                 }
             )
         except Exception:  # noqa: BLE001 - logging must never raise
@@ -146,6 +157,43 @@ class CloudWatchHandler(logging.Handler):
 
 
 LOGGERS = {"relay": ("relay", "camosur"), "brain": ("brain",)}
+CAUSED = "The above exception was the direct cause of the following exception:"
+DURING = "During handling of the above exception, another exception occurred:"
+
+
+def _previous(error: BaseException) -> tuple[BaseException | None, str]:
+    """The exception behind `error`, and the interpreter's phrase joining them."""
+    if error.__cause__ is not None:
+        return error.__cause__, CAUSED
+    return None if error.__suppress_context__ else error.__context__, DURING
+
+
+def _stripped(error: BaseException) -> str:
+    frames = "".join(traceback.format_tb(error.__traceback__))
+    if frames:
+        frames = f"Traceback (most recent call last):\n{frames}"
+    kind = type(error)
+    return f"{frames}{kind.__module__}.{kind.__qualname__}"
+
+
+class RedactedFormatter(logging.Formatter):
+    """Drops exception messages, which can quote what a model was sent."""
+
+    def formatException(self, exc_info) -> str:
+        error = exc_info[1]
+        seen: set[int] = set()
+        text = joint = ""
+        while error is not None and id(error) not in seen:
+            seen.add(id(error))
+            text = f"{_stripped(error)}{joint}{text}"
+            error, phrase = _previous(error)
+            joint = f"\n\n{phrase}\n\n"
+        return text
+
+    def format(self, record: logging.LogRecord) -> str:
+        copy = logging.makeLogRecord(record.__dict__)
+        copy.exc_text = None
+        return super().format(copy)
 
 
 def ship_logs(client, group: str, side: str) -> CloudWatchHandler:
@@ -153,7 +201,7 @@ def ship_logs(client, group: str, side: str) -> CloudWatchHandler:
     `<host>/<side>/<start>`; the relay side includes the IRC client's `camosur`."""
     start = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     handler = CloudWatchHandler(client, group, f"{socket.gethostname()}/{side}/{start}")
-    handler.setFormatter(logging.Formatter(FORMAT))
+    handler.setFormatter(RedactedFormatter(FORMAT))
     for name in LOGGERS[side]:
         logging.getLogger(name).addHandler(handler)
     return handler

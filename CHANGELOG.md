@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1
+
+- Tracebacks shipped to CloudWatch no longer carry exception messages, which can quote what a model was sent. Each exception, chained causes and contexts included, keeps its type and frames. The exceptions inside an `ExceptionGroup` are omitted. Log message arguments are shipped as before, and stderr is unchanged.
+- A shipped log message over 4000 characters keeps its start and end around a `...` line. Before, it lost its end.
+- A failed weather lookup logs `weather_lookup_failed error=<type>`, without the query or the exception text.
+- `help` summarizes `campaign` as `West Marches campaigns and their channels`.
+
 ## 0.6.0
 
 - With `map.style = "generated"`, an install without the `bedrock` extra (for example `camosur[openai]`) no longer fails to import the map tile module. Generating a tile still needs boto3; without it, the map publishes with plain tiles where none is cached, and a warning is logged.

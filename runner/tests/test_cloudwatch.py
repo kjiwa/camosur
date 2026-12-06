@@ -1,4 +1,7 @@
+import ast
 import logging
+import sys
+from pathlib import Path
 
 import pytest
 from botocore.exceptions import ClientError
@@ -10,6 +13,7 @@ from runner.cloudwatch import (
     MAX_BATCH_BYTES,
     MAX_MESSAGE,
     CloudWatchHandler,
+    RedactedFormatter,
     metric_publisher,
     ship_logs,
 )
@@ -72,6 +76,16 @@ def test_long_message_is_truncated(client):
     handler.handle(record("x" * (MAX_MESSAGE * 2)))
     handler.close()
     assert len(client.batches[0][2][0]["message"]) == MAX_MESSAGE
+
+
+def test_truncation_keeps_both_ends_of_a_long_message(client):
+    handler = handler_for(client)
+    handler.handle(record("first" + "x" * (MAX_MESSAGE * 2) + "last"))
+    handler.close()
+    message = client.batches[0][2][0]["message"]
+    assert len(message) == MAX_MESSAGE
+    assert message.startswith("INFO first") and message.endswith("last")
+    assert "\n...\n" in message
 
 
 def test_failed_put_is_retried_with_the_next_batch(client):
@@ -228,3 +242,152 @@ def test_metric_publisher_puts_the_named_metric_in_the_camosur_namespace():
             "MetricData": [{"MetricName": "SpendToday", "Value": 0.25}],
         },
     ]
+
+
+class First(Exception):
+    pass
+
+
+class Second(Exception):
+    pass
+
+
+def raise_chain(inner, outer):
+    try:
+        raise First(inner)
+    except First as error:
+        raise Second(outer) from error
+
+
+def caught(call, *args):
+    try:
+        call(*args)
+    except Exception:  # noqa: BLE001 - the test formats whatever was raised
+        return sys.exc_info()
+
+
+def failure(exc_info, stack_info=None):
+    return logging.LogRecord(
+        "brain",
+        logging.ERROR,
+        __file__,
+        1,
+        "failed",
+        None,
+        exc_info,
+        sinfo=stack_info,
+    )
+
+
+def qualified(kind):
+    return f"{kind.__module__}.{kind.__qualname__}"
+
+
+def test_redacted_tracebacks_keep_types_and_frames_without_messages():
+    made = failure(caught(raise_chain, "secret-a", "secret-b"))
+    plain = logging.Formatter().format(made)
+    cached = made.exc_text
+
+    text = RedactedFormatter().format(made)
+
+    assert "secret-a" not in text and "secret-b" not in text
+    assert text.index(qualified(First)) < text.index(qualified(Second))
+    assert 'File "' in text and "in raise_chain" in text
+    assert made.exc_text == cached
+    assert "secret-a" in plain and "secret-b" in cached
+
+
+def raise_while_handling(inner, outer):
+    try:
+        raise First(inner)
+    except First:
+        raise Second(outer)  # noqa: B904 - the implicit context is under test
+
+
+@pytest.mark.parametrize(
+    "raiser, phrase",
+    [
+        (raise_chain, "The above exception was the direct cause of the following"),
+        (raise_while_handling, "During handling of the above exception, another"),
+    ],
+)
+def test_redacted_tracebacks_have_the_interpreters_shape(raiser, phrase):
+    exc_info = caught(raiser, "secret-a", "secret-b")
+    plain = logging.Formatter().formatException(exc_info)
+    (joint,) = [line for line in plain.splitlines() if line.startswith(phrase)]
+
+    text = RedactedFormatter().formatException(exc_info)
+
+    header = "Traceback (most recent call last):\n  File "
+    inner, outer = text.split(f"\n\n{joint}\n\n")
+    assert inner.startswith(header) and inner.endswith(qualified(First))
+    assert outer.startswith(header) and outer.endswith(qualified(Second))
+
+
+def test_redaction_ends_on_a_cause_cycle_and_keeps_the_stack():
+    first, second = First("secret-a"), Second("secret-b")
+    first.__cause__, second.__cause__ = second, first
+    made = failure((Second, second, None), stack_info="Stack (kept)")
+
+    text = RedactedFormatter().format(made)
+
+    assert "secret-" not in text
+    assert text.count(qualified(First)) == text.count(qualified(Second)) == 1
+    assert text.endswith("Stack (kept)")
+
+
+def test_redaction_drops_the_messages_inside_an_exception_group():
+    group = ExceptionGroup("secret-group", [First("secret-a")])
+
+    text = RedactedFormatter().format(failure((ExceptionGroup, group, None)))
+
+    assert "secret-" not in text
+    assert "builtins.ExceptionGroup" in text
+
+
+def test_shipped_records_are_redacted():
+    shipper = ship_logs(FakeLogs(), "/x/logs", "relay")
+    detach("relay", shipper)
+    assert isinstance(shipper.formatter, RedactedFormatter)
+
+
+LOG_METHODS = {"debug", "info", "warning", "error", "exception", "critical", "log"}
+# The server's ERROR reason is the diagnostic the line exists to carry.
+ALLOWED = {("relay/supervisor.py", "session ended network=%s error=%s detail=%s")}
+
+
+def mentions(node, name):
+    if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "type":
+        return False
+    if isinstance(node, ast.Name) and node.id == name:
+        return True
+    return any(mentions(child, name) for child in ast.iter_child_nodes(node))
+
+
+def logs_the_exception(call, name):
+    return (
+        isinstance(call, ast.Call)
+        and getattr(call.func, "attr", None) in LOG_METHODS
+        and any(mentions(passed, name) for passed in [*call.args, *call.keywords])
+    )
+
+
+def test_the_scan_sees_the_generic_log_method():
+    call = ast.parse('LOG.log(10, "%s", error)').body[0].value
+    assert logs_the_exception(call, "error")
+
+
+def test_no_log_call_passes_a_caught_exception():
+    """Does not follow values assigned from the exception."""
+    root = Path(__file__).resolve().parents[2]
+    found = {
+        (path.relative_to(root).as_posix(), getattr(call.args[0], "value", None))
+        for package in ("brain", "camosur", "relay", "runner", "shared")
+        for path in (root / package).rglob("*.py")
+        for handler in ast.walk(ast.parse(path.read_text()))
+        if isinstance(handler, ast.ExceptHandler) and handler.name
+        for statement in handler.body
+        for call in ast.walk(statement)
+        if logs_the_exception(call, handler.name)
+    }
+    assert found - ALLOWED == set()

@@ -285,7 +285,7 @@ def lookup(
         OSError,
         RuntimeError,
     ) as err:
-        LOG.warning("weather_lookup_failed query=%r error=%s", query, err)
+        LOG.warning("weather_lookup_failed error=%s", type(err).__name__)
         return WeatherFact("unavailable", query)
 
 
