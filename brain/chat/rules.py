@@ -22,6 +22,7 @@ class Situation:
     held: bool
     queued: bool
     engaged: bool
+    landed: bool
     audience: str
     others: int
     room_question: bool
@@ -63,6 +64,11 @@ TURN = (
     Rule("quiet", "the level is 0", lambda s: not s.level.chime),
     Rule("queued", "camosur's own lines wait to be sent", lambda s: s.queued),
     Rule(
+        "ignored",
+        "camosur spoke this session within the thread window and no line for it has followed: do not roll",
+        lambda s: s.engaged and not s.landed,
+    ),
+    Rule(
         "other",
         "the newest line is for another nick: roll the level's chime-in chance",
         lambda s: s.audience == OTHER,
@@ -70,8 +76,8 @@ TURN = (
     ),
     Rule(
         "engaged",
-        "camosur spoke this session within the thread window and the newest line is for the room: roll the level's engaged chance",
-        lambda s: s.engaged and s.audience == ROOM,
+        "camosur spoke this session within the thread window, a line for it followed and the newest line is for the room: roll the level's engaged chance",
+        lambda s: s.engaged and s.landed and s.audience == ROOM,
         lambda s: s.level.engaged,
     ),
     Rule(

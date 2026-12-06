@@ -4,7 +4,7 @@ import re
 from collections.abc import Callable
 
 from brain.chat import chattiness
-from brain.chat.attendance import can_summon, engaged, is_here, summon
+from brain.chat.attendance import can_summon, engaged, is_here, landed, summon
 from brain.chat.log import Turn, log_turn
 from brain.chat.marks import CAUGHT_UP, done
 from brain.chat.reply import answer
@@ -60,6 +60,7 @@ def situate(session: Session, heard: list[Heard]) -> Situation:
         held=session.held,
         queued=session.queued,
         engaged=engaged(session),
+        landed=landed(session),
         audience=audiences[-1] if audiences else ROOM,
         others=audiences.count(OTHER),
         room_question=bool(heard) and room_question(session, heard[-1].event),

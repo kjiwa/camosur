@@ -448,7 +448,7 @@ def test_a_conversation_camosur_joined_gets_a_turn_for_every_batch(
         },
     )
     app.rng.value = 0.0
-    feed.line(PK, "camosur", "hello", ago=60, own=True)
+    feed.line(PK, "camosur", "hello", ago=1500, own=True)
 
     deliver(app, feed.line(PK, BOB, "so you work at a bakery?"))
 
@@ -532,7 +532,7 @@ def test_a_burst_by_one_person_naming_no_one_draws_one_room_roll(
 def test_a_line_for_another_nick_rolls_the_plain_chime_with_a_cue(
     app, session, feed, bedrock, caplog, roll, calls
 ):
-    feed.line(PK, "camosur", "hello", ago=60, own=True)
+    feed.line(PK, "camosur", "hello", ago=1500, own=True)
     feed.line(PK, ALICE, "morning", ago=50)
     app.rng.value = roll
 
@@ -607,14 +607,14 @@ def test_an_unaddressed_batch_with_a_queued_line_is_queued_with_no_call(
 def test_a_line_queued_for_another_target_does_not_count(
     app, session, feed, bedrock, caplog
 ):
-    feed.line(PK, "camosur", "hello", ago=60, own=True)
+    feed.line(PK, "camosur", "hello", ago=1500, own=True)
     queue_line(app, "hi there", target="alice")
     app.rng.value = 0.0
 
     deliver(app, feed.line(PK, BOB, STATEMENT))
 
     assert len(bedrock.calls) == 1
-    assert "action=engaged chance=0.70 said=1\n" in logged(caplog)
+    assert "action=unprompted chance=0.30 said=1\n" in logged(caplog)
 
 
 def conversation_block(call):
@@ -663,7 +663,7 @@ def test_an_ambient_draft_repeating_an_own_line_queues_nothing_and_is_not_redraf
     app, session, feed, bedrock, db, caplog
 ):
     caplog.set_level("INFO")
-    feed.line(PK, "camosur", "hello", ago=60, own=True)
+    feed.line(PK, "camosur", "hello", ago=1500, own=True)
     app.rng.value = 0.0
     bedrock.text = "hello"
 
