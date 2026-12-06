@@ -12,6 +12,10 @@ on:
       - 'brain/**'
       - 'runner/**'
       - 'requirements-dev.txt'
+      - 'requirements-release.txt'
+      - 'README.md'
+      - 'LICENSE'
+      - 'NOTICE'
       - '.github/workflows/python.yml'
       - 'pyproject.toml'
   push:
@@ -24,6 +28,10 @@ on:
       - 'brain/**'
       - 'runner/**'
       - 'requirements-dev.txt'
+      - 'requirements-release.txt'
+      - 'README.md'
+      - 'LICENSE'
+      - 'NOTICE'
       - '.github/workflows/python.yml'
       - 'pyproject.toml'
   workflow_dispatch:
@@ -50,3 +58,4 @@ jobs:
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
       - run: pytest
+      - run: sh scripts/ci-wheel.sh

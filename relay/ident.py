@@ -73,8 +73,7 @@ class IdentServer:
                 self.answer_ident, None, self.port, limit=IDENT_LINE_MAX
             )
         except OSError as error:
-            # relay.json can reach an instance whose unit predates the
-            # capability that allows binding the port.
+            # The port is privileged and may be taken; the relay runs without ident.
             LOG.warning("ident unavailable error=%s", type(error).__name__)
 
     def close(self) -> None:
