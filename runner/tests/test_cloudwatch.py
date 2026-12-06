@@ -78,6 +78,16 @@ def test_long_message_is_truncated(client):
     assert len(client.batches[0][2][0]["message"]) == MAX_MESSAGE
 
 
+def test_truncation_keeps_both_ends_of_a_long_message(client):
+    handler = handler_for(client)
+    handler.handle(record("first" + "x" * (MAX_MESSAGE * 2) + "last"))
+    handler.close()
+    message = client.batches[0][2][0]["message"]
+    assert len(message) == MAX_MESSAGE
+    assert message.startswith("INFO first") and message.endswith("last")
+    assert "\n...\n" in message
+
+
 def test_failed_put_is_retried_with_the_next_batch(client):
     client.fail = 1
     handler = handler_for(client)
@@ -287,6 +297,33 @@ def test_redacted_tracebacks_keep_types_and_frames_without_messages():
     assert "secret-a" in plain and "secret-b" in cached
 
 
+def raise_while_handling(inner, outer):
+    try:
+        raise First(inner)
+    except First:
+        raise Second(outer)  # noqa: B904 - the implicit context is under test
+
+
+@pytest.mark.parametrize(
+    "raiser, phrase",
+    [
+        (raise_chain, "The above exception was the direct cause of the following"),
+        (raise_while_handling, "During handling of the above exception, another"),
+    ],
+)
+def test_redacted_tracebacks_have_the_interpreters_shape(raiser, phrase):
+    exc_info = caught(raiser, "secret-a", "secret-b")
+    plain = logging.Formatter().formatException(exc_info)
+    (joint,) = [line for line in plain.splitlines() if line.startswith(phrase)]
+
+    text = RedactedFormatter().formatException(exc_info)
+
+    header = "Traceback (most recent call last):\n  File "
+    inner, outer = text.split(f"\n\n{joint}\n\n")
+    assert inner.startswith(header) and inner.endswith(qualified(First))
+    assert outer.startswith(header) and outer.endswith(qualified(Second))
+
+
 def test_redaction_ends_on_a_cause_cycle_and_keeps_the_stack():
     first, second = First("secret-a"), Second("secret-b")
     first.__cause__, second.__cause__ = second, first
@@ -314,7 +351,7 @@ def test_shipped_records_are_redacted():
     assert isinstance(shipper.formatter, RedactedFormatter)
 
 
-LOG_METHODS = {"debug", "info", "warning", "error", "exception", "critical"}
+LOG_METHODS = {"debug", "info", "warning", "error", "exception", "critical", "log"}
 # The server's ERROR reason is the diagnostic the line exists to carry.
 ALLOWED = {("relay/supervisor.py", "session ended network=%s error=%s detail=%s")}
 
@@ -335,7 +372,13 @@ def logs_the_exception(call, name):
     )
 
 
+def test_the_scan_sees_the_generic_log_method():
+    call = ast.parse('LOG.log(10, "%s", error)').body[0].value
+    assert logs_the_exception(call, "error")
+
+
 def test_no_log_call_passes_a_caught_exception():
+    """Does not follow values assigned from the exception."""
     root = Path(__file__).resolve().parents[2]
     found = {
         (path.relative_to(root).as_posix(), getattr(call.args[0], "value", None))

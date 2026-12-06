@@ -181,6 +181,17 @@ def test_lookup_handles_fetch_and_json_errors():
     assert lookup("Seattle", **_caches(), fetch_fn=bad_json).status == "unavailable"
 
 
+def test_a_failed_lookup_logs_neither_the_query_nor_the_exception_text(caplog):
+    def boom(url, **kwargs):
+        raise fetch.FetchError("secret-detail")
+
+    lookup("Graceville", **_caches(), fetch_fn=boom)
+
+    (logged,) = [r for r in caplog.records if "weather_lookup" in r.getMessage()]
+    assert logged.getMessage() == "weather_lookup_failed error=FetchError"
+    assert "Graceville" not in caplog.text and "secret-detail" not in caplog.text
+
+
 def test_lookup_uses_proxy_when_configured():
     seen_requests = []
 
