@@ -2,7 +2,7 @@
 
 ## 0.6.2
 
-- Every failed model call logs one `converse result=error error=<type>` warning from the `brain.llm` logger, whichever feature made the call. The exception message is not logged. A denied call logs nothing.
+- Every failed model call logs one `converse result=error error=<type>` warning, plus `code=<AWS error code>` when the error carries one, from the `brain.llm` logger, whichever feature made the call. The exception message is not logged. A denied call logs nothing.
 
 ## 0.6.1
 

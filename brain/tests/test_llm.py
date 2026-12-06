@@ -123,16 +123,23 @@ def test_other_errors_propagate(bedrock):
         llm.converse(ROUTE, "s", [])
 
 
-def test_failed_call_logs_one_line_with_the_type_only(bedrock, caplog):
-    bedrock.error = _error("ThrottlingException")
+def test_failed_call_logs_one_line_with_the_type_and_code_only(bedrock, caplog):
+    bedrock.error = ClientError(
+        {"Error": {"Code": "ThrottlingException", "Message": "quoted chat line"}},
+        "Converse",
+    )
     with caplog.at_level("WARNING", logger="brain.llm"):
         with pytest.raises(ClientError):
             llm.converse(ROUTE, "s", [])
 
     assert [(r.name, r.levelname, r.getMessage()) for r in caplog.records] == [
-        ("brain.llm", "WARNING", "converse result=error error=ClientError")
+        (
+            "brain.llm",
+            "WARNING",
+            "converse result=error error=ClientError code=ThrottlingException",
+        )
     ]
-    assert "Throttling" not in caplog.text
+    assert "quoted chat line" not in caplog.text
     assert caplog.records[0].exc_info is None
 
 
