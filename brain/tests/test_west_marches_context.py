@@ -262,3 +262,24 @@ def test_the_gm_writes_two_short_lines_and_leaves_rolls_and_numbers_to_the_code(
     assert "what to roll" not in system
     _, (opening,) = context.build_opening(persona, make(), "Oakby", [])
     assert f"up to {context.OPENING_LINES} short lines" in opening["content"]
+
+
+def test_what_code_did_this_turn_heads_the_message_and_is_not_to_be_redone(persona):
+    _, (message,) = context.build(
+        persona,
+        make(),
+        HEARD,
+        TALK,
+        "camosur",
+        done=["Result: moved sw to -1,2 (a ridge)"],
+    )
+    text = message["content"]
+    assert "Done by code this turn, before you answer:" in text
+    assert "- Result: moved sw to -1,2 (a ridge)" in text
+    assert "do not repeat or retry it" in text
+    assert text.index("Done by code") < text.index("Table talk:")
+    assert "Done by code" not in build(make(), persona)[1][0]["content"]
+
+
+def test_the_rules_say_what_code_did_is_done_and_a_refusal_is_not_restated():
+    assert "never restate a refusal" in context.RULES

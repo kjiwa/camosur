@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1
+
+- The GM is told what code did before it plays. A `Done by code this turn, before you answer:` section of the prompt lists the results of the code's move and death saves, with the instruction to narrate them from the party's place and not repeat or retry them, and the `move` tool is not offered on any call of a turn in which code moved the party. Before, the model was never told the move had happened, called `move`, was refused (`party already moved this turn`), and narrated the refusal, the wrong hex, or a wait for the turn to pass.
+- `brain.west_marches.context.build` takes `done`, and `gm._ask` takes the tool specs to offer.
+
 ## 0.9.0
 
 - The campaign page HTML is published with `Cache-Control: no-cache`, and an open page checks for a newer copy every 15 s while visible and swaps in the cards. Before, every file was `public, max-age=60` at CloudFront and again in the browser, so the map trailed play by one to two minutes or more.
