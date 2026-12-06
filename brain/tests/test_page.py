@@ -7,7 +7,16 @@ from pathlib import Path
 import pytest
 
 from brain.tests.commands_support import CONFIG
-from brain.west_marches import emblems, hexmap, maps, mapsvg, page, tools, town
+from brain.west_marches import (
+    assets,
+    emblems,
+    hexmap,
+    maps,
+    mapsvg,
+    page,
+    tools,
+    town,
+)
 from brain.west_marches.characters import build
 from brain.west_marches.expedition import ACTIVE, DONE, Expedition
 from brain.west_marches.srd import SRD_DIR
@@ -233,16 +242,20 @@ def test_every_monster_type_has_an_emblem():
         m["type"] for m in json.loads((SRD_DIR / "monsters.json").read_text()).values()
     }
     assert types <= set(emblems.TYPE_EMBLEMS)
-    assert set(emblems.TYPE_EMBLEMS.values()) == set(emblems.SHAPES)
-    assert len(emblems.SHAPES) == 5
+    sprite = assets.text("emblems.svg")
+    symbols = re.findall(r'<symbol id="emblem-([\w-]+)"', sprite)
+    assert set(emblems.TYPE_EMBLEMS.values()) == set(symbols)
+    assert len(symbols) == 5
+    assert "<text" not in sprite
     for monster_type in types:
         svg = emblems.emblem(monster_type)
         assert 'aria-hidden="true"' in svg
-        assert "<text" not in svg
+        assert f'href="#emblem-{emblems.TYPE_EMBLEMS[monster_type]}"' in svg
 
 
 def test_every_foe_is_named_in_text_beside_its_emblem(combat):
     html = page.render_page(combat)
+    assert html.count(assets.text("emblems.svg")) == 1
     for foe in combat.current.foes:
         assert f"<h3>{foe.name}</h3>" in html
 
@@ -251,25 +264,21 @@ def test_page_is_self_contained(combat):
     html = page.render_page(combat)
     assert not re.search(r"""(src|href)=["']https?:""", html)
     assert "<link" not in html
-    assert page._asset("page.css") in html
-    assert page._asset("page.js") in html
+    assert assets.text("page.css") in html
+    assert assets.text("page.js") in html
     assert "http-equiv" not in html
 
 
 def test_assets_hold_no_python_templating():
-    for name in ("page.css", "page.js"):
-        assert "{{" not in page._asset(name)
-        assert "{%" not in page._asset(name)
+    for path in assets.ASSETS.iterdir():
+        assert "{{" not in assets.text(path.name), path.name
+        assert "{%" not in assets.text(path.name), path.name
 
 
 def test_wheel_ships_the_assets():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text())
     globs = data["tool"]["setuptools"]["package-data"]["brain"]
-    assert {
-        "west_marches/page.css",
-        "west_marches/page.js",
-        "west_marches/srd/*.json",
-    } <= set(globs)
+    assert {"west_marches/web/*", "west_marches/srd/*.json"} <= set(globs)
 
 
 SHOWN_CHANGES = {
@@ -337,7 +346,7 @@ def test_fingerprint_ignores_the_seed_beyond_what_the_board_shows(store, monkeyp
     assert maps._fingerprint(_snapshot(store, 2), "plain", {}) == first
 
 
-CSS = (ROOT / "brain/west_marches/page.css").read_text()
+CSS = (ROOT / "brain/west_marches/web/page.css").read_text()
 
 
 def _tokens(selector: str) -> dict[str, str]:
