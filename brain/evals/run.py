@@ -61,12 +61,12 @@ def run_case(
     temperature = _temperature(case)
     started = clock()
     try:
-        stop = _stop_check(case, guard_route, converse)
-        system, messages = case_module.prompt(case, persona, stopped=bool(stop.verdict))
         if case.turns > 1:
             return _run_variety(
                 case, route, persona, temperature, converse, clock, guard_route, started
             )
+        stop = _stop_check(case, guard_route, converse)
+        system, messages = case_module.prompt(case, persona, stopped=bool(stop.verdict))
         answer = _answer(case, route, system, messages, temperature, converse)
         review = _review(case, answer.text, guard_route, converse)
     except Exception as error:  # noqa: BLE001 - any failure is a recorded result

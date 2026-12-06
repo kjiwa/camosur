@@ -366,7 +366,7 @@ def test_a_stop_check_that_says_yes_marks_the_line_and_leads_the_reply(app, feed
         app, feed, ["YES", "alright, alright", "KEEP"], directed=True
     )
 
-    assert session.hushed_at == asked["sk"]
+    assert session.hushed_at is None
     assert app.store.pk_state(PK)["hushed"]["sk"] == asked["sk"]
     assert context.STOPPED in model.calls[1][2][0]["content"]
 

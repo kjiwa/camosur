@@ -122,6 +122,7 @@ def converse(
     out = shared.converse(session, output, system, messages, scene)
     if session.hushed_at is not None:
         mark_hushed(session, session.hushed_at)
+        session.hushed_at = None
     if out is not None:
         mark_asked(session, out)
         if out:

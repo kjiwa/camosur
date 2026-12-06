@@ -58,6 +58,7 @@ def situate(session: Session, heard: list[Heard]) -> Situation:
     here = is_here(session)
     addressed = len(_for_self(session, heard))
     audiences = [_audience(session, h.event).kind for h in heard]
+    is_engaged = engaged(session)
     return Situation(
         here=here,
         addressed=addressed,
@@ -66,8 +67,8 @@ def situate(session: Session, heard: list[Heard]) -> Situation:
         can_summon=here or can_summon(session),
         held=session.held,
         queued=session.queued,
-        engaged=engaged(session),
-        landed=landed(session),
+        engaged=is_engaged,
+        landed=is_engaged and landed(session),
         hushed=hushed(session),
         audience=audiences[-1] if audiences else ROOM,
         others=audiences.count(OTHER),
