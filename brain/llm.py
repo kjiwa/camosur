@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
@@ -13,6 +14,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 if TYPE_CHECKING:
     from brain.config import Route
 
+LOG = logging.getLogger(__name__)
 TEMPERATURE = 0.8
 REASONING = re.compile(r"<thinking>.*?(?:</thinking>|\Z)", re.DOTALL | re.IGNORECASE)
 FILTERED_STOPS = frozenset({"content_filtered", "guardrail_intervened"})
@@ -119,7 +121,19 @@ def converse(
 ) -> Reply:
     if _model is None:
         raise RuntimeError("no chat model: call llm.use(...) first")
-    return _model.complete(route, system, messages, temperature, tools)
+    try:
+        return _model.complete(route, system, messages, temperature, tools)
+    except Denied:
+        raise
+    except Exception as error:
+        kind, code = type(error).__name__, _code(error)
+        LOG.warning("converse result=error error=%s%s", kind, code)
+        raise
+
+
+def _code(error: Exception) -> str:
+    code = getattr(error, "response", {}).get("Error", {}).get("Code")
+    return f" code={code}" if code else ""
 
 
 class ConverseChatModel:

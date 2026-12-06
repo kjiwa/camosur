@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2
+
+- Every failed model call logs one `converse result=error error=<type>` warning, plus `code=<AWS error code>` when the error carries one, from the `brain.llm` logger, whichever feature made the call. The exception message is not logged. A denied call logs nothing.
+
 ## 0.6.1
 
 - Tracebacks shipped to CloudWatch no longer carry exception messages, which can quote what a model was sent. Each exception, chained causes and contexts included, keeps its type and frames. The exceptions inside an `ExceptionGroup` are omitted. Log message arguments are shipped as before, and stderr is unchanged.

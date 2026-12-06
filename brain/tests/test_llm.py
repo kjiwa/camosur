@@ -123,6 +123,35 @@ def test_other_errors_propagate(bedrock):
         llm.converse(ROUTE, "s", [])
 
 
+def test_failed_call_logs_one_line_with_the_type_and_code_only(bedrock, caplog):
+    bedrock.error = ClientError(
+        {"Error": {"Code": "ThrottlingException", "Message": "quoted chat line"}},
+        "Converse",
+    )
+    with caplog.at_level("WARNING", logger="brain.llm"):
+        with pytest.raises(ClientError):
+            llm.converse(ROUTE, "s", [])
+
+    assert [(r.name, r.levelname, r.getMessage()) for r in caplog.records] == [
+        (
+            "brain.llm",
+            "WARNING",
+            "converse result=error error=ClientError code=ThrottlingException",
+        )
+    ]
+    assert "quoted chat line" not in caplog.text
+    assert caplog.records[0].exc_info is None
+
+
+def test_denied_call_logs_nothing(bedrock, caplog):
+    bedrock.error = _error("AccessDeniedException")
+    with caplog.at_level("DEBUG", logger="brain.llm"):
+        with pytest.raises(llm.Denied):
+            llm.converse(ROUTE, "s", [])
+
+    assert caplog.records == []
+
+
 def test_converse_without_a_client_names_the_missing_setup(monkeypatch):
     monkeypatch.setattr(llm, "_model", None)
 
