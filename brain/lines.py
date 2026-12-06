@@ -178,8 +178,8 @@ def _invites(text: str, nick: str) -> bool:
 
 def _live(event: dict, humans: list[dict], link: _Link, rhythm: "Rhythm") -> bool:
     """True when the anchor is within the thread window of `event` (extended to 1 h for
-    an adjacent reply to camosur with no human line between) and at most `rhythm.thread_lines`
-    human lines by others fall between the naming line and it."""
+    an adjacent reply to camosur) and at most `rhythm.thread_lines` human lines by others
+    fall between the naming line and it; a line for camosur allows none."""
     author = nick_of(event["source"])
     age = epoch_of(event["sk"]) - epoch_of(link.anchor["sk"])
     between = sum(
@@ -194,10 +194,11 @@ def _live(event: dict, humans: list[dict], link: _Link, rhythm: "Rhythm") -> boo
         and not _targets_author(e, author)
         for e in humans
     )
+    if link.target.kind == SELF and between:
+        return False
     adjacent_self = (
         link.target.kind == SELF
         and bool(link.naming.get("self"))
-        and between == 0
         and not later_other_self
     )
     window = (
