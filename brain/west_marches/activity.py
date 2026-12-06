@@ -290,20 +290,4 @@ class WestMarches:
         maps.publish_all(app, state)
 
 
-def _party_action_lines(session: Session, heard: list[Heard]) -> list[Heard]:
-    """Unanswered `!dnd <action>` lines from certain identities in the active party."""
-    campaign = campaign_store(session.store).campaign_at(session.pk)
-    exp = gm.active(session.store, campaign) if campaign else None
-    if exp is None:
-        return []
-    actions = []
-    for h in heard:
-        body = _strip_dnd(h.event.get("text", ""))
-        if _is_dnd_command(body):
-            continue
-        if h.who.confidence == identity.CERTAIN and h.who.handle in exp.party:
-            actions.append(Heard({**h.event, "text": body}, h.who))
-    return actions
-
-
 WEST_MARCHES = WestMarches()

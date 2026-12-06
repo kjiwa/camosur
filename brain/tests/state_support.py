@@ -1,8 +1,13 @@
-from shared.migrate import (
-    BUDGET_FIELDS,
-    PK_MAP_FIELDS,
-    PRESENCE_FIELDS,
-    RUNTIME_FIELDS,
+RUNTIME_FIELDS = ("served", "reflected_night", "claim_hash", "owner_handle")
+BUDGET_FIELDS = ("hard_until", "signed_off")
+PRESENCE_FIELDS = ("here", "until", "window_end", "rested_until", "since")
+PK_MAP_FIELDS = (
+    "answered",
+    "opened",
+    "caught_up",
+    "signoff_pending",
+    "rhythm",
+    "reflected",
 )
 
 

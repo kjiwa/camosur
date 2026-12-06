@@ -42,21 +42,6 @@ def test_effective_realname_disclosure_on_and_auto():
         runner_config.effective_realname("wren", "off")
 
 
-def test_from_url_uses_detected_model_and_disclosure_on(tmp_path):
-    spec = runner_config.from_url(
-        "irc://127.0.0.1:6667/#test",
-        probes=runner_config.Probes(env={"ANTHROPIC_API_KEY": "sk-ant"}),
-        db=str(tmp_path / "c.db"),
-    )
-    net = spec.relay.networks["127"]
-    assert net.ports == {"127.0.0.1": 6667}
-    assert net.tls == {"127.0.0.1": False}
-    assert "AI bot - https://camosur.com" in net.realname
-    assert spec.brain.routes["banter"].model_id == "anthropic:claude-haiku-4-5"
-    assert spec.channels == {"127": ("#test",)}
-    assert spec.seed_default_schedule is True
-
-
 def test_from_urls_supports_multiple_networks_and_merges_same_network(tmp_path):
     spec = runner_config.from_urls(
         [

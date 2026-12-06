@@ -289,16 +289,9 @@ async def run(
 
 
 async def serve(options: argparse.Namespace) -> int:
-    from shared.migrate import migrate
-
     spec = resolve_spec(options)
     db = Db(spec.db_path if spec else options.db)
     if spec:
-        migrate(
-            db,
-            networks=tuple(spec.brain.networks),
-            default_network=spec.brain.default_network,
-        )
         seed_startup(
             db,
             spec.channels,
@@ -320,16 +313,6 @@ async def serve(options: argparse.Namespace) -> int:
         )
         app, shipper = load_app(brain_target, db, persona_path=persona_target)
         shippers.append(shipper)
-    if not spec:
-        nets: tuple[str, ...] = ()
-        default_net = "efnet"
-        if app is not None and hasattr(app, "config"):
-            nets = tuple(app.config.networks)
-            default_net = app.config.default_network
-        elif relay is not None:
-            nets = tuple(relay.config.networks)
-            default_net = next(iter(nets), "efnet")
-        migrate(db, networks=nets, default_network=default_net)
     if app is not None and hasattr(app, "config"):
         ensure_claim_code(BrainStore(db), app.config)
     stop = relay.stop if relay else asyncio.Event()

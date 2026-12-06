@@ -56,21 +56,6 @@ def _require_list(
     return tuple(out)
 
 
-def _reject_legacy(raw: dict, errors: list[str]) -> None:
-    if "sheet" in raw:
-        errors.append(
-            "legacy [sheet] section is not supported; move its fields to the top level"
-        )
-        if isinstance(raw["sheet"], dict) and "people" in raw["sheet"]:
-            errors.append(
-                "legacy [sheet.people] is not supported; use `/msg <bot> directive add <handle> <text>` instead"
-            )
-    if "people" in raw:
-        errors.append(
-            "[people] is not supported in persona.toml; use `/msg <bot> directive add <handle> <text>` instead"
-        )
-
-
 def _parse_lines(
     lines: object, errors: list[str]
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -144,8 +129,7 @@ class Persona:
             raise ValueError(f"{target}: invalid TOML ({err})") from err
 
         errors: list[str] = []
-        _reject_legacy(raw, errors)
-        for key in sorted(set(raw) - PERSONA_KEYS - {"sheet", "people"}):
+        for key in sorted(set(raw) - PERSONA_KEYS):
             errors.append(f"unknown key {key!r}")
 
         name = _require_str(raw, "name", errors)

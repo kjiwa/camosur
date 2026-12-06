@@ -176,10 +176,6 @@ class Db:
             ).fetchall()
         return [_item(row) for row in rows]
 
-    def is_empty(self) -> bool:
-        with self.lock:
-            return self.conn.execute("SELECT 1 FROM items LIMIT 1").fetchone() is None
-
     def purge_expired(self, now: float) -> int:
         with self.lock:
             cursor = self.conn.execute(

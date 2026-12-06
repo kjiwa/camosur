@@ -52,13 +52,6 @@ def test_update_sets_and_removes_fields_in_place():
     assert db.get("p", "s") == {"pk": "p", "sk": "s", "keep": 1, "new": 3}
 
 
-def test_is_empty_follows_the_items():
-    db = Db()
-    assert db.is_empty()
-    db.put("p", "s", {})
-    assert not db.is_empty()
-
-
 def test_purge_removes_only_items_past_their_expiry():
     db = Db()
     db.put("p", "old", {"expires": 100})

@@ -196,9 +196,6 @@ class CommandRegistry:
             c.noun == noun or (not c.verb and noun in c.aliases) for c in self.commands
         )
 
-    def player_nouns(self) -> set[str]:
-        return {c.noun for c in self.commands if c.audience != OWNER}
-
     def lookup(self, text: str, audience: str = OWNER) -> tuple[Command, str]:
         """The command `text` names for the audience, and the text after it."""
         noun, rest = _split(text)

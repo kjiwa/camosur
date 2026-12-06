@@ -2,6 +2,7 @@ import pytest
 
 from brain.app import ignore
 from brain.config import Config, MapConfig
+from brain.tests.west_marches_support import discover_hex
 from runner.maps import map_publisher
 
 
@@ -165,13 +166,14 @@ def test_worker_publishes_map_only_when_public_state_changes(db):
     assert len(published) == 1
 
     # Adding a hex note does NOT republish
-    gs.discover_hex(
-        "west", 1, 0, {"terrain": "F", "feature": "ruins", "stage": 0, "notes": []}
+    discover_hex(
+        gs, "west", 1, 0, {"terrain": "F", "feature": "ruins", "stage": 0, "notes": []}
     )
     publish_all(app, state)
     assert len(published) == 2
 
-    gs.discover_hex(
+    discover_hex(
+        gs,
         "west",
         1,
         0,

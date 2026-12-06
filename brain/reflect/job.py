@@ -146,19 +146,6 @@ def chat_lines(app: App, pk: str, events: list[dict]) -> list[dict]:
     ]
 
 
-def human_lines(app: App, pk: str, events: list[dict]) -> list[dict]:
-    """Chat lines from people; owner DM lines and non-chat activities are excluded."""
-    network = split_pk(pk)[0]
-    active = app.store.active_nick(network)
-    extra = (active,) if active else ()
-    return [
-        e
-        for e in chat_lines(app, pk, events)
-        if "!" in e.get("source", "")
-        and not is_own(e, app.config, network, extra_nicks=extra)
-    ]
-
-
 def open_night(
     app: App, pk: str, lines: list[dict], chat: list[dict] | None = None
 ) -> Night:

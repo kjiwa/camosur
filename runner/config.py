@@ -335,27 +335,6 @@ def from_urls(
     return _run_spec(settings, networks, {}, persona, p_path, db)
 
 
-def from_url(
-    url: str,
-    *,
-    persona_path: str | Path | None = None,
-    model: str | None = None,
-    nick: str | None = None,
-    fingerprint: str | None = None,
-    db: str = "camosur.db",
-    probes: Probes = LIVE_PROBES,
-) -> RunSpec:
-    return from_urls(
-        [url],
-        persona_path=persona_path,
-        model=model,
-        nick=nick,
-        fingerprint=fingerprint,
-        db=db,
-        probes=probes,
-    )
-
-
 def _parse_server(entry) -> dict:
     if isinstance(entry, str):
         host, sep, raw_port = entry.rpartition(":")

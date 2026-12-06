@@ -195,9 +195,6 @@ class CampaignStore(Base):
             for item in items
         }
 
-    def discover_hex(self, campaign: str, q: int, r: int, item: dict) -> bool:
-        return self.db.put_new(campaign_pk(campaign), f"{HEX_PREFIX}{q},{r}", item)
-
     def put_hex(self, campaign: str, q: int, r: int, item: dict) -> None:
         self.db.put(campaign_pk(campaign), f"{HEX_PREFIX}{q},{r}", item)
 
