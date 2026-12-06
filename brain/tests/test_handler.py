@@ -1954,9 +1954,7 @@ def test_failed_claim_attempts_are_rate_limited(
     app, here, feed, bedrock, db, store, persona, clock
 ):
     from brain import identity
-    from brain.turn.owner import reset_claim_limits
 
-    reset_claim_limits()
     unowned = App(
         Config(
             timezone="America/Los_Angeles",

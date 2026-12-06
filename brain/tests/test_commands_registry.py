@@ -258,3 +258,37 @@ def test_registry_hidden_and_aliases(store):
     assert res.lines == ["!test item show: show item"]
     res_all = run_in(reg, store, CONFIG, LOCAL, "help", sender="alice")
     assert all("secret" not in line for line in res_all.lines)
+
+
+def _activity_commands_on_a_new_registry():
+    from brain.chat.commands import register_owner_commands as register_chat
+    from brain.commands.registry import CommandRegistry
+    from brain.west_marches.commands import register_owner_commands as register_games
+
+    registry = CommandRegistry()
+    register_chat(registry)
+    register_games(registry)
+    register_games(registry)
+    return registry
+
+
+def _assert_has_activity_commands(registry):
+    for noun in ("directive", "schedule", "presence", "flag"):
+        assert registry.sections.get(noun) == "Chat"
+    assert [c.verb for c in registry.commands if c.noun == "campaign"].count(
+        "list"
+    ) == 1
+
+
+def test_each_registry_gets_the_activity_commands():
+    first = _activity_commands_on_a_new_registry()
+    second = _activity_commands_on_a_new_registry()
+    _assert_has_activity_commands(first)
+    _assert_has_activity_commands(second)
+
+
+def test_a_registry_built_after_one_is_collected_gets_the_activity_commands():
+    for _ in range(20):
+        registry = _activity_commands_on_a_new_registry()
+        _assert_has_activity_commands(registry)
+        del registry

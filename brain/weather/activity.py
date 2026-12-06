@@ -34,7 +34,10 @@ WEATHER = LookupActivity(
         prefix=WEATHER_PREFIX,
         parse=parse_weather,
         lookup=lambda session, sender_nick, query: lookup(
-            query, proxy=session.app.weather_proxy
+            query,
+            geocode_cache=session.app.geocode_cache,
+            forecast_cache=session.app.forecast_cache,
+            proxy=session.app.weather_proxy,
         ),
         rules=WEATHER_RULES,
         temperature=WEATHER_TEMPERATURE,

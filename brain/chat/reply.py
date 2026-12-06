@@ -95,7 +95,7 @@ def converse(
     transcript = transcript_for(session, last)
     people = build_people(session, transcript)
     resolved_titles = (
-        titles.for_events(focus)
+        titles.for_events(focus, cache=session.app.title_cache)
         if focus
         and cue != context.FAREWELL
         and session.app.config.link_titles_for(session.network)

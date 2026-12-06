@@ -119,6 +119,14 @@ class CommandRegistry:
         self.commands: list[Command] = []
         self.nouns: dict[str, str] = {}
         self.sections: dict[str, str] = {}
+        self._registered: set[str] = set()
+
+    def register_once(self, key: str, register: Callable[[], None]) -> None:
+        """Runs `register` the first time this registry sees `key`."""
+        if key in self._registered:
+            return
+        self._registered.add(key)
+        register()
 
     def help_cmd(self) -> str:
         return f"{self.prefix} help".strip()

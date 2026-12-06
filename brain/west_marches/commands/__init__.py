@@ -13,16 +13,13 @@ if TYPE_CHECKING:
 DND_REGISTRY = CommandRegistry(prefix="!dnd")
 GUEST = "(guest)"
 
-_CHANNEL_REGISTERED = False
-_OWNER_REGISTERED: set[int] = set()
-
 
 def register_channel_commands() -> None:
     """Idempotently registers `!dnd` player commands on `DND_REGISTRY`."""
-    global _CHANNEL_REGISTERED
-    if _CHANNEL_REGISTERED:
-        return
-    _CHANNEL_REGISTERED = True
+    DND_REGISTRY.register_once("channel", _register_channel)
+
+
+def _register_channel() -> None:
     from brain.commands.help import register_help
 
     # isort: off
@@ -38,13 +35,9 @@ def register_channel_commands() -> None:
 
 def register_owner_commands(registry: CommandRegistry) -> None:
     """Idempotently registers owner `campaign` commands on `registry`."""
-    key = id(registry)
-    if key in _OWNER_REGISTERED:
-        return
-    _OWNER_REGISTERED.add(key)
     from brain.west_marches.commands.campaign import register
 
-    register(registry)
+    registry.register_once("campaign", lambda: register(registry))
 
 
 def run_dnd(

@@ -4,13 +4,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from brain.chat import titles
 from brain.chat.schedule import Week
 from brain.persona import Persona
 from brain.store import Store
 from brain.tests.schedule_support import WEEK_ITEM
 from brain.weather import WEATHER
-from brain.weather import clear_cache as clear_weather_cache
 from shared.sqlite import Db
 
 PERSONA_PATH = Path(__file__).parents[1] / "persona.example.toml"
@@ -30,13 +28,9 @@ def info_logs(caplog):
 
 
 @pytest.fixture(autouse=True)
-def clear_link_titles_cache():
-    titles.clear_cache()
-    clear_weather_cache()
+def reset_weather_help_limits():
     WEATHER.reset()
     yield
-    titles.clear_cache()
-    clear_weather_cache()
     WEATHER.reset()
 
 

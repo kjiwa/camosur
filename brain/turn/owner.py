@@ -12,12 +12,6 @@ from shared.events import SAY
 
 CLAIM_FAIL_COOLDOWN = 60.0
 HANDLE_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
-_claim_failures: dict[tuple[str, str], float] = {}
-
-
-def reset_claim_limits() -> None:
-    """Clears failed claim rate-limit state (for tests)."""
-    _claim_failures.clear()
 
 
 def run_commands(session: Session, heard: list[Heard]) -> tuple[list[Heard], str]:
@@ -82,11 +76,11 @@ def _run_claim(session: Session, heard: Heard, steps: int) -> int:
         LOG.info("owner claimed handle=%s", session.owner.handle)
     else:
         key = (session.network, session.transport.fold(nick))
-        last_fail = _claim_failures.get(key)
+        last_fail = session.app.claim_failures.get(key)
         if last_fail is not None and session.now - last_fail < CLAIM_FAIL_COOLDOWN:
             LOG.info("owner claim result=rate_limited")
             return steps
-        _claim_failures[key] = session.now
+        session.app.claim_failures[key] = session.now
         reply = "invalid claim code"
         LOG.info("owner claim result=invalid")
     session.store.put_outbox(

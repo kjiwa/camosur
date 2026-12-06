@@ -151,16 +151,6 @@ class WeatherFact:
     conditions: Conditions | None = None
 
 
-_GEOCODE_CACHE: dict[str, tuple[float, Location | None]] = {}
-_FORECAST_CACHE: dict[tuple[float, float], tuple[float, Conditions]] = {}
-
-
-def clear_cache() -> None:
-    """Clears the in-memory Open-Meteo geocode and forecast caches."""
-    _GEOCODE_CACHE.clear()
-    _FORECAST_CACHE.clear()
-
-
 def _evict_if_full(cache: dict, max_entries: int = CACHE_MAX_ENTRIES) -> None:
     if len(cache) >= max_entries:
         oldest = next(iter(cache))
@@ -187,13 +177,14 @@ def _fetch_json(url: str, fetch_fn: Callable[..., fetch.Response]) -> dict:
 def _geocode(
     query: str,
     *,
+    cache: dict[str, tuple[float, Location | None]],
     proxy: Callable[[dict], dict] | None,
     fetch_fn: Callable[..., fetch.Response],
     clock: Callable[[], float],
 ) -> Location | None:
     key = query.casefold()
     now = clock()
-    cached = _GEOCODE_CACHE.get(key)
+    cached = cache.get(key)
     if cached is not None and cached[0] > now:
         return cached[1]
     if proxy is not None:
@@ -203,8 +194,8 @@ def _geocode(
         data = _fetch_json(url, fetch_fn)
     results = data.get("results") or []
     if not results:
-        _evict_if_full(_GEOCODE_CACHE)
-        _GEOCODE_CACHE[key] = (now + GEOCODE_MISS_TTL_SECONDS, None)
+        _evict_if_full(cache)
+        cache[key] = (now + GEOCODE_MISS_TTL_SECONDS, None)
         return None
     top = results[0]
     loc = Location(
@@ -216,21 +207,22 @@ def _geocode(
         longitude=float(top["longitude"]),
         timezone=_clean_text(top.get("timezone", "")),
     )
-    _evict_if_full(_GEOCODE_CACHE)
-    _GEOCODE_CACHE[key] = (now + GEOCODE_TTL_SECONDS, loc)
+    _evict_if_full(cache)
+    cache[key] = (now + GEOCODE_TTL_SECONDS, loc)
     return loc
 
 
 def _forecast(
     loc: Location,
     *,
+    cache: dict[tuple[float, float], tuple[float, Conditions]],
     proxy: Callable[[dict], dict] | None,
     fetch_fn: Callable[..., fetch.Response],
     clock: Callable[[], float],
 ) -> Conditions:
     key = (round(loc.latitude, 2), round(loc.longitude, 2))
     now = clock()
-    cached = _FORECAST_CACHE.get(key)
+    cached = cache.get(key)
     if cached is not None and cached[0] > now:
         return cached[1]
     if proxy is not None:
@@ -259,24 +251,30 @@ def _forecast(
             else None
         ),
     )
-    _evict_if_full(_FORECAST_CACHE)
-    _FORECAST_CACHE[key] = (now + FORECAST_TTL_SECONDS, cond)
+    _evict_if_full(cache)
+    cache[key] = (now + FORECAST_TTL_SECONDS, cond)
     return cond
 
 
 def lookup(
     query: str,
     *,
+    geocode_cache: dict[str, tuple[float, Location | None]],
+    forecast_cache: dict[tuple[float, float], tuple[float, Conditions]],
     proxy: Callable[[dict], dict] | None = None,
     fetch_fn: Callable[..., fetch.Response] = fetch.fetch,
     clock: Callable[[], float] = time.monotonic,
 ) -> WeatherFact:
     """Resolves `query` via Open-Meteo geocoding and current forecast."""
     try:
-        loc = _geocode(query, proxy=proxy, fetch_fn=fetch_fn, clock=clock)
+        loc = _geocode(
+            query, cache=geocode_cache, proxy=proxy, fetch_fn=fetch_fn, clock=clock
+        )
         if loc is None:
             return WeatherFact("not_found", query)
-        cond = _forecast(loc, proxy=proxy, fetch_fn=fetch_fn, clock=clock)
+        cond = _forecast(
+            loc, cache=forecast_cache, proxy=proxy, fetch_fn=fetch_fn, clock=clock
+        )
         return WeatherFact("ok", query, location=loc, conditions=cond)
     except (
         fetch.FetchError,
