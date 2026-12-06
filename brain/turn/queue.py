@@ -19,8 +19,9 @@ def queue(
     if not lines:
         return
     app = session.app
+    backlog = _pending(session, target)
     times = [
-        max(min_delay, t + session.notice)
+        max(min_delay, t + session.notice + backlog)
         for t in outbox.delays(read_text, lines, app.rng, pace)
     ]
     if pace.hourly:
@@ -31,6 +32,16 @@ def queue(
     session.store.put_outbox(items)
     if casefold(target) == casefold(session.target):
         session.queued += items
+
+
+def _pending(session: Session, target: str) -> float:
+    """Seconds until the last line still queued for `target` is due; a new reply follows it."""
+    due = [
+        outbox.outbox_epoch(item["sk"])
+        for item in session.queued
+        if casefold(item["target"]) == casefold(target)
+    ]
+    return max(max(due, default=0.0) - session.now, 0.0)
 
 
 def _within_hour(session: Session, times: list[float]) -> list[float]:
