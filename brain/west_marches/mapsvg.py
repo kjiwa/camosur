@@ -167,6 +167,16 @@ def _svg_style() -> str:
     return assets.text("tokens.css") + assets.text("map.css")
 
 
+def drawn_hex(item: dict) -> tuple[str, str | None]:
+    """The terrain and site kind a stored hex is shown with."""
+    code = item.get("terrain", "P")
+    feature = item.get("feature")
+    return (
+        code if code in TERRAIN else "P",
+        feature if feature in FEATURES else None,
+    )
+
+
 def render(
     hexes: dict[tuple[int, int], dict],
     party: tuple[int, int] | None,
@@ -210,12 +220,7 @@ def render(
         if coord == TOWN_HEX:
             continue
         item = hexes[coord]
-        code = item.get("terrain", "P")
-        if code not in TERRAIN:
-            code = "P"
-        feature = item.get("feature")
-        if feature not in FEATURES:
-            feature = None
+        code, feature = drawn_hex(item)
         cells.append(
             Hex(
                 idx,

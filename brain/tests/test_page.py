@@ -12,6 +12,7 @@ from brain.west_marches import (
     emblems,
     hexmap,
     maps,
+    mapsvg,
     page,
     tools,
     town,
@@ -446,3 +447,13 @@ def test_theme_color_metas_equal_the_page_background(combat):
     for theme, scheme in (("light", "light"), ("dark", "dark")):
         surface = THEMES[theme]["surface"]
         assert f'content="{surface}" media="(prefers-color-scheme: {scheme})"' in html
+
+
+@pytest.mark.parametrize(
+    "item", ({"stage": 0}, {"terrain": "X", "feature": "keep", "stage": 0})
+)
+def test_the_hex_list_reads_an_odd_hex_as_the_map_draws_it(item):
+    svg = mapsvg.render({(1, 0): item}, None, "Ashford")
+    row = maps.hex_rows({(1, 0): item}, None, "Ashford")[1]
+    assert 'href="#map-terrain-P"' in svg
+    assert (row.terrain, row.feature) == ("plains", None)

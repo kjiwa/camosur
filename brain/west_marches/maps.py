@@ -67,11 +67,12 @@ def hex_rows(
         if coord == hexmap.TOWN_HEX:
             continue
         item = hexes[coord]
+        code, feature = mapsvg.drawn_hex(item)
         rows.append(
             page.Place(
                 f"{coord[0]},{coord[1]}",
-                hexmap.TERRAIN_NAMES[item["terrain"]],
-                item["feature"],
+                hexmap.TERRAIN_NAMES[code],
+                feature,
                 sites.cleared(item),
                 coord == party,
             )
