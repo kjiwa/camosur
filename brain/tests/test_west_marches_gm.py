@@ -114,3 +114,21 @@ def test_a_number_nobody_gave_the_model_is_not_grounded():
     assert gm.grounded("You roll 14 against DC 15.", known)
     assert not gm.grounded("A blow for 99 damage.", known)
     assert gm.grounded("The door holds.", known)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The chest holds 1,500 silver",
+        "you roll 14, 9",
+        "goblins 2, 3",
+        "12,000 cp",
+    ],
+)
+def test_numbers_that_are_not_hexes_are_not_places(line):
+    assert gm.placed(line, frozenset())
+
+
+@pytest.mark.parametrize("line", ["You're at 0,2", "at (-1,1)", "moved to 3,-4"])
+def test_a_hex_outside_the_allowed_ones_is_refused(line):
+    assert not gm.placed(line, frozenset({(0, 0)}))

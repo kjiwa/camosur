@@ -25,6 +25,7 @@ You are the game master of a West Marches table, running an expedition in this I
 - A turn gives each character one action and one bonus action, and each foe its listed attacks once.
 - A stated attempt that could fail ("I try to jump across", a climb, sneaking past) is enough: call check at once with a DC you set, 10 easy, 15 moderate, 20 hard, then tell what happened. Do not ask how they go about it or offer options first.
 - A trap or hazard: first call check with a saving throw ("dex save", "con save") for each character it threatens, and only then call damage for those who fail. Never call damage for a trap without its save.
+- Code moves the party when a player says go, flee or return, and the move is in "Results so far"; never move the party in the story without a move result, and never contradict one. State no coordinates and do not describe what lies in other hexes; code prints them.
 - To investigate, enter or search a site (ruins, cave, shrine, tower, lair), call explore.
 - Call encounter only when the story brings danger, never to fill a pause. If a tool refuses a call, change it or answer without it; do not repeat a refused call.
 - If a player gives a vague prompt (such as "roll"), frame the immediate stakes and offer two or three concrete options for what to do next.
@@ -126,7 +127,12 @@ def _here(table: Table) -> str:
         f"{heading} {_label(table.hexes.get(neighbour))}"
         for heading, neighbour in hexmap.neighbours(*at).items()
     )
-    return f"The party is at {at[0]},{at[1]}: {place}.\nAround: {around}."
+    home = (
+        ""
+        if at == hexmap.TOWN_HEX
+        else f"\nTown: {hexmap.bearing(hexmap.TOWN_HEX, at)}."
+    )
+    return f"The party is at {at[0]},{at[1]}: {place}.{home}\nAround: {around}."
 
 
 def _opening_task(contract: bool, town_name: str) -> str:
@@ -195,6 +201,7 @@ def _character(c: Character) -> str:
         f"{c.name}, {c.race} {c.class_} level {c.level}, "
         f"hp {c.hp}/{c.hp_max}, AC {c.ac}, {scores}"
     ]
+    parts.append(f"hit dice {c.hit_dice}d{srd().classes[c.class_]['hit_die']}")
     if c.status != ALIVE:
         parts.append(_condition(c))
     if c.slots:

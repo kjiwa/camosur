@@ -221,16 +221,24 @@ def target_line(gs: CampaignStore, campaign: str, exp: Expedition) -> str | None
     name = sites.site(gs.campaign(campaign)["seed"], q, r).name
     paid = town.bounty(srd(), exp.target)
     return (
-        f"Target: {name} at {q},{r}, {town.bearing(exp.target, exp.hex)}, "
+        f"Target: {name} at {q},{r}, {hexmap.bearing(exp.target, exp.hex)}, "
         f"stage {stage}/{len(sites.KINDS)}, {town.bounty_text(paid)}."
     )
 
 
-def _target_line(gs: CampaignStore, campaign: str, handle: str) -> str | None:
+def _position_line(exp: Expedition) -> str | None:
+    if exp.hex == hexmap.TOWN_HEX:
+        return None
+    q, r = exp.hex
+    return f"Party at {q},{r}, {hexmap.way_home(exp.hex)}."
+
+
+def _afield_lines(gs: CampaignStore, campaign: str, handle: str) -> list[str]:
     mine = gs.open_expedition(campaign, handle)
     if mine is None or mine.status != ACTIVE:
-        return None
-    return target_line(gs, campaign, mine)
+        return []
+    lines = [_position_line(mine), target_line(gs, campaign, mine)]
+    return [line for line in lines if line]
 
 
 def _last_expedition(
@@ -259,12 +267,12 @@ def _player_lines(
         if item
         else "You have no character yet."
     )
-    target = _target_line(gs, campaign, handle)
+    afield = _afield_lines(gs, campaign, handle)
     last = _last_expedition(gs, config, campaign, handle)
     entries = gs.journal(campaign, JOURNAL_SHOWN)
     return [
         sheet,
-        *([target] if target else []),
+        *afield,
         *([last] if last else []),
         *(f"Journal: {journal.line(e, e['at'], config.zone)}" for e in entries),
     ]

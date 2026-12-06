@@ -178,19 +178,21 @@ def test_damage_is_never_negative():
 
 
 def test_monster_attack_hit_miss_and_crit():
-    miss = rules.monster_attack(srd, "Goblin", "Scimitar", 15, ScriptedRng(10))
+    miss = rules.monster_attack(
+        srd, "Goblin", "Scimitar", fighter(ac=15), ScriptedRng(10)
+    )
     assert not miss.attack.hit and miss.damage is None
     hit = rules.monster_attack(
-        srd, "Goblin", "Scimitar", 14, ScriptedRng(10, 3, sides=(20, 6))
+        srd, "Goblin", "Scimitar", fighter(ac=14), ScriptedRng(10, 3, sides=(20, 6))
     )
     assert hit.attack.total == 14 and hit.damage.total == 5
     assert hit.damage.damage_type == "slashing"
     crit = rules.monster_attack(
-        srd, "Goblin", "Scimitar", 30, ScriptedRng(20, 3, 4, sides=(20, 6))
+        srd, "Goblin", "Scimitar", fighter(ac=30), ScriptedRng(20, 3, 4, sides=(20, 6))
     )
     assert crit.damage.total == 3 + 4 + 2
     with pytest.raises(rules.RulesError, match="Claw"):
-        rules.monster_attack(srd, "Goblin", "Claw", 10, ScriptedRng(10))
+        rules.monster_attack(srd, "Goblin", "Claw", fighter(), ScriptedRng(10))
 
 
 def test_damage_that_leaves_hp_just_subtracts():

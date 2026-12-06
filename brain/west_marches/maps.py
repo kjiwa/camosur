@@ -116,7 +116,7 @@ def _current(exp: Expedition, hexes: dict, seed: int, town_name: str) -> page.Cu
     if exp.target is not None:
         target = sites.site(seed, *exp.target).name
         stage = hexes.get(exp.target, {}).get("stage", 0)
-        bearing = town.bearing(exp.target, exp.hex)
+        bearing = hexmap.bearing(exp.target, exp.hex)
         paid = town.bounty(srd(), exp.target)
     return page.Current(
         _goal(exp, seed),

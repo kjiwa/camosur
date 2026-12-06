@@ -55,10 +55,10 @@ class Expedition:
         return cls(**data)
 
 
-def _require_free(handle: str, others) -> None:
+def _require_free(handle: str, others, name: str | None = None) -> None:
     for e in others:
         if e.status != DONE and handle in e.party:
-            raise ExpeditionError(f"{handle} is already in expedition {e.id}")
+            raise ExpeditionError(f"{name or handle} is already in expedition {e.id}")
 
 
 def _require_status(exp: Expedition, status: str) -> None:
@@ -72,20 +72,25 @@ def _require_member(exp: Expedition, handle: str) -> None:
 
 
 def propose(
-    id_: str, leader: str, goal: str, others, target: tuple | None = None
+    id_: str,
+    leader: str,
+    goal: str,
+    others,
+    target: tuple | None = None,
+    name: str | None = None,
 ) -> Expedition:
     goal = goal.strip()
     if not goal or len(goal) > GOAL_MAX or not all(" " <= c <= "~" for c in goal):
         raise ExpeditionError(f"a goal is 1 to {GOAL_MAX} printable ASCII characters")
     if contains_identifier(goal):
         raise ExpeditionError("a goal cannot carry a personal identifier")
-    _require_free(leader, others)
+    _require_free(leader, others, name)
     return Expedition(id_, leader, (leader,), goal, target=target)
 
 
-def join(exp: Expedition, handle: str, others) -> Expedition:
+def join(exp: Expedition, handle: str, others, name: str | None = None) -> Expedition:
     _require_status(exp, PROPOSED)
-    _require_free(handle, (exp, *others))
+    _require_free(handle, (exp, *others), name)
     return replace(exp, party=exp.party + (handle,))
 
 

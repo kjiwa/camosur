@@ -92,7 +92,7 @@ def test_summary_at_town_and_on_expedition():
     ]
     away = hexmap.summary(discovered, (-4, 0), "Oakhaven")
     assert away == [
-        "Party at -4,0: hills (ruins), ring 4. 3 hexes explored.",
+        "Party at -4,0: hills (ruins), ring 4; town 4 hexes e. 3 hexes explored.",
         "Around: e plains, ne -, nw -, w -, sw -, se - (- unexplored)",
     ]
     for line in in_town + away:
@@ -112,3 +112,36 @@ def test_hex_item_records_terrain_and_feature():
         "notes": [],
         "stage": 0,
     }
+
+
+def test_every_heading_alias_is_a_hex_direction():
+    assert set(hexmap.HEADINGS.values()) == set(hexmap.DIRECTIONS)
+
+
+@pytest.mark.parametrize(
+    ("word", "expected"),
+    [
+        ("SW", "sw"),
+        ("southwest", "sw"),
+        ("South-West", "sw"),
+        ("north east", "ne"),
+        ("east", "e"),
+        ("west", "w"),
+        ("north", None),
+        ("south", None),
+        ("sideways", None),
+    ],
+)
+def test_heading_reads_a_compass_word(word, expected):
+    assert hexmap.heading(word) == expected
+
+
+def test_bearing_counts_hexes_and_names_the_heading_from_any_origin():
+    assert hexmap.bearing((0, 1)) == "1 hex se"
+    assert hexmap.bearing((-1, 1), (1, 0)) == "2 hexes w"
+    assert hexmap.bearing((1, 0), (1, 0)) == "here"
+
+
+def test_way_home_names_town_from_off_the_town():
+    assert hexmap.way_home((1, 0)) == "town 1 hex w"
+    assert hexmap.way_home((0, 2)) == "town 2 hexes nw"

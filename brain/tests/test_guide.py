@@ -449,6 +449,22 @@ def test_status_shows_the_active_expeditions_target_site_and_stage(store, clock)
     )
 
 
+def test_status_shows_where_the_party_is_and_which_way_town_lies(store, clock):
+    open_campaign(store)
+    _afield(store, clock, hex_=(1, 0))
+    lines = guide.status(store, CONFIG, CAMPAIGN, "ada", "efnet")
+    assert "Party at 1,0, town 1 hex w." in lines
+
+
+def test_status_has_no_party_line_in_the_town_hex(store, clock):
+    open_campaign(store)
+    _afield(store, clock)
+    assert not any(
+        line.startswith("Party at")
+        for line in guide.status(store, CONFIG, CAMPAIGN, "ada", "efnet")
+    )
+
+
 def test_status_shows_stage_zero_for_a_target_nobody_has_reached(store, clock):
     open_campaign(store)
     _afield(store, clock, target=FAR_HEX)

@@ -168,6 +168,11 @@ def test_an_expedition_target_survives_a_round_trip(store):
     assert store.expedition(CAMP, made.id) == made
 
 
+def test_a_hex_keeps_its_guardian(store):
+    store.put_hex(CAMP, 1, -2, {"stage": 2, "guardian": "Giant Spider"})
+    assert store.hexes(CAMP)[(1, -2)] == {"stage": 2, "guardian": "Giant Spider"}
+
+
 def test_put_hex_overwrites(store):
     discover_hex(store, CAMP, 1, -2, {"terrain": "F", "notes": []})
     store.put_hex(CAMP, 1, -2, {"terrain": "F", "notes": ["a cold spring"]})

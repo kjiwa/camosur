@@ -5,7 +5,7 @@ from fractions import Fraction
 import pytest
 
 from brain.tests.west_marches_support import SRD, ScriptedRng
-from brain.west_marches import expedition, hexmap, sites, table, tools
+from brain.west_marches import encounters, expedition, hexmap, sites, table, tools
 from brain.west_marches.characters import build, modifier, uses_max
 
 NOW = 1_800_000_000.0
@@ -68,7 +68,12 @@ def test_a_result_is_logged_on_the_expedition():
 
 
 def test_a_long_or_non_ascii_result_is_cut_to_ascii_and_the_result_cap():
-    _, line, ok = run(make(ScriptedRng(*[12] * 100)), "roll", dice="100d12")
+    _, line, ok = run(
+        make(ScriptedRng(*[12] * 100)),
+        "roll",
+        dice="100d12",
+        reason="x" * tools.MAX_RESULT,
+    )
     assert ok and len(line) == tools.MAX_RESULT and line.endswith("...")
     _, line, ok = run(make(ScriptedRng(4)), "roll", dice="\uff11d4")
     assert ok and line.isascii() and line.startswith("roll ?d4")
@@ -142,13 +147,19 @@ def test_a_dying_characters_line_carries_the_death_save_tally():
     assert line.endswith("ada hp 0/12 dying, saves 0, fails 1")
 
 
-def test_an_encounter_lists_each_foe_like_a_wounded_one():
-    after, line, ok = run(
-        make(ScriptedRng(1, 2, sides=ANY_DIE), here=(1, 0)), "encounter"
+def test_a_roster_groups_foes_alike_in_name_hit_points_and_armor_class():
+    hurt = {**tools.spawn("Kobold", 2), "hp": 1}
+    foes = (tools.spawn("Kobold", 1), hurt, tools.spawn("Kobold", 3), GOBLIN)
+    assert tools._roster(foes) == (
+        "kobold-1, kobold-3 hp 5/5 AC 12; kobold-2 hp 1/5 AC 12; goblin-1 hp 30/30 AC 15"
     )
+
+
+def test_an_encounter_lists_each_foe_like_a_wounded_one():
+    after, line, ok = run(make(Rolls(1), here=(1, 0)), "encounter")
     assert ok
     for foe in after.expedition.foes:
-        assert f"{foe['id']} hp {foe['hp']}/{foe['hp_max']} AC" in line
+        assert foe["id"] in line and f"hp {foe['hp']}/{foe['hp_max']} AC" in line
 
 
 def test_a_save_may_be_rolled_for_any_living_party_member():
@@ -371,6 +382,11 @@ def test_move_enters_a_new_hex_once_and_leaves_foes_behind():
     assert not run(t, "move", direction="up")[2]
 
 
+def test_a_move_says_which_way_town_lies():
+    _, line, _ = run(make(here=(0, 1)), "move", direction="sw")
+    assert "moved sw to -1,2:" in line and line.endswith("; town 2 hexes ne")
+
+
 def test_moving_home_says_so_and_writes_no_hex():
     t = make(here=(1, 0))
     after, line, ok = run(t, "move", direction="w")
@@ -379,7 +395,7 @@ def test_moving_home_says_so_and_writes_no_hex():
 
 
 def test_an_encounter_fits_the_tier_and_is_refused_in_town_or_while_foes_stand():
-    far = make(ScriptedRng(1, 2, sides=ANY_DIE), here=(1, 0))
+    far = make(Rolls(1), here=(1, 0))
     after, line, ok = run(far, "encounter")
     assert ok and after.expedition.foes
     ids = [f["id"] for f in after.expedition.foes]
@@ -393,27 +409,31 @@ def test_an_encounter_fits_the_tier_and_is_refused_in_town_or_while_foes_stand()
 
 
 def test_one_encounter_a_hex_visit_and_another_after_a_move():
-    far = make(ScriptedRng(1, 2, sides=ANY_DIE), here=(1, 0))
+    far = make(Rolls(1), here=(1, 0))
     after, _, _ = run(far, "encounter")
     cleared = replace(after, expedition=replace(after.expedition, foes=()))
     again, line, ok = run(cleared, "encounter")
     assert not ok and "already" in line
     moved, _, _ = run(cleared, "move", direction="e")
     assert moved.expedition.spent == ()
-    back, _, _ = run(
-        replace(moved, rng=ScriptedRng(1, 2, sides=ANY_DIE)), "move", direction="w"
-    )
-    assert run(replace(back, rng=ScriptedRng(1, 2, sides=ANY_DIE)), "encounter")[2]
+    back, _, _ = run(replace(moved, rng=Rolls(1)), "move", direction="w")
+    assert run(replace(back, rng=Rolls(1)), "encounter")[2]
 
 
 def test_an_encounter_in_town_says_so():
-    _, line, ok = run(make(ScriptedRng(1, 2, sides=ANY_DIE)), "encounter")
+    _, line, ok = run(make(Rolls(1)), "encounter")
     assert not ok and "town" in line
 
 
-def test_a_deeper_hex_can_roll_a_tougher_monster():
-    pick = sorted(SRD.monsters).index("Owlbear") + 1
-    deep = make(ScriptedRng(pick, sides=ANY_DIE), here=(5, 0))
+def test_a_deeper_hex_can_roll_a_tougher_monster_for_a_bigger_party():
+    budget = SRD.encounters["budget"]["moderate"][hexmap.max_cr(5) - 1] * 4
+    pool = sorted(
+        n
+        for n, m in SRD.monsters.items()
+        if Fraction(m["cr"]) <= hexmap.max_cr(5) and m["xp"] <= budget
+    )
+    crew = {h: pc(name=h) for h in ("ada", "bob", "cy", "di")}
+    deep = make(Rolls(pool.index("Owlbear") + 1), pcs=crew, here=(5, 0))
     after, _, _ = run(deep, "encounter")
     (foe,) = after.expedition.foes
     assert foe["name"] == "Owlbear"
@@ -804,6 +824,16 @@ def test_every_srd_damage_type_is_accepted_and_printed_in_its_srd_spelling():
         assert ok and f"takes 3 {kind};" in line
 
 
+def largest_crowds():
+    most = {}
+    for ring in range(1, 7):
+        for party in range(1, 6):
+            for index in range(1, len(SRD.monsters) + 1):
+                name, count = encounters.foes(SRD, ring, party, Pick(index))
+                most[name] = max(most.get(name, 0), count)
+    return most
+
+
 def test_the_longest_cast_result_fits_the_result_cap():
     class Lowest:
         def randint(self, low, high):
@@ -811,13 +841,11 @@ def test_the_longest_cast_result_fits_the_result_cap():
 
     wiz = pc("Wizard", name="w" * 24)
     spells = [n for n, s in SRD.spells.items() if "save" in s and "damage" in s]
-    crowd = [
-        name for name, m in SRD.monsters.items() if Fraction(m["cr"]) <= tools.SINGLE_CR
-    ]
+    crowd = largest_crowds()
     longest = 0
     for spell in spells:
-        for name in crowd:
-            foes = tuple({**tools.spawn(name, n), "hp": 1} for n in range(1, 5))
+        for name, count in crowd.items():
+            foes = tuple({**tools.spawn(name, n), "hp": 1} for n in range(1, count + 1))
             t = make(
                 Lowest(),
                 pcs={"ada": replace(wiz, spells=[spell], slots=[9] * 9)},
@@ -898,35 +926,35 @@ def met_guardians(t):
 
 
 def test_the_guardians_are_fitted_to_the_tier_like_an_encounter():
-    t = at_site(rng=ScriptedRng(2, 1, sides=ANY_DIE), stage=1)
+    t = at_site(rng=Rolls(1), stage=1)
     after, line, ok, public = explore(t)
     assert ok and stage_of(after) == 2 and after.expedition.foes
     assert public.startswith(f"{sites.site(7, *SETBACK).name} 2/3 challenge: ")
-    shown = ", ".join(
-        f"{f['id']} hp {f['hp']}/{f['hp_max']} AC {tools._foe_ac(f)}"
-        for f in after.expedition.foes
+    foe = after.expedition.foes[0]
+    ids = ", ".join(f["id"] for f in after.expedition.foes)
+    assert public.endswith(
+        f"{ids} hp {foe['hp']}/{foe['hp_max']} AC {tools._foe_ac(foe)}"
     )
-    assert public.endswith(shown)
     for foe in after.expedition.foes:
         assert Fraction(SRD.monsters[foe["name"]]["cr"]) <= hexmap.max_cr(1)
 
 
-@pytest.mark.parametrize(("stage", "rolls"), [(0, (20,)), (1, (2, 1)), (2, (3, 4))])
+@pytest.mark.parametrize(("stage", "rolls"), [(0, (20,)), (1, (1,)), (2, (3, 4))])
 def test_no_stage_is_refused_because_the_visit_had_its_encounter(stage, rolls):
-    t = met_guardians(at_site(rng=ScriptedRng(*rolls, sides=ANY_DIE), stage=stage))
+    t = met_guardians(at_site(rng=Rolls(*rolls), stage=stage))
     spent = (*t.expedition.spent, tools.ENCOUNTER)
     after, _, ok, _ = explore(replace(t, expedition=replace(t.expedition, spent=spent)))
     assert ok and stage_of(after) == stage + 1
 
 
 def test_the_guardians_leave_the_visits_encounter_unspent():
-    after, _, _, _ = explore(at_site(rng=ScriptedRng(2, 1, sides=ANY_DIE), stage=1))
+    after, _, _, _ = explore(at_site(rng=Rolls(1), stage=1))
     assert tools.ENCOUNTER not in after.expedition.spent
     assert tools.GUARDIANS in after.expedition.spent
 
 
 def test_the_sanctum_opens_only_to_a_party_that_met_the_guardians_this_visit():
-    t = at_site(rng=ScriptedRng(2, 1, sides=ANY_DIE), stage=2)
+    t = at_site(rng=Rolls(1), stage=2)
     after, _, ok, public = explore(t)
     assert ok and stage_of(after) == 2 and after.expedition.foes
     assert f"{sites.site(7, *SETBACK).name} 2/3 challenge: " in public
@@ -986,9 +1014,13 @@ class Rolls:
         return min(self.first.pop(0), high) if self.first else high
 
 
-def longest_explore(spot, stage, *first):
+def longest_explore(spot, stage, *first, guardian=None, party=1):
     worst = pc(name="w" * 24, level=5, hp=1, hp_max=999)
-    t = at_site(spot, Rolls(*first), stage=stage, pcs={"ada": worst})
+    crew = {f"p{n}": pc(name=f"p{n}") for n in range(party - 1)}
+    t = at_site(spot, Rolls(*first), stage=stage, pcs={"ada": worst, **crew})
+    if guardian:
+        item = {**t.hexes[spot], "guardian": guardian}
+        t = replace(t, hexes={spot: item})
     return len(
         tools.EXECUTORS["explore"](t, {"pc": "ada"})[1].partition(tools.ASIDE)[0]
     )
@@ -997,12 +1029,65 @@ def longest_explore(spot, stage, *first):
 def test_the_longest_explore_result_fits_the_result_cap():
     lengths = []
     for spot in (SETBACK, DANGEROUS, DEADLY):
-        ceiling = hexmap.max_cr(hexmap.distance(spot))
-        eligible = [n for n in SRD.monsters if tools._monster_cr(n) <= ceiling]
         lengths.append(longest_explore(spot, 0, 1))
         lengths.append(longest_explore(spot, 2))
-        lengths += [longest_explore(spot, 1, i, 4) for i in range(1, len(eligible) + 1)]
+        for name in SRD.monsters:
+            for party in range(1, 6):
+                lengths.append(longest_explore(spot, 1, guardian=name, party=party))
     assert 0 < max(lengths) <= tools.MAX_RESULT
+
+
+RING_SITES = {1: (-1, 1), 2: (-2, 0), 3: (-3, 0), 4: (-4, 2), 5: (-5, 5), 6: (-5, -1)}
+
+
+class Pick:
+    def __init__(self, index):
+        self.index = index
+
+    def randint(self, low, high):
+        return min(self.index, high)
+
+
+def budget_draws():
+    """Every (ring, party, draw index, monster) the budget can field, the draw index being
+    the roll that picks the monster from the ring's pool."""
+    draws = set()
+    for ring in RING_SITES:
+        for party in range(1, 6):
+            for index in range(1, len(SRD.monsters) + 1):
+                name, _ = encounters.foes(SRD, ring, party, Pick(index))
+                draws.add((ring, party, index, name))
+    return sorted(draws)
+
+
+def crew_of(party):
+    crew = {f"p{n}": pc(name=f"p{n}") for n in range(party - 1)}
+    return {"ada": pc(name="w" * 24, level=5, hp=1, hp_max=999), **crew}
+
+
+def assert_whole(foes, public, line):
+    assert not public.endswith("...") and len(public) <= tools.MAX_RESULT
+    assert all(f["id"] in public for f in foes)
+    assert not line.endswith("...") and len(line) <= tools.MAX_RESULT
+
+
+def test_every_foe_the_budget_can_field_is_named_whole_in_an_explore_result():
+    for ring, party, _, name in budget_draws():
+        spot = RING_SITES[ring]
+        t = at_site(spot, Rolls(), stage=1, pcs=crew_of(party))
+        item = {**t.hexes[spot], "guardian": name}
+        after, line, ok, public = explore(replace(t, hexes={spot: item}))
+        assert ok, (ring, party, name)
+        assert_whole(after.expedition.foes, public, line)
+        assert f"scene: {sites.site(7, *spot).stages[1]}" in line
+
+
+def test_every_foe_the_budget_can_field_is_named_whole_in_an_encounter_result():
+    for ring, party, index, _ in budget_draws():
+        t = make(Pick(index), here=RING_SITES[ring], pcs=crew_of(party))
+        after, line, ok, public = tools.run(t, "encounter", {})
+        assert ok, (ring, party, index)
+        assert_whole(after.expedition.foes, public, line)
 
 
 MARKER = "ZZMARKER"
@@ -1064,5 +1149,7 @@ def test_a_hexs_stored_notes_reach_the_model_and_not_the_channel():
     back = replace(t, expedition=replace(t.expedition, hex=(0, 0)), moved=False)
     after, line, ok, public = tools.run(back, "move", {"direction": "e"})
     assert ok and f"note: {MARKER}." in line
-    assert MARKER not in public and public.endswith(f"ring {hexmap.distance((1, 0))}")
+    assert MARKER not in public and public.endswith(
+        f"ring {hexmap.distance((1, 0))}; town 1 hex w"
+    )
     assert after.expedition.log[-1] == public

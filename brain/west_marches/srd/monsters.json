@@ -225,7 +225,7 @@
         "to_hit": 5,
         "dice": "1d8+3",
         "damage_type": "piercing",
-        "extra": {"dice": "2d8", "damage_type": "poison", "save": "con", "dc": 11}
+        "extra": {"dice": "2d8", "damage_type": "poison", "save": "con", "dc": 11, "half": true}
       }
     ],
     "cr": "1",

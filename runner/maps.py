@@ -65,7 +65,11 @@ def _s3_publisher(
                 Key=obj_key,
                 Body=body,
                 ContentType=ctype,
-                CacheControl="public, max-age=60",
+                CacheControl=(
+                    "no-cache"
+                    if ctype.startswith("text/html")
+                    else "public, max-age=60"
+                ),
             )
 
     return publish

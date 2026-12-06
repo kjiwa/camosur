@@ -238,7 +238,7 @@ def test_expedition_refusals(store):
     roster(store, "ada", "bob")
     as_(store, "ada", "expedition propose find the tower")
     assert as_(store, "ada", "expedition propose again") == [
-        "ada is already in expedition 0001"
+        "Ada is already in expedition 0001"
     ]
     assert as_(store, "bob", "expedition join 9") == [
         'no expedition 9; "!dnd expedition list" shows them'
@@ -248,7 +248,7 @@ def test_expedition_refusals(store):
         "a goal cannot carry a personal identifier"
     ]
     assert as_(store, "ada", "expedition join 1") == [
-        "ada is already in expedition 0001"
+        "Ada is already in expedition 0001"
     ]
 
 
@@ -416,7 +416,7 @@ def test_map_shows_the_party_on_expedition(store):
         CAMPAIGN, expedition.Expedition(**{**exp.__dict__, "hex": (1, 0)}), {}
     )
     lines = as_(store, "ada", "map")
-    assert lines[0] == "Party at 1,0: forest, ring 1. 1 hex explored."
+    assert lines[0] == "Party at 1,0: forest, ring 1; town 1 hex w. 1 hex explored."
     assert "w town" in lines[1]
 
 
@@ -819,7 +819,7 @@ def test_accept_refusals_reuse_the_proposal_wording(store):
     )
     as_(store, "ada", "expedition accept 1")
     assert as_(store, "ada", "expedition accept 2") == [
-        "ada is already in expedition 0001"
+        "Ada is already in expedition 0001"
     ]
     _kill(store, "bob")
     assert as_(store, "bob", "expedition accept 2") == ["Bob is dead"]

@@ -119,18 +119,9 @@ def _features(seed: int, wanted: Callable[[tuple], bool]) -> list:
     return [h for h in _hexes_by_distance() if hexmap.feature(seed, *h) and wanted(h)]
 
 
-def bearing(target: tuple, origin: tuple = hexmap.TOWN_HEX) -> str:
-    """How far and which way `target` lies from `origin`."""
-    n = hexmap.distance(target, origin)
-    if n == 0:
-        return "here"
-    unit = "hex" if n == 1 else "hexes"
-    return f"{n} {unit} {hexmap.direction(origin, target)}"
-
-
 def rumors(seed: int, discovered, count: int = 3) -> list[str]:
     found = _features(seed, lambda h: h not in discovered)
-    return [f"{hexmap.feature(seed, *h)} {bearing(h)}" for h in found[:count]]
+    return [f"{hexmap.feature(seed, *h)} {hexmap.bearing(h)}" for h in found[:count]]
 
 
 def contract_goal(site: str) -> str:
@@ -161,7 +152,7 @@ def board(seed: int, discovered: Mapping, taken: set, count: int = 3) -> list[Co
         return h not in taken and not sites.cleared(discovered.get(h))
 
     return [
-        Contract(h, sites.site(seed, *h).name, bearing(h))
+        Contract(h, sites.site(seed, *h).name, hexmap.bearing(h))
         for h in _features(seed, open_)[:count]
     ]
 
@@ -179,4 +170,4 @@ def bounty_text(paid: Bounty) -> str:
 
 def terms(srd: Srd, target: tuple, origin: tuple = hexmap.TOWN_HEX) -> str:
     """Where the contract's site lies from `origin` and what clearing it pays."""
-    return f"{bearing(target, origin)}, {bounty_text(bounty(srd, target))}"
+    return f"{hexmap.bearing(target, origin)}, {bounty_text(bounty(srd, target))}"

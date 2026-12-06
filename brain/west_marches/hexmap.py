@@ -1,6 +1,7 @@
 """The campaign hex map: axial coordinates, town at 0,0, terrain and features hashed from the seed."""
 
 import hashlib
+import re
 from math import sqrt
 
 TERRAIN = "PFHMSW"
@@ -21,6 +22,20 @@ DIRECTIONS = {
     "w": (-1, 0),
     "sw": (-1, 1),
     "se": (0, 1),
+}
+HEADINGS = {
+    "e": "e",
+    "east": "e",
+    "ne": "ne",
+    "northeast": "ne",
+    "nw": "nw",
+    "northwest": "nw",
+    "w": "w",
+    "west": "w",
+    "sw": "sw",
+    "southwest": "sw",
+    "se": "se",
+    "southeast": "se",
 }
 TOWN_HEX = (0, 0)
 RING_TIERS = ((2, 1), (4, 2))
@@ -46,6 +61,11 @@ def max_cr(ring: int) -> int:
     return DEEP_TIER
 
 
+def heading(word: str) -> str | None:
+    """The hex direction a compass word names, or None; due north and south name none."""
+    return HEADINGS.get(re.sub(r"[\s-]+", "", word.lower()))
+
+
 def neighbours(q: int, r: int) -> dict:
     return {name: (q + dq, r + dr) for name, (dq, dr) in DIRECTIONS.items()}
 
@@ -63,6 +83,19 @@ def direction(origin: tuple, target: tuple) -> str:
         return dx * x + dy * y
 
     return max(DIRECTIONS, key=alignment)
+
+
+def bearing(target: tuple, origin: tuple = TOWN_HEX) -> str:
+    """How far and which way `target` lies from `origin`."""
+    n = distance(target, origin)
+    if n == 0:
+        return "here"
+    return f"{n} {'hex' if n == 1 else 'hexes'} {direction(origin, target)}"
+
+
+def way_home(here: tuple) -> str:
+    """Where town lies from `here`, a hex other than the town."""
+    return f"town {bearing(TOWN_HEX, here)}"
 
 
 def _digest(seed: int, q: int, r: int) -> bytes:
@@ -109,7 +142,7 @@ def summary(
         place = TERRAIN_NAMES[info["terrain"]] if info else "unexplored"
         if info and info.get("feature"):
             place = f"{place} ({info['feature']})"
-        head = f"Party at {q},{r}: {place}, ring {distance(here)}. {tally}."
+        head = f"Party at {q},{r}: {place}, ring {distance(here)}; {way_home(here)}. {tally}."
     around = ", ".join(
         f"{heading} {_neighbour_label(discovered, coord)}"
         for heading, coord in neighbours(*pos).items()
