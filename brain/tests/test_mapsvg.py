@@ -3,6 +3,8 @@ import xml.etree.ElementTree as ET
 from brain.west_marches import mapsvg, sites
 from brain.west_marches.hexmap import FEATURES, TERRAIN
 
+SVG = "{http://www.w3.org/2000/svg}"
+
 
 def test_render_empty_map_has_town_and_valid_xml():
     svg = mapsvg.render({}, None, "Ashford")
@@ -56,14 +58,38 @@ def test_render_never_leaks_notes_seed_or_nicks():
         assert forbidden not in svg
 
 
+def _by_id(svg):
+    return {el.get("id"): el for el in ET.fromstring(svg).iter() if el.get("id")}
+
+
+def _targets(svg):
+    return [el.get("href")[1:] for el in ET.fromstring(svg).iter(f"{SVG}use")]
+
+
 def test_site_badges_differ_by_shape_when_cleared():
     def tag(stage):
         hexes = {(1, 0): {"terrain": "F", "feature": "cave", "stage": stage}}
         return mapsvg.render(hexes, None, "Ashford")
 
     open_svg, cleared_svg = tag(0), tag(len(sites.KINDS))
-    assert "<polyline" in cleared_svg and "<polyline" not in open_svg
-    assert 'r="3" fill="none"' in open_svg and 'r="3" fill="none"' not in cleared_svg
+    assert mapsvg.site_mark_id(True) in _targets(cleared_svg)
+    assert mapsvg.site_mark_id(False) not in _targets(cleared_svg)
+    assert mapsvg.site_mark_id(False) in _targets(open_svg)
+    assert mapsvg.site_mark_id(True) not in _targets(open_svg)
+    marks = _by_id(open_svg)
+    assert marks[mapsvg.site_mark_id(True)].find(f"{SVG}polyline") is not None
+    ring = marks[mapsvg.site_mark_id(False)].find(f"{SVG}circle")
+    assert (ring.get("r"), ring.get("fill")) == ("3", "none")
+
+
+def test_every_use_target_is_defined_inside_the_map():
+    hexes = {
+        (q, 1): {"terrain": code, "feature": "cave", "stage": 0}
+        for q, code in enumerate(TERRAIN)
+    }
+    svg = mapsvg.render(hexes, (1, 1), "Ashford")
+    assert _targets(svg)
+    assert set(_targets(svg)) <= set(_by_id(svg))
 
 
 def test_render_with_tiles_embeds_clip_paths_and_images():
@@ -82,3 +108,10 @@ def test_the_party_marker_covers_neither_the_terrain_badge_nor_the_feature_tag()
     bottom = mapsvg.PARTY_DY + reach
     assert top >= mapsvg.BADGE_DY + mapsvg.BADGE_R
     assert bottom <= mapsvg.TAG_DY
+
+
+def test_attribute_values_with_quotes_stay_well_formed():
+    town, href = """The "Gilded" Wren's Rest""", 'tiles/a"b.webp'
+    root = ET.fromstring(mapsvg.render({}, None, town, tiles={"town": href}))
+    assert root.get("aria-label") == f"Hex map of {town}"
+    assert root.find(".//{http://www.w3.org/2000/svg}image").get("href") == href

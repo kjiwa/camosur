@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="hexmap" viewBox="$viewbox" role="img" aria-label="Hex map of $town">
+<style>$style</style>
+<defs>
+$defs
+</defs>
+$hexes
+$party
+</svg>

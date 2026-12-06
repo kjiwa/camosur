@@ -1,0 +1,16 @@
+<g id="map-terrain-P"><path d="M-14 2 q7 -4 14 0 t14 0" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.45"/></g>
+<g id="map-terrain-F"><polygon points="0 -13 -9 3 9 3" fill="currentColor" opacity="0.22"/></g>
+<g id="map-terrain-H"><path d="M-16 4 Q-5 -9 4 4 M-2 4 Q8 -6 16 4" fill="none" stroke="currentColor" stroke-width="1.6" opacity="0.4"/></g>
+<g id="map-terrain-M"><polyline points="-16 5 -5 -12 3 1 10 -8 17 5" fill="none" stroke="currentColor" stroke-width="1.8" opacity="0.45"/></g>
+<g id="map-terrain-S"><path d="M-14 -2 h28 M-10 4 h20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.45"/></g>
+<g id="map-terrain-W"><path d="M-10 -6 l20 12 M10 -6 l-20 12" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.38"/></g>
+<g id="map-town-house">
+<rect x="-9" y="-12" width="18" height="14" rx="2" fill="var(--map-badge-bg)" stroke="var(--map-hex-stroke)" stroke-width="1.4"/>
+<polygon points="-11 -12 0 -21 11 -12" fill="var(--map-accent)" stroke="var(--map-hex-stroke)" stroke-width="1.2"/>
+</g>
+<g id="map-site-cleared"><polyline points="-3.5 0.5 -1 3.2 3.5 -3" fill="none" stroke="var(--map-badge-ink)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g id="map-site-open"><circle r="3" fill="none" stroke="var(--map-badge-ink)" stroke-width="1.5"/></g>
+<g id="map-party">
+<circle r="$party_radius" fill="var(--map-party-bg)" stroke="var(--map-party-ink)" stroke-width="$party_stroke"/>
+<text y="3.5" text-anchor="middle" font-size="10" font-weight="800" fill="var(--map-party-ink)">P*</text>
+</g>

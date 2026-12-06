@@ -262,7 +262,7 @@ def _party_swatch() -> str:
 
 
 def _mark_swatch(cleared: bool) -> str:
-    return _fill("swatch-site.html", mark=mapsvg.site_mark(cleared, 10, 10))
+    return _fill("swatch-site.html", mark=mapsvg.site_mark_id(cleared))
 
 
 def _legend() -> str:

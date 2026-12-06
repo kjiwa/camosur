@@ -1,0 +1,3 @@
+<rect x="$rect_x" y="$rect_y" width="52" height="14" rx="4" fill="var(--map-badge-bg)" stroke="var(--map-hex-stroke)" stroke-width="1"/>
+$mark
+<text x="$text_x" y="$text_y" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--map-badge-ink)">$feature</text>
