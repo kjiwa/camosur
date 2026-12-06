@@ -51,7 +51,9 @@ def serve_batch(app: App, pk: str, events: list[dict]) -> None:
 def _hold(session: Session, holder: str) -> None:
     session.holder = holder
     session.held = any(
-        a.holds(session) for a in activities.ACTIVITIES if a is not activities.FALLBACK
+        a.holds(session)
+        for a in activities.activities()
+        if a is not activities.FALLBACK
     )
 
 
@@ -60,7 +62,7 @@ def dispatch(session: Session, heard: list[Heard]) -> None:
     turn on what it claims."""
     remaining = [h for h in heard if sk_of(h.event) > session.answered]
     turns: list[Callable[[], None]] = []
-    for activity in activities.ACTIVITIES:
+    for activity in activities.activities():
         mine = activity.claim(session, remaining)
         taken = {id(h) for h in mine}
         remaining = [h for h in remaining if id(h) not in taken]
@@ -86,7 +88,7 @@ def run_isolated(steps: list[Callable[[], None]]) -> None:
 
 def tick(app: App) -> None:
     pks = app.store.channel_pks(app.config.networks)
-    for activity in activities.ACTIVITIES:
+    for activity in activities.activities():
         hook = getattr(activity, "pre_tick", None)
         if hook:
             hook(app, pks)
@@ -115,7 +117,7 @@ def serve_backlog(app: App, pk: str) -> None:
 
 def run_ticks(session: Session) -> None:
     """Ticks every activity, isolated."""
-    run_isolated([lambda a=a: a.tick(session) for a in activities.ACTIVITIES])
+    run_isolated([lambda a=a: a.tick(session) for a in activities.activities()])
 
 
 def store_rhythm(session: Session) -> None:

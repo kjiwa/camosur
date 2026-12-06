@@ -4,7 +4,7 @@ import contextlib
 import pytest
 
 from brain import llm
-from brain.activities import ACTIVITIES
+from brain.activities import activities
 from brain.chat import CHAT
 from brain.lines import sk_of
 from brain.outbox import COMMAND_STEP, outbox_epoch
@@ -65,8 +65,8 @@ def claimed(app, feed, *lines, kind="say"):
 
 
 def test_west_marches_runs_before_chat():
-    chat_idx = ACTIVITIES.index(CHAT)
-    assert ACTIVITIES.index(WEST_MARCHES) < chat_idx
+    chat_idx = activities().index(CHAT)
+    assert activities().index(WEST_MARCHES) < chat_idx
 
 
 def texts(db):

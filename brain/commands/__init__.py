@@ -104,7 +104,7 @@ def ensure_activity_commands() -> None:
     """Lets loaded activities register their owner commands onto `OWNER_REGISTRY`."""
     from brain import activities
 
-    for activity in activities.ACTIVITIES:
+    for activity in activities.activities():
         hook = getattr(activity, "register_owner_commands", None)
         if hook:
             before = set(OWNER_REGISTRY.nouns)

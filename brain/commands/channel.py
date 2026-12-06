@@ -25,7 +25,7 @@ def channel_label(ctx: Context, item: dict, items: list[dict] | None = None) -> 
 def _summaries(item: dict, config: Config | None = None) -> list[str]:
     ordered = (
         activities.FALLBACK,
-        *(a for a in activities.ACTIVITIES if a is not activities.FALLBACK),
+        *(a for a in activities.activities() if a is not activities.FALLBACK),
     )
     parts = []
     for activity in ordered:

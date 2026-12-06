@@ -4,8 +4,9 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from brain.lookup import LOOKUP_COOLDOWN_SECONDS as SEEN_COOLDOWN_SECONDS
+from brain.lookup import MAX_QUEUED_LOOKUPS as MAX_QUEUED_SEENS
 from brain.seen import SEEN
-from brain.seen.activity import MAX_QUEUED_SEENS, SEEN_COOLDOWN_SECONDS
 from brain.seen.lookup import (
     SeenFact,
     fact_block,

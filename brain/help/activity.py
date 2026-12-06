@@ -22,7 +22,7 @@ def _strip_help(text: str) -> str:
 def _public_specs() -> list[CommandSpec]:
     return [
         spec
-        for activity in activities.ACTIVITIES
+        for activity in activities.activities()
         for spec in getattr(activity, "commands", ())
         if not spec.hidden and spec.triggers
     ]

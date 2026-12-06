@@ -4,6 +4,8 @@ from urllib.parse import urlsplit
 
 from brain import fetch
 from brain import outbox as brain_outbox
+from brain.lookup import LOOKUP_COOLDOWN_SECONDS as WEATHER_COOLDOWN_SECONDS
+from brain.lookup import MAX_QUEUED_LOOKUPS as MAX_QUEUED_WEATHER
 from brain.tests.test_handler import (
     ALICE,
     BOB,
@@ -18,7 +20,6 @@ from brain.tests.test_handler import (
 )
 from brain.turn.session import open_session
 from brain.weather import WEATHER, clear_cache
-from brain.weather.activity import MAX_QUEUED_WEATHER, WEATHER_COOLDOWN_SECONDS
 from brain.weather.client import (
     FORECAST_TTL_SECONDS,
     GEOCODE_MISS_TTL_SECONDS,

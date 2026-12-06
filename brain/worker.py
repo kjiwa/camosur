@@ -71,7 +71,7 @@ class Worker:
         self.published = sections
 
     def _publish_maps(self) -> None:
-        for activity in activities.ACTIVITIES:
+        for activity in activities.activities():
             hook = getattr(activity, "publish_maps", None)
             if hook is not None:
                 hook(self.app, self.published_maps)

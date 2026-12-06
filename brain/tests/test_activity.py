@@ -1,4 +1,7 @@
 # ruff: noqa: F401, F811
+import tomllib
+from pathlib import Path
+
 import pytest
 
 from brain import activities
@@ -51,7 +54,7 @@ def test_a_claiming_activity_takes_its_lines_and_the_rest_reach_chat(
     app, here, feed, bedrock, db, monkeypatch
 ):
     stub = Stub()
-    monkeypatch.setattr(activities, "ACTIVITIES", (stub, CHAT))
+    monkeypatch.setattr(activities, "activities", lambda: (stub, CHAT))
     lines = [
         feed.line(PK, ALICE, "!stub roll"),
         feed.line(PK, ALICE, "camosur: hey"),
@@ -70,7 +73,7 @@ def test_a_claiming_activity_takes_its_lines_and_the_rest_reach_chat(
 def test_an_activity_tick_error_does_not_stop_the_others_and_is_counted(
     app, here, feed, bedrock, db, monkeypatch, caplog
 ):
-    monkeypatch.setattr(activities, "ACTIVITIES", (Stub(fail=True), CHAT))
+    monkeypatch.setattr(activities, "activities", lambda: (Stub(fail=True), CHAT))
     feed.line(PK, ALICE, "camosur: hey", ago=60)
 
     tick(app)
@@ -85,7 +88,7 @@ def test_an_activity_turn_error_leaves_chats_turn_run_and_is_reraised(
     app, here, feed, bedrock, db, monkeypatch
 ):
     stub = Stub(fail_turn=True)
-    monkeypatch.setattr(activities, "ACTIVITIES", (stub, CHAT))
+    monkeypatch.setattr(activities, "activities", lambda: (stub, CHAT))
     lines = [
         feed.line(PK, ALICE, "!stub roll"),
         feed.line(PK, ALICE, "camosur: hey"),
@@ -108,7 +111,7 @@ def test_a_later_activitys_mark_does_not_hide_an_earlier_chat_line(
     app, here, feed, bedrock, db, monkeypatch
 ):
     stub = Marking()
-    monkeypatch.setattr(activities, "ACTIVITIES", (stub, CHAT))
+    monkeypatch.setattr(activities, "activities", lambda: (stub, CHAT))
     lines = [
         feed.line(PK, ALICE, "camosur: hey"),
         feed.line(PK, ALICE, "!stub roll"),
@@ -126,7 +129,7 @@ def test_redelivered_answered_lines_reach_no_activity(
     app, here, feed, bedrock, db, monkeypatch
 ):
     stub = Stub()
-    monkeypatch.setattr(activities, "ACTIVITIES", (stub, CHAT))
+    monkeypatch.setattr(activities, "activities", lambda: (stub, CHAT))
     lines = [feed.line(PK, ALICE, "!stub roll"), feed.line(PK, ALICE, "camosur: hey")]
     session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
     mark_answered(session, lines[-1]["sk"])
@@ -138,7 +141,7 @@ def test_redelivered_answered_lines_reach_no_activity(
 
 
 def test_a_held_turn_has_no_ambient_chat(app, here, feed, bedrock, db, monkeypatch):
-    monkeypatch.setattr(activities, "ACTIVITIES", (Stub(holds=True), CHAT))
+    monkeypatch.setattr(activities, "activities", lambda: (Stub(holds=True), CHAT))
     app.rng.value = 0.0
 
     deliver(app, feed.line(PK, ALICE, "anyone seen the build?"))
@@ -152,7 +155,7 @@ def test_a_held_tick_skips_the_opener(app, feed, bedrock, db, store, monkeypatch
     set_chattiness(db, 5)
     feed.line(PK, ALICE, "morning all", ago=3 * 3600)
     app.rng.value = 0.0
-    monkeypatch.setattr(activities, "ACTIVITIES", (Stub(holds=True), CHAT))
+    monkeypatch.setattr(activities, "activities", lambda: (Stub(holds=True), CHAT))
 
     tick(app)
 
@@ -172,7 +175,7 @@ def test_a_non_chat_holding_activity_does_not_extend_presence(
             "window_end": "2026-11-20T20:00:00",
         },
     )
-    monkeypatch.setattr(activities, "ACTIVITIES", (Stub(holds=True), CHAT))
+    monkeypatch.setattr(activities, "activities", lambda: (Stub(holds=True), CHAT))
 
     tick(app)
 
@@ -360,7 +363,7 @@ def test_chat_claim_respects_ignore_prefixes_and_per_network_override(
             return [h for h in heard if h.event["text"].startswith("!custom")]
 
     custom = Custom()
-    monkeypatch.setattr(activities, "ACTIVITIES", (custom, CHAT))
+    monkeypatch.setattr(activities, "activities", lambda: (custom, CHAT))
     deliver(
         app,
         feed.line(PK, ALICE, "!custom arg"),
@@ -382,3 +385,12 @@ def test_chat_claim_respects_ignore_prefixes_and_per_network_override(
     app.config = dataclasses.replace(app.config, networks={"efnet": net})
     deliver(app, feed.line(PK, ALICE, ".seen bob"))
     assert len(bedrock.calls) == 1
+
+
+def test_pyproject_entry_points_match_the_default_list():
+    pyproject = Path(__file__).parents[2] / "pyproject.toml"
+    declared = tomllib.loads(pyproject.read_text())["project"]["entry-points"]
+    assert (
+        tuple(declared[activities.ENTRY_POINT_GROUP].items())
+        == activities.DEFAULT_ENTRY_POINTS
+    )

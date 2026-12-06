@@ -123,7 +123,7 @@ def _channel_notes(session: Session) -> str:
     from brain import activities
 
     notes = []
-    for activity in activities.ACTIVITIES:
+    for activity in activities.activities():
         if activity is activities.FALLBACK:
             continue
         note_fn = getattr(activity, "channel_note", None)
