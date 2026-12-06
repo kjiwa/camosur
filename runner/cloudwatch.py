@@ -6,6 +6,7 @@ import socket
 import sys
 import threading
 import time
+import traceback
 from collections.abc import Callable
 from datetime import UTC, datetime
 
@@ -148,12 +149,39 @@ class CloudWatchHandler(logging.Handler):
 LOGGERS = {"relay": ("relay", "camosur"), "brain": ("brain",)}
 
 
+def _previous(error: BaseException) -> BaseException | None:
+    if error.__cause__ is not None:
+        return error.__cause__
+    return None if error.__suppress_context__ else error.__context__
+
+
+class RedactedFormatter(logging.Formatter):
+    """Drops exception messages, which can quote what a model was sent."""
+
+    def formatException(self, exc_info) -> str:
+        error = exc_info[1]
+        seen: set[int] = set()
+        parts: list[str] = []
+        while error is not None and id(error) not in seen:
+            seen.add(id(error))
+            frames = "".join(traceback.format_tb(error.__traceback__))
+            kind = type(error)
+            parts.append(f"{frames}{kind.__module__}.{kind.__qualname__}")
+            error = _previous(error)
+        return "\n".join(reversed(parts))
+
+    def format(self, record: logging.LogRecord) -> str:
+        copy = logging.makeLogRecord(record.__dict__)
+        copy.exc_text = None
+        return super().format(copy)
+
+
 def ship_logs(client, group: str, side: str) -> CloudWatchHandler:
     """Ships the side's loggers (`LOGGERS`) and their children to stream
     `<host>/<side>/<start>`; the relay side includes the IRC client's `camosur`."""
     start = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     handler = CloudWatchHandler(client, group, f"{socket.gethostname()}/{side}/{start}")
-    handler.setFormatter(logging.Formatter(FORMAT))
+    handler.setFormatter(RedactedFormatter(FORMAT))
     for name in LOGGERS[side]:
         logging.getLogger(name).addHandler(handler)
     return handler
