@@ -15,6 +15,7 @@ _make_dists() {
 }
 
 main() {
+  printf '%s\n' "$*" >>"$STUB_LOG"
   case "$*" in
   "-I -m venv "*) _make_venv "$4" ;;
   "-I -m build "*) _make_dists "$6" ;;

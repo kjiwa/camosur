@@ -1,8 +1,7 @@
 #!/bin/sh
-# Usage: ci-wheel.sh [<outdir>]
-# Builds the distributions from a copy of the checkout, installs the wheel with
-# the openai extra into a fresh venv and checks it. The checked distributions
-# are copied into <outdir>.
+# Usage: ci-wheel.sh [<distdir>]
+# Installs the wheel with the openai extra into a fresh venv and checks it. The
+# wheel is the one in <distdir>, else one built from a copy of the checkout.
 set -eu
 
 readonly PROGRAM="${0##*/}"
@@ -13,7 +12,7 @@ readonly ROOT
 WORK=''
 
 _usage() {
-  printf 'usage: %s [<outdir>]\n' "$PROGRAM" >&2
+  printf 'usage: %s [<distdir>]\n' "$PROGRAM" >&2
 }
 
 _require_tools() {
@@ -29,9 +28,29 @@ _cleanup() {
   [ -z "$WORK" ] || rm -rf "$WORK"
 }
 
+_require_wheel() {
+  set -- "$1"/*.whl
+  if [ ! -f "$1" ]; then
+    printf '%s: no wheel at %s\n' "$PROGRAM" "$1" >&2
+    exit 1
+  fi
+}
+
+# The index still lists a file deleted without staging, which tar cannot read.
+_list_sources() {
+  _ls_files=$(git -C "$ROOT" ls-files --cached --others --exclude-standard) || exit 1
+  while IFS= read -r _ls_file; do
+    if [ -e "$ROOT/$_ls_file" ] || [ -L "$ROOT/$_ls_file" ]; then
+      printf '%s\n' "$_ls_file"
+    fi
+  done <<EOF
+$_ls_files
+EOF
+}
+
 # Keeps build/ and egg-info out of the checkout, and stale ones out of the build.
 _copy_sources() {
-  git -C "$ROOT" ls-files --cached --others --exclude-standard >"$WORK/sources"
+  _list_sources >"$WORK/sources"
   tar -C "$ROOT" -cf "$WORK/sources.tar" -T "$WORK/sources"
   mkdir "$WORK/src"
   tar -C "$WORK/src" -xf "$WORK/sources.tar"
@@ -49,15 +68,10 @@ _build() {
 # -I keeps the checkout off the path, so imports resolve to the installed wheel.
 _check_wheel() {
   python3 -I -m venv "$WORK/venv"
-  set -- "$WORK"/dist/*.whl
+  set -- "$1"/*.whl
   "$WORK/venv/bin/python" -I -m pip install --quiet "$1[openai]"
   "$WORK/venv/bin/camosur" init --dir "$WORK/run"
   "$WORK/venv/bin/python" -I "$SCRIPT_DIR/wheel_check.py" "$WORK/run/camosur.toml"
-}
-
-_copy_dists() {
-  mkdir -p "$1"
-  cp "$WORK"/dist/* "$1"/
 }
 
 main() {
@@ -65,17 +79,23 @@ main() {
     _usage
     exit 2
   fi
-  _require_tools git tar python3
+  _require_tools python3
+  if [ "$#" -eq 1 ]; then
+    _require_wheel "$1"
+  else
+    _require_tools git tar
+  fi
   trap '_cleanup' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   WORK=$(mktemp -d "${TMPDIR:-/tmp}/ci-wheel.XXXXXX")
 
-  _copy_sources
-  _build
-  _check_wheel
   if [ "$#" -eq 1 ]; then
-    _copy_dists "$1"
+    _check_wheel "$1"
+  else
+    _copy_sources
+    _build
+    _check_wheel "$WORK/dist"
   fi
 }
 
