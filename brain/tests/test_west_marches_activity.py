@@ -2,6 +2,7 @@
 import contextlib
 
 import pytest
+from botocore.exceptions import ClientError
 
 from brain import llm
 from brain.activities import activities
@@ -478,6 +479,51 @@ def test_the_opening_scene_follows_the_start_lines_at_command_spacing(
     steps = [(b - a) for a, b in zip(offsets, offsets[1:], strict=False)]
     assert steps == pytest.approx([COMMAND_STEP] * 3, abs=1e-3)
     assert offsets[0] < 1
+
+
+def test_the_opening_scene_may_run_three_lines_and_no_more(west_marches_app, feed, db):
+    open_campaign(west_marches_app.store)
+    deliver(
+        west_marches_app,
+        feed.line(PK, ALICE, "!dnd character new Aldric Fighter Human"),
+    )
+    deliver(
+        west_marches_app, feed.line(PK, ALICE, "!dnd expedition propose Scout the mill")
+    )
+    known = {i["sk"] for i in outbox(db)}
+    llm.use(
+        ScriptedBedrock(
+            says("The mill creaks.\nA crow watches.\nSmoke rises.\nToo many.")
+        )
+    )
+    deliver(west_marches_app, feed.line(PK, ALICE, "!dnd expedition start"))
+    new = [i["text"] for i in outbox(db) if i["sk"] not in known]
+    assert new[-4:-1] == ["The mill creaks.", "A crow watches.", "Smoke rises."]
+    assert new[-1].startswith("Next: ")
+
+
+def test_a_busy_model_skips_the_opening_scene_and_keeps_the_start_lines(
+    west_marches_app, feed, db
+):
+    open_campaign(west_marches_app.store)
+    deliver(
+        west_marches_app,
+        feed.line(PK, ALICE, "!dnd character new Aldric Fighter Human"),
+    )
+    deliver(
+        west_marches_app, feed.line(PK, ALICE, "!dnd expedition propose Scout the mill")
+    )
+    known = {i["sk"] for i in outbox(db)}
+    busy = ClientError(
+        {"Error": {"Code": "ThrottlingException", "Message": "x"}}, "Converse"
+    )
+    llm.use(ScriptedBedrock(busy))
+    line = feed.line(PK, ALICE, "!dnd expedition start")
+    deliver(west_marches_app, line)
+    new = [i["text"] for i in outbox(db) if i["sk"] not in known]
+    assert new[0].startswith("Expedition 0001 sets out")
+    assert new[-1].startswith("Next: ")
+    assert west_marches_app.store.pk_state(PK)["answered"] == sk_of(line)
 
 
 def test_a_lock_lost_during_the_opening_scene_does_not_replay_the_start(

@@ -205,6 +205,32 @@ def test_no_gm_prompt_or_table_line_carries_a_dnd_placeholder(persona):
         assert "!dnd <" not in text
 
 
+def test_a_contract_expedition_tells_the_gm_where_its_target_lies_and_what_it_pays(
+    persona,
+):
+    board = make(target=(-1, 1))
+    _, messages = context.build(persona, board, HEARD, TALK, "camosur")
+    text = messages[0]["content"]
+    assert "Contract target: Hollow Shrine at -1,1, 1 hex sw, bounty 200 xp" in text
+    _, opening = context.build_opening(persona, board, "Oakhaven", [])
+    assert "Contract target: Hollow Shrine at -1,1" in opening[0]["content"]
+
+
+def test_an_expedition_without_a_contract_has_no_target_line(persona):
+    _, messages = context.build(persona, make(), HEARD, TALK, "camosur")
+    assert "Contract target" not in messages[0]["content"]
+
+
+def test_the_opening_introduces_a_contract_only_when_there_is_one(persona):
+    def task(board):
+        return context.build_opening(persona, board, "Oakhaven", [])[1][0]["content"]
+
+    with_contract = task(make(target=(-1, 1)))
+    assert "Introduce the contract as a game master would" in with_contract
+    assert f"up to {context.OPENING_LINES} short lines" in with_contract
+    assert "Introduce the contract" not in task(make())
+
+
 def test_the_gm_writes_two_short_lines_and_leaves_rolls_and_numbers_to_the_code(
     persona,
 ):
@@ -215,4 +241,4 @@ def test_the_gm_writes_two_short_lines_and_leaves_rolls_and_numbers_to_the_code(
     assert "never ask a player to roll" in system
     assert "what to roll" not in system
     _, (opening,) = context.build_opening(persona, make(), "Oakby", [])
-    assert "in 2 short lines" in opening["content"]
+    assert f"up to {context.OPENING_LINES} short lines" in opening["content"]

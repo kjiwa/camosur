@@ -6,11 +6,12 @@ No life notes or directives: the GM knows the party, the map and the expedition'
 from brain import context, outbox
 from brain.limits import LIMITS
 from brain.persona import Persona
-from brain.west_marches import hexmap, sites
+from brain.west_marches import hexmap, sites, town
 from brain.west_marches.characters import ALIVE, DYING, Character
 from brain.west_marches.table import Table, srd
 
 MAX_LINES = 2
+OPENING_LINES = 3
 TALK_LINES = 30
 LOG_LINES = 10
 RULES = f"""\
@@ -62,14 +63,10 @@ def build_opening(
     parts = [
         f"Expedition {exp.id} just set out from {town_name}: {exp.goal}",
         _here(table),
+        _contract(table),
         "Party:\n" + "\n".join(_character(c) for c in table.pcs.values()),
         rumor_block,
-        (
-            f"Set the opening scene in {MAX_LINES} short lines as the party "
-            f"steps out from {town_name}. Ground it in the goal, surroundings and "
-            "rumors, and end with a concrete hook inviting the players to act "
-            "(by typing !dnd followed by what they do). Do not invent rolls or numbers."
-        ),
+        _opening_task(exp.target is not None, town_name),
     ]
     message = "\n\n".join(p for p in parts if p)
     if max_context_tokens is not None:
@@ -93,6 +90,7 @@ def build(
     head = [
         f"Expedition {exp.id}: {exp.goal}",
         _here(table),
+        _contract(table),
         _foes(table),
         "Party:\n" + "\n".join(_character(c) for c in table.pcs.values()),
         _results(table),
@@ -129,6 +127,37 @@ def _here(table: Table) -> str:
         for heading, neighbour in hexmap.neighbours(*at).items()
     )
     return f"The party is at {at[0]},{at[1]}: {place}.\nAround: {around}."
+
+
+def _opening_task(contract: bool, town_name: str) -> str:
+    grounding = (
+        f"Introduce the contract as a game master would: who in {town_name} wants the "
+        "site cleared and why, and what is said of it. Name the site as given and keep "
+        "to the contract's goal; invent no other site or quarry. State its bearing and "
+        "bounty only as given above. "
+        if contract
+        else "Ground it in the goal, surroundings and rumors. "
+    )
+    return (
+        f"This once, set the opening scene in up to {OPENING_LINES} short lines as the "
+        f"party steps out from {town_name}. {grounding}End with a concrete hook "
+        "inviting the players to act (by typing !dnd followed by what they do). Each "
+        "line is one IRC message: a sentence or two, never a paragraph, and no blank "
+        "lines. Do not invent rolls, counts, distances or prices, in digits or words."
+    )
+
+
+def _contract(table: Table) -> str:
+    """The site the party was hired to clear, from where the party stands; empty for an
+    expedition without a contract."""
+    exp = table.expedition
+    if exp.target is None:
+        return ""
+    q, r = exp.target
+    name = sites.site(table.seed, q, r).name
+    return (
+        f"Contract target: {name} at {q},{r}, {town.terms(srd(), exp.target, exp.hex)}."
+    )
 
 
 def _hex(table: Table, at: tuple) -> str:

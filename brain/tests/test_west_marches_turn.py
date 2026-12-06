@@ -3,6 +3,7 @@ import logging
 from dataclasses import replace
 
 import pytest
+from botocore.exceptions import ClientError
 
 from brain import llm
 from brain.config import Route
@@ -265,6 +266,61 @@ def test_a_channel_with_no_active_expedition_is_left_alone(
 
     assert bedrock.requests == [] and outbox(db) == []
     assert "west_marches turn result=idle" in logged(caplog)
+
+
+def throttled():
+    return ClientError(
+        {"Error": {"Code": "ThrottlingException", "Message": "x"}}, "Converse"
+    )
+
+
+def test_a_busy_model_gets_a_reply_and_the_line_is_not_replayed(
+    west_marches_app, feed, db, clock, caplog
+):
+    caplog.set_level(logging.INFO, logger="brain")
+    exp = start(west_marches_app, clock)
+
+    session = turn(
+        west_marches_app,
+        feed,
+        ScriptedBedrock(throttled()),
+        (ALICE, "I open the door"),
+    )
+
+    assert told(db) == [gm.BUSY_LINE]
+    assert campaign_store(west_marches_app.store).expedition(CAMPAIGN, exp.id).log == ()
+    assert west_marches_app.store.pk_state(PK)["answered"] == session.recent[-1]["sk"]
+    assert "west_marches turn result=busy" in logged(caplog)
+
+
+def test_a_busy_model_midway_changes_nothing_and_says_so(
+    west_marches_app, feed, db, clock
+):
+    exp = start(west_marches_app, clock)
+    bedrock = ScriptedBedrock(
+        calls(("check", {"pc": "alice", "test": "Stealth", "dc": 10})), throttled()
+    )
+
+    turn(west_marches_app, feed, bedrock, (ALICE, "I sneak past the guard"))
+
+    assert told(db) == [gm.BUSY_LINE]
+    assert campaign_store(west_marches_app.store).expedition(CAMPAIGN, exp.id).log == ()
+
+
+def test_a_busy_model_at_the_redraft_keeps_the_ledger(
+    west_marches_app, feed, db, clock
+):
+    start(west_marches_app, clock)
+    bedrock = ScriptedBedrock(
+        calls(("check", {"pc": "alice", "test": "Stealth", "dc": 10})),
+        says("Alice slips by with 99 grace."),
+        throttled(),
+    )
+
+    turn(west_marches_app, feed, bedrock, (ALICE, "I sneak past the guard"))
+
+    assert [t for t in told(db) if t.startswith("Result: ")]
+    assert gm.BUSY_LINE not in told(db)
 
 
 def test_a_stop_after_the_tools_ran_still_marks_the_lines_answered(

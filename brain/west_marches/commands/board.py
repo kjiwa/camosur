@@ -1,0 +1,29 @@
+"""the nearest contracts and what clearing their sites pays"""
+
+from brain.commands.registry import PLAYER, Context
+from brain.west_marches import table, town
+from brain.west_marches.commands import DND_REGISTRY
+from brain.west_marches.commands.play import campaign_of
+from brain.west_marches.table import srd
+
+
+def _contract_line(n: int, contract: town.Contract) -> str:
+    paid = town.bounty(srd(), contract.hex)
+    return (
+        f"{n}. {contract.site} {contract.bearing}: {town.bounty_text(paid)}; "
+        f"!dnd expedition accept {n}"
+    )
+
+
+@DND_REGISTRY.command(
+    "board",
+    "",
+    "",
+    "contracts for the nearest sites, each with its bounty",
+    audience=PLAYER,
+)
+def board(ctx: Context) -> list[str]:
+    contracts = table.contracts(ctx.store, campaign_of(ctx))
+    if not contracts:
+        return ["no contracts on the board"]
+    return [_contract_line(n, c) for n, c in enumerate(contracts, 1)]

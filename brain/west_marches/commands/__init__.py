@@ -23,7 +23,8 @@ def _register_channel() -> None:
     from brain.commands.help import register_help
 
     # isort: off
-    from brain.west_marches.commands import status, pc, expedition, map, journal, town  # noqa: F401
+    from brain.west_marches.commands import status, pc, expedition, map  # noqa: F401
+    from brain.west_marches.commands import journal, town, board  # noqa: F401
 
     # isort: on
 

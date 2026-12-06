@@ -49,6 +49,9 @@ class Current:
     stage: int
     where: str
     foes: tuple
+    bearing: str = ""
+    xp: int = 0
+    cp: int = 0
 
 
 @dataclass(frozen=True)
@@ -197,6 +200,8 @@ def _current(current: Current | None) -> str:
             f"{_e(current.target)}, stage {current.stage} of {len(sites.KINDS)}",
             wide=True,
         )
+        + _stat("Target lies", _e(current.bearing))
+        + _stat("Bounty", f"{current.xp} xp and {current.cp} cp")
         if current.target
         else ""
     )

@@ -117,8 +117,18 @@ def test_access_denied_raises_denied(bedrock):
         llm.converse(ROUTE, "s", [])
 
 
+@pytest.mark.parametrize(
+    "code",
+    ["ThrottlingException", "ServiceUnavailableException", "ModelNotReadyException"],
+)
+def test_a_model_that_cannot_take_the_call_now_raises_busy(bedrock, code):
+    bedrock.error = _error(code)
+    with pytest.raises(llm.Busy):
+        llm.converse(ROUTE, "s", [])
+
+
 def test_other_errors_propagate(bedrock):
-    bedrock.error = _error("ThrottlingException")
+    bedrock.error = _error("ValidationException")
     with pytest.raises(ClientError):
         llm.converse(ROUTE, "s", [])
 
@@ -129,7 +139,7 @@ def test_failed_call_logs_one_line_with_the_type_and_code_only(bedrock, caplog):
         "Converse",
     )
     with caplog.at_level("WARNING", logger="brain.llm"):
-        with pytest.raises(ClientError):
+        with pytest.raises(llm.Busy):
             llm.converse(ROUTE, "s", [])
 
     assert [(r.name, r.levelname, r.getMessage()) for r in caplog.records] == [
@@ -492,6 +502,23 @@ def test_pydantic_ai_ollama_defaults_base_url_without_env(monkeypatch):
     built = model._build_model("ollama", "llama3.2")
     assert built.model_name == "llama3.2"
     assert str(built.client.base_url).rstrip("/") == "http://127.0.0.1:11434/v1"
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [(429, llm.Busy), (503, llm.Busy), (500, Exception), (400, Exception)],
+)
+def test_pydantic_ai_busy_statuses_raise_busy(monkeypatch, status, expected):
+    from pydantic_ai.exceptions import ModelHTTPError
+
+    def fail(*args, **kwargs):
+        raise ModelHTTPError(status, "model.a")
+
+    monkeypatch.setattr("pydantic_ai.direct.model_request_sync", fail)
+    model = llm.PydanticAIChatModel()
+    with pytest.raises(expected) as raised:
+        model.complete(Route("ollama:llama3.2", True, 50, 0.0, 0.0), "s", [])
+    assert isinstance(raised.value, llm.Busy) == (expected is llm.Busy)
 
 
 @pytest.mark.parametrize("stop", ["content_filtered", "guardrail_intervened"])

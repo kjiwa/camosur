@@ -233,6 +233,16 @@ def test_a_contract_expedition_shows_the_goal_of_its_site(store):
     assert shown.current.goal == f"Clear the {site}"
 
 
+def test_the_current_expedition_keeps_the_contracts_bearing_and_bounty(store):
+    shown = _snapshot(_world(store))
+    target = town.board(SEED, {}, set())[0].hex
+    paid = town.bounty(SRD, target)
+    assert shown.current.bearing == town.bearing(target, (1, 0))
+    assert (shown.current.xp, shown.current.cp) == (paid.xp, paid.cp)
+    html = page.render_page(shown)
+    assert f"{paid.xp} xp and {paid.cp} cp" in html.split("Current expedition")[1]
+
+
 def test_a_past_expedition_is_not_credited_to_a_replacement_character(store):
     _world(store, combat=False)
     replacement = build(SRD, "Zed Newcomer", "Human", "Rogue").item()
@@ -347,6 +357,8 @@ SHOWN_CHANGES = {
     "target": lambda s: replace(s, current=replace(s.current, target="New Place")),
     "stage": lambda s: replace(s, current=replace(s.current, stage=2)),
     "where": lambda s: replace(s, current=replace(s.current, where="elsewhere")),
+    "bearing": lambda s: replace(s, current=replace(s.current, bearing="9 hexes n")),
+    "target bounty": lambda s: replace(s, current=replace(s.current, xp=1)),
     "foes": lambda s: replace(s, current=replace(s.current, foes=())),
     "foe hp": lambda s: replace(
         s,

@@ -112,16 +112,21 @@ def _goal(exp: Expedition, seed: int) -> str:
 
 
 def _current(exp: Expedition, hexes: dict, seed: int, town_name: str) -> page.Current:
-    target, stage = None, 0
+    target, stage, bearing, paid = None, 0, "", town.Bounty(0, 0)
     if exp.target is not None:
         target = sites.site(seed, *exp.target).name
         stage = hexes.get(exp.target, {}).get("stage", 0)
+        bearing = town.bearing(exp.target, exp.hex)
+        paid = town.bounty(srd(), exp.target)
     return page.Current(
         _goal(exp, seed),
         target,
         stage,
         _party_line(hexes, exp.hex, town_name),
         tuple(_foe(f) for f in exp.foes),
+        bearing,
+        paid.xp,
+        paid.cp,
     )
 
 

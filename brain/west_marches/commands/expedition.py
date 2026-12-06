@@ -10,7 +10,7 @@ from brain.commands.registry import (
     Post,
     Reply,
 )
-from brain.west_marches import ACTIVITY, expedition, gm, guide, sites, table
+from brain.west_marches import ACTIVITY, expedition, gm, guide, sites, table, town
 from brain.west_marches.characters import DEAD, Character
 from brain.west_marches.commands import DND_REGISTRY
 from brain.west_marches.commands.play import (
@@ -84,9 +84,10 @@ def _create(
     return gs.create_expedition(campaign, proposal)
 
 
-def _proposed(created: Expedition) -> str:
+def _proposed(created: Expedition, terms: str = "") -> str:
+    goal = f"{created.goal}, {terms}" if terms else created.goal
     return (
-        f"proposed expedition {created.id}: {created.goal}; "
+        f"proposed expedition {created.id}: {goal}; "
         f'others "!dnd expedition join {int(created.id)}"'
     )
 
@@ -121,7 +122,10 @@ def accept(ctx: Context, n: int) -> list[str]:
         raise CommandError(NO_CONTRACT)
     contract = contracts[n - 1]
     created = _create(ctx, campaign, contract.goal, contract.hex)
-    return [f'{_proposed(created)}, then the leader runs "!dnd expedition start"']
+    terms = town.terms(table.srd(), contract.hex)
+    return [
+        f'{_proposed(created, terms)}, then the leader runs "!dnd expedition start"'
+    ]
 
 
 @DND_REGISTRY.command(
@@ -252,6 +256,7 @@ def start(ctx: Context, n: int | None = None) -> Reply:
                     active,
                     meta.get("town", "town"),
                     tuple(pcs[h].name for h in active.party if h in pcs),
+                    guide.target_line(gs, campaign, active),
                 ),
                 activity=ACTIVITY,
             ),

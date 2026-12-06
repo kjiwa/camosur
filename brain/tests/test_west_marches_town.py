@@ -13,6 +13,17 @@ def fighter(**changes):
     return replace(build(srd, "Ada", "Human", "Fighter"), **changes)
 
 
+def test_bearing_counts_hexes_and_names_the_heading_from_any_origin():
+    assert town.bearing((0, 1)) == "1 hex se"
+    assert town.bearing((-1, 1), (1, 0)) == "2 hexes w"
+    assert town.bearing((1, 0), (1, 0)) == "here"
+
+
+def test_terms_give_the_bearing_and_the_bounty_in_one_phrase():
+    assert town.terms(srd, (0, 1)) == "1 hex se, bounty 200 xp and 700 cp"
+    assert town.terms(srd, (-1, 1), (1, 0)) == "2 hexes w, bounty 200 xp and 700 cp"
+
+
 def test_town_name_is_stable_ascii_and_seed_dependent():
     assert town.name(11) == town.name(11)
     assert town.name(11).isascii()

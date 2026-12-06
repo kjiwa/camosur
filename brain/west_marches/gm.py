@@ -36,6 +36,7 @@ from shared.events import SAY
 MAX_ROUNDS = 3
 LAST_CALL = "No more tools this turn. Answer the players now with what happened."
 RESULT = "Result:"
+BUSY_LINE = "The GM could not answer just now (the model is busy); send your action again in a minute."
 DND_PREFIX = re.compile(r"^!dnd(?:\s+|$)", re.IGNORECASE)
 NUMBER = re.compile(r"\d+")
 
@@ -186,7 +187,10 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
         session.nick,
         max_context_tokens=session.app.config.routes[ROUTE].max_context_tokens,
     )
-    played = play(board_for_play, system, messages, _ask(session))
+    try:
+        played = play(board_for_play, system, messages, _ask(session))
+    except llm.Busy:
+        return _busy(session, heard, step)
     if auto_calls:
         played = played._replace(calls=(*auto_calls, *played.calls))
     result = _settle(session, played)
@@ -218,6 +222,15 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
         len(ledger) + len(story),
         turn_result,
     )
+    return step
+
+
+def _busy(session: Session, heard: list[Heard], step: int) -> int:
+    """Nothing was saved, so the party is told to send the action again; the lines are
+    answered, or the next tick would replay them as one stale batch."""
+    LOG.info("west_marches turn result=busy")
+    step = post.say(session, session.target, [BUSY_LINE], step)
+    mark_answered(session, sk_of(heard[-1].event))
     return step
 
 
@@ -303,13 +316,17 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
         max_context_tokens=session.app.config.routes[ROUTE].max_context_tokens,
         self_nick=session.nick,
     )
-    reply = budget.call(
-        session.meter,
-        session.app.config.routes[ROUTE],
-        system,
-        messages,
-        llm.TEMPERATURE,
-    )
+    try:
+        reply = budget.call(
+            session.meter,
+            session.app.config.routes[ROUTE],
+            system,
+            messages,
+            llm.TEMPERATURE,
+        )
+    except llm.Busy:
+        LOG.info("west_marches opening result=busy")
+        return _close(session, campaign, exp.leader, step)
     if reply is None:
         _camp(session)
         return step
@@ -317,11 +334,13 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
     if reply.filtered:
         lines, outcome, reason = [], "filtered", shared.FILTER_REASON
     else:
-        lines, outcome, reason = _narrate(session, reply.text, facts)
+        lines, outcome, reason = _narrate(
+            session, reply.text, facts, context.OPENING_LINES
+        )
     if not lines and outcome not in ("budget", "error"):
         redraft = _redraft_call(session, system, messages, reply.raw_text, reason)
         if redraft is not None and not redraft.filtered and redraft.text:
-            lines, _, _ = _narrate(session, redraft.text, facts)
+            lines, _, _ = _narrate(session, redraft.text, facts, context.OPENING_LINES)
     step = post.queue(session, session.target, lines, step)
     return _close(session, campaign, exp.leader, step)
 
@@ -403,13 +422,16 @@ def _redraft_call(
     retry_messages = shared._redraft_messages(
         _with_results(messages, calls), raw_text, reason
     )
-    return budget.call(
-        session.meter,
-        session.app.config.routes[ROUTE],
-        system,
-        retry_messages,
-        llm.TEMPERATURE,
-    )
+    try:
+        return budget.call(
+            session.meter,
+            session.app.config.routes[ROUTE],
+            system,
+            retry_messages,
+            llm.TEMPERATURE,
+        )
+    except llm.Busy:
+        return None
 
 
 def _with_results(messages: list, calls: tuple[Call, ...]) -> list:
@@ -434,12 +456,12 @@ def _unchanged(board: Table) -> list[outbox.Line]:
 
 
 def _narrate(
-    session: Session, text: str, facts: Facts
+    session: Session, text: str, facts: Facts, limit: int = context.MAX_LINES
 ) -> tuple[list[outbox.Line], str, str]:
     known_nicks = nicks_in(facts.talk) | facts.extra_nicks | set(session.nicks)
     drafted = outbox.parse_reply(
         text,
-        context.MAX_LINES,
+        limit,
         nicks=known_nicks,
         self_nick=session.nick,
     )

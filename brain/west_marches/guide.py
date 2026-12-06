@@ -6,7 +6,7 @@ from urllib.parse import quote
 from brain.commands.registry import PLAYER, Command, display_summary
 from brain.config import Config
 from brain.store import Store
-from brain.west_marches import expedition, hexmap, journal, sites
+from brain.west_marches import expedition, hexmap, journal, sites, town
 from brain.west_marches.characters import DEAD, DYING, STABLE, Character
 from brain.west_marches.commands import DND_REGISTRY, register_channel_commands
 from brain.west_marches.expedition import ACTIVE, DONE, PROPOSED, Expedition
@@ -55,11 +55,14 @@ def announcement(name: str, town: str, nick: str) -> list[str]:
     ]
 
 
-def expedition_started(exp, town: str, names: tuple[str, ...] = ()) -> list[str]:
+def expedition_started(
+    exp, town: str, names: tuple[str, ...] = (), target: str | None = None
+) -> list[str]:
     """Posted to the channel when an expedition sets out."""
     party = ", ".join(names or exp.party)
     return [
         f"Expedition {exp.id} sets out from {town}: {exp.goal}. Party: {party}.",
+        *([target] if target else []),
         "Act by typing !dnd followed by what you do; the GM tracks rolls, hexes and HP. "
         f"{_usage('status', '')} shows where you stand; {_usage('board', '')} lists the contracts.",
     ]
@@ -207,15 +210,27 @@ def _sheet_line(gs: CampaignStore, campaign: str, pc: Character, handle: str) ->
     )
 
 
-def _target_line(gs: CampaignStore, campaign: str, handle: str) -> str | None:
-    mine = gs.open_expedition(campaign, handle)
-    if mine is None or mine.status != ACTIVE or mine.target is None:
+def target_line(gs: CampaignStore, campaign: str, exp: Expedition) -> str | None:
+    """The contract's site, where it lies from the party, how far it is cleared and what
+    clearing it pays."""
+    if exp.target is None:
         return None
-    q, r = mine.target
-    item = gs.hexes(campaign).get(mine.target)
+    q, r = exp.target
+    item = gs.hexes(campaign).get(exp.target)
     stage = item["stage"] if item else 0
     name = sites.site(gs.campaign(campaign)["seed"], q, r).name
-    return f"Target: {name} at {q},{r}, stage {stage}/{len(sites.KINDS)}."
+    paid = town.bounty(srd(), exp.target)
+    return (
+        f"Target: {name} at {q},{r}, {town.bearing(exp.target, exp.hex)}, "
+        f"stage {stage}/{len(sites.KINDS)}, {town.bounty_text(paid)}."
+    )
+
+
+def _target_line(gs: CampaignStore, campaign: str, handle: str) -> str | None:
+    mine = gs.open_expedition(campaign, handle)
+    if mine is None or mine.status != ACTIVE:
+        return None
+    return target_line(gs, campaign, mine)
 
 
 def _last_expedition(
