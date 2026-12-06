@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - With `map.style = "generated"`, an install without the `bedrock` extra (for example `camosur[openai]`) no longer fails to import the map tile module. Generating a tile still needs boto3; without it, the map publishes with plain tiles where none is cached, and a warning is logged.
 - The status page signing key read and the S3 map upload time out after 5 s connecting and 10 s reading, and retry at most 3 times, as the log, metric and status calls do. Before, they used botocore's 60 s defaults.
