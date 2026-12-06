@@ -78,6 +78,7 @@ class FakeBedrock:
         self.calls = []
         self.text = "yo"
         self.guard_text = "KEEP"
+        self.stop_text = "NO"
         self.guard_calls = []
         self.guard_error = None
         self.error = None
@@ -86,6 +87,8 @@ class FakeBedrock:
     def converse(self, **kwargs):
         if kwargs["modelId"] == "model.g":
             self.guard_calls.append(kwargs)
+            if kwargs["system"][0]["text"].startswith("You read an IRC channel"):
+                return self._answer(self.stop_text)
             if self.guard_error:
                 raise self.guard_error
             return self._answer(self.guard_text)
@@ -2160,19 +2163,49 @@ def hushed_since(store, sk, since=SESSION_STATE["since"], pk=PK):
     store.update_pk_state(pk, {"hushed": {"since": since, "sk": sk}})
 
 
-def test_a_hush_signal_marks_the_channel_and_still_sends_the_rest(
+def stop_calls(bedrock):
+    return [
+        c
+        for c in bedrock.guard_calls
+        if c["system"][0]["text"].startswith("You read an IRC channel")
+    ]
+
+
+def test_a_told_to_stop_verdict_marks_the_channel_and_still_sends_the_reply(
     app, here, session, feed, bedrock, db, store
 ):
-    bedrock.text = "alright, alright (hush)"
+    bedrock.stop_text = "YES"
+    bedrock.text = "alright, alright"
     told = feed.line(PK, ALICE, "camosur shut it", ago=5)
 
     deliver(app, told)
 
+    assert len(stop_calls(bedrock)) == 1
+    assert context.STOPPED in bedrock.calls[0]["messages"][0]["content"][0]["text"]
     assert [i["text"] for i in outbox(db)] == ["alright, alright"]
     assert store.pk_state(PK)["hushed"] == {
         "since": SESSION_STATE["since"],
         "sk": told["sk"],
     }
+
+
+def test_a_not_told_to_stop_verdict_leaves_the_prompt_and_the_channel_alone(
+    app, here, session, feed, bedrock, store
+):
+    deliver(app, feed.line(PK, ALICE, "camosur you there?", ago=5))
+
+    assert len(stop_calls(bedrock)) == 1
+    assert context.STOPPED not in bedrock.calls[0]["messages"][0]["content"][0]["text"]
+    assert "hushed" not in store.pk_state(PK)
+
+
+def test_a_chance_roll_never_asks_the_stop_check(app, here, feed, bedrock):
+    app.rng.value = 0.0
+
+    deliver(app, feed.line(PK, BOB, STATEMENT))
+
+    assert len(bedrock.calls) == 1
+    assert stop_calls(bedrock) == []
 
 
 def test_a_hushed_channel_passes_chance_rolls(

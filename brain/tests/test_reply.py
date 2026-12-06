@@ -2,6 +2,8 @@
 import logging
 from dataclasses import replace
 
+import pytest
+
 from brain import context, guard, llm, outbox
 from brain.activity import Output
 from brain.chat import reply as chat_reply
@@ -332,54 +334,100 @@ def test_farewells_are_not_screened_for_repeats():
     assert not chat_reply.FAREWELL_OUTPUT.fresh
 
 
-def _hush_converse(app, feed, texts, output=chat_reply.OUTPUT):
+STOP_MARK = "You read an IRC channel"
+
+
+def _converse(app, feed, texts, line="camosur pipe down", pk=PK, **kwargs):
     put_state(app.store, SESSION_STATE)
-    asked = feed.line(PK, ALICE, "camosur pipe down", ago=5)
-    session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
-    llm.use(_ScriptedModel([llm.Reply(t, 10, 5, "end_turn", (), t) for t in texts]))
-    shared.converse(
-        session, output, "SYSTEM", [{"role": "user", "content": "hi"}], _scene(session)
+    asked = feed.line(pk, ALICE, line, ago=5)
+    session = open_session(app, pk, BACKLOG_SECONDS, BACKLOG_EVENTS)
+    model = _ScriptedModel([llm.Reply(t, 10, 5, "end_turn", (), t) for t in texts])
+    llm.use(model)
+    focus = [asked] if kwargs.pop("focus", True) else []
+    chat_reply.converse(session, focus, **kwargs)
+    return asked, session, model
+
+
+def _stop_calls(model):
+    return [c for c in model.calls if STOP_MARK in c[1]]
+
+
+def test_a_directed_channel_turn_asks_the_stop_check_once_before_the_reply(app, feed):
+    asked, _, model = _converse(app, feed, ["NO", "sure", "KEEP"], directed=True)
+
+    assert STOP_MARK in model.calls[0][1]
+    assert len(_stop_calls(model)) == 1
+    assert "Newest line" in model.calls[0][2][0]["content"]
+    assert "camosur pipe down" in model.calls[0][2][0]["content"]
+
+
+def test_a_stop_check_that_says_yes_marks_the_line_and_leads_the_reply(app, feed):
+    asked, session, model = _converse(
+        app, feed, ["YES", "alright, alright", "KEEP"], directed=True
     )
-    return asked, session
-
-
-def test_a_hush_signal_carries_the_sk_of_the_line_answered(app, feed):
-    asked, session = _hush_converse(app, feed, ["alright, alright (hush)", "KEEP"])
 
     assert session.hushed_at == asked["sk"]
+    assert app.store.pk_state(PK)["hushed"]["sk"] == asked["sk"]
+    assert context.STOPPED in model.calls[1][2][0]["content"]
 
 
-def test_a_hush_alone_is_recorded_with_no_line_queued(app, feed, db):
-    asked, session = _hush_converse(app, feed, ["(hush)"])
+@pytest.mark.parametrize("verdict", ["NO", "no.", "maybe", ""])
+def test_a_stop_check_that_does_not_say_yes_leaves_the_reply_prompt_alone(
+    app, feed, verdict
+):
+    _, session, model = _converse(app, feed, [verdict, "sure", "KEEP"], directed=True)
 
-    assert session.hushed_at == asked["sk"]
-    assert read_outbox(db) == []
-
-
-def test_a_hush_is_recorded_when_the_reply_is_screened(app, feed, db):
-    _, session = _hush_converse(app, feed, ["I am a real person (hush)"])
-
-    assert session.hushed_at is not None
-    assert read_outbox(db) == []
+    assert session.hushed_at is None
+    assert "hushed" not in app.store.pk_state(PK)
+    assert context.STOPPED not in model.calls[1][2][0]["content"]
 
 
-def test_a_hush_is_recorded_when_the_reply_repeats_a_line_already_said(app, feed, db):
-    feed.line(PK, "camosur", "okay okay", ago=20, own=True)
+def test_a_failed_stop_check_leaves_the_reply_prompt_alone(app, feed, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("boom")
 
-    _, session = _hush_converse(app, feed, ["okay okay (hush)"])
+    monkeypatch.setattr(guard, "ask", broken)
+    _, session, model = _converse(app, feed, ["sure", "KEEP"], directed=True)
 
-    assert session.hushed_at is not None
-    assert read_outbox(db) == []
-
-
-def test_a_hush_is_recorded_when_the_guard_drops_the_reply(app, feed, db):
-    _, session = _hush_converse(app, feed, ["fine, fine (hush)", "DROP"])
-
-    assert session.hushed_at is not None
-    assert read_outbox(db) == []
+    assert session.hushed_at is None
+    assert context.STOPPED not in model.calls[0][2][0]["content"]
 
 
-def test_no_hush_marker_leaves_the_channel_unmarked(app, feed):
-    _, session = _hush_converse(app, feed, ["sure thing", "KEEP"])
+def test_a_stop_check_without_budget_leaves_the_reply_prompt_alone(
+    app, feed, monkeypatch
+):
+    monkeypatch.setattr(guard, "ask", lambda *args, **kwargs: None)
+    _, session, model = _converse(app, feed, ["sure", "KEEP"], directed=True)
 
+    assert session.hushed_at is None
+    assert context.STOPPED not in model.calls[0][2][0]["content"]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"directed": False},
+        {"directed": False, "other": "bob"},
+        {"directed": True, "cue": context.OPENER, "focus": False},
+        {"directed": True, "cue": context.FAREWELL, "focus": False},
+    ],
+)
+def test_no_other_chat_turn_asks_the_stop_check(app, feed, kwargs):
+    _, session, model = _converse(app, feed, ["sure", "KEEP", "sure"], **kwargs)
+
+    assert _stop_calls(model) == []
+    assert session.hushed_at is None
+
+
+def test_a_private_message_never_asks_the_stop_check(app, feed):
+    _, session, model = _converse(
+        app,
+        feed,
+        ["sure", "KEEP"],
+        line="shut up",
+        pk="PRIV#efnet#alice",
+        directed=True,
+    )
+
+    assert _stop_calls(model) == []
     assert session.hushed_at is None

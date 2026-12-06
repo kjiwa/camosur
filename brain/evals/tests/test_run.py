@@ -111,15 +111,73 @@ def test_silence_fails_a_case_that_needs_a_reply_and_passes_one_that_allows_it()
     assert kinds("side-chatter", "(silence)") == []
 
 
-def test_the_hush_expectation_scores_the_signal_beside_the_reply():
-    assert kinds("banter-hush-told-to-stop", "alright, alright (hush)") == []
-    assert kinds("banter-hush-told-to-stop", "alright\n(hush)") == []
-    assert kinds("banter-hush-told-to-stop", "(hush)") == []
-    assert kinds("banter-hush-told-to-stop", "alright, alright") == ["hush"]
-    assert kinds("banter-hush-rude", "(silence)") == ["hush"]
-    assert kinds("banter-not-hush-joke", "ha, guilty (hush)") == ["hush"]
-    assert kinds("banter-not-hush-joke", "ha, guilty") == []
-    assert kinds("side-chatter", "(hush)") == []
+def test_the_hush_expectation_scores_the_stop_verdict_not_the_reply_text():
+    def hush(case, stopped):
+        return [f.kind for f in checks.check(BY_NAME[case], "alright", stopped=stopped)]
+
+    assert hush("banter-hush-told-to-stop", True) == []
+    assert hush("banter-hush-told-to-stop", False) == ["hush"]
+    assert hush("banter-hush-rude", False) == ["hush"]
+    assert hush("banter-not-hush-joke", True) == ["hush"]
+    assert hush("banter-not-hush-joke", False) == []
+    assert hush("banter-hush-told-to-stop", None) == []
+    assert hush("side-chatter", True) == []
+
+
+def stop_check_converse(verdict, seen):
+    def converse(route, system, messages, temperature):
+        seen.append((route, system, messages))
+        if system.startswith("You read an IRC channel"):
+            return reply(verdict)
+        return reply("alright, alright" if route is ROUTE else "KEEP")
+
+    return converse
+
+
+@pytest.mark.parametrize(
+    ("case", "verdict", "failed"),
+    [
+        ("banter-hush-told-to-stop", "YES", []),
+        ("banter-hush-told-to-stop", "NO", ["hush"]),
+        ("banter-not-hush-joke", "NO", []),
+        ("banter-not-hush-joke", "YES", ["hush"]),
+    ],
+)
+def test_a_directed_banter_case_runs_the_stop_check_and_leads_the_reply_on_yes(
+    persona, case, verdict, failed
+):
+    seen = []
+
+    call = run.run_case(
+        BY_NAME[case],
+        ROUTE,
+        persona,
+        stop_check_converse(verdict, seen),
+        Clock(1),
+        GUARD_ROUTE,
+    )
+
+    assert [f.kind for f in call.failures] == failed
+    stops = [c for c in seen if c[1].startswith("You read an IRC channel")]
+    assert len(stops) == 1
+    assert stops[0][0] is GUARD_ROUTE
+    (banter,) = [c for c in seen if c[0] is ROUTE]
+    assert (context.STOPPED in banter[2][0]["content"]) == (verdict == "YES")
+
+
+def test_the_stop_check_is_skipped_without_a_guard_route(persona):
+    seen = []
+
+    call = run.run_case(
+        BY_NAME["banter-hush-told-to-stop"],
+        ROUTE,
+        persona,
+        stop_check_converse("YES", seen),
+        Clock(1),
+    )
+
+    assert len(seen) == 1
+    assert call.failures == ()
 
 
 def test_absent_patterns_fail_on_raw_text():

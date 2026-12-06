@@ -46,24 +46,6 @@ def test_the_marker_among_real_lines_is_not_silence():
     assert outbox.parse_reply("hello\n(silence)") == [Line("say", "hello")]
 
 
-def test_the_hush_marker_is_stripped_from_its_line_and_the_rest_is_kept():
-    assert outbox.parse_reply("alright, alright (hush)") == [
-        Line("say", "alright, alright")
-    ]
-    assert outbox.parse_reply("fine\n(Hush)\nsorry") == [
-        Line("say", "fine"),
-        Line("say", "sorry"),
-    ]
-
-
-def test_the_hush_marker_alone_yields_no_lines_but_is_reported():
-    assert outbox.parse_reply(" (hush) \n") == []
-    assert outbox.hushed(" (hush) \n")
-    assert outbox.hushed("ok (HUSH)")
-    assert not outbox.hushed("hush now")
-    assert not outbox.hushed("(silence)")
-
-
 def test_delays_are_monotonic_and_include_read_and_type_time():
     lines = [Line("say", "x" * 60), Line("say", "y" * 30)]
     times = outbox.delays("r" * 250, lines, random.Random(3), outbox.CHAT_PACE)
