@@ -226,6 +226,21 @@ def test_a_dying_player_saves_once_a_round(store, clock):
     assert saves_rolled(play(store, "ada", "attack goblin-1", 12), "ada")
 
 
+@pytest.mark.parametrize("command", ["go e", "flee"])
+def test_a_dying_players_refused_travel_after_the_save_changes_nothing(
+    store, clock, command
+):
+    spent = (f"{rounds.TURN}ada", f"{rounds.TURN}bob")
+    afield(store, clock, party=("ada", "bob"), foes=goblins(1), spent=spent)
+    change(store, "ada", hp=0, status="dying")
+    before = (stored(store), sheet(store, "ada"), sheet(store, "bob"))
+
+    reply = play(store, "ada", command, rng=Random(1))
+
+    assert not reply.ok, reply.lines
+    assert (stored(store), sheet(store, "ada"), sheet(store, "bob")) == before
+
+
 def test_a_dying_hireling_saves_once_a_round(store, clock):
     exp = afield(
         store,

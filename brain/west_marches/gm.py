@@ -179,7 +179,8 @@ def _run_tools(
         board, made = run(board, use.name, use.input)
         calls.extend(made)
         line = "\n".join(c.line for c in made)
-        results.append(llm.ToolResult(use.id, use.name, line, made[-1].ok))
+        ok = any(c.ok for c in made)
+        results.append(llm.ToolResult(use.id, use.name, line, ok))
     return board, results
 
 
@@ -383,8 +384,7 @@ def _answer_by_gm(
     playing = bool(code.free)
     close, run = None, _call
     if playing:
-        fighting = bool(code.table.expedition.foes)
-        close = partial(rounds.end_free, speakers=code.speakers, fighting=fighting)
+        close = partial(rounds.end_free, speakers=code.speakers)
         run = partial(rounds.free_call, speakers=code.speakers)
     ask = _ask(session, specs_for(code.calls, playing))
     try:

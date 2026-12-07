@@ -203,8 +203,7 @@ def _game_answer(
         return board, calls
 
     def close(board):
-        fighting = bool(code.table.expedition.foes)
-        board, made = rounds.end_free(board, code.speakers, fighting)
+        board, made = rounds.end_free(board, code.speakers)
         ended.extend(made)
         return board, made
 

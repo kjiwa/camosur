@@ -1212,6 +1212,11 @@ NOTHING = {
         [("attack", {"pc": "alice", "weapon": "Longsword", "foe": "goblin-3"})],
     ),
     "a call for no character": ("I flip a coin", [("roll", {"dice": "1d20"})]),
+    "a trap's save": (
+        "what was that click?",
+        [("check", {"pc": "alice", "test": "dex save", "dc": 10})],
+    ),
+    "a fall": ("what is below?", [("damage", {"pc": "alice", "dice": "1d4"})]),
 }
 
 
@@ -1250,6 +1255,31 @@ def test_a_second_turn_by_free_text_closes_the_round_before_the_action(
     result = bedrock.requests[1]["messages"][2]["content"][0]["toolResult"]
     assert foe in result["content"][0]["text"] and own in result["content"][0]["text"]
     assert told(db) == [f"Result: {foe}", f"Result: {own}", "Steel rings."]
+    assert spent_of(west_marches_app, exp) == ("turn:alice",)
+
+
+def test_a_round_closed_mid_batch_gives_no_speaker_a_second_turn(
+    west_marches_app, feed, db, clock
+):
+    exp = goblin_fight(west_marches_app, clock, spent=("turn:alice",))
+    west_marches_app.rng = ScriptedRng(*[2] * 8)
+    mine, his = (
+        ("attack", {"pc": pc, "weapon": "Longsword", "foe": "goblin-1"}) for pc in PARTY
+    )
+    bedrock = ScriptedBedrock(calls(his, mine, his), says("Steel rings."))
+
+    turn(
+        west_marches_app,
+        feed,
+        bedrock,
+        (ALICE, "I swing at it"),
+        (BOB, "I swing too"),
+    )
+
+    first, _, second = logged_of(west_marches_app, exp)
+    assert first.startswith("bob Longsword") and second.startswith("alice Longsword")
+    refused = bedrock.requests[1]["messages"][2]["content"][2]["toolResult"]
+    assert refused["status"] == "error"
     assert spent_of(west_marches_app, exp) == ("turn:alice",)
 
 

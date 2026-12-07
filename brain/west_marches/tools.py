@@ -327,6 +327,11 @@ def _check_line(character: Character, label: str, result: rules.Check, dc: int) 
     return f"{character.name} {label}: d20 {roll}{result.bonus:+d}={result.total}{_vs(dc)}{_outcome(result.success)}"
 
 
+def is_save(args: dict) -> bool:
+    """Whether a `check` call asks for a saving throw."""
+    return str(args.get("test", "")).strip().casefold().endswith(" save")
+
+
 @tool(
     "check",
     "A character's ability check, skill check or saving throw against a DC you set: 10 easy, 15 "
@@ -348,7 +353,7 @@ def _check(table: Table, args: dict) -> tuple[Table, str]:
     dc = _int(args, "dc")
     if not 1 <= dc <= 30:
         raise ToolError("dc must be 1 to 30")
-    if test.casefold().endswith(" save"):
+    if is_save(args):
         _, character = _member(table, _text(args, "pc"), (ALIVE,))
         ability = _named(test[:-5].strip(), ABILITIES, "ability")
         result = rules.save(srd(), character, ability, table.rng, _mode(args), dc)

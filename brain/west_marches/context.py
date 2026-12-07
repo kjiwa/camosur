@@ -219,7 +219,6 @@ def _party(table: Table) -> str:
 
 
 def _character(c: Character, pcs: Mapping[str, Character]) -> str:
-    # No race: the GM turns it into an epithet players read as a stranger.
     scores = " ".join(f"{k} {v}" for k, v in c.abilities.items())
     hired = f"hireling of {pcs[c.hirer].name}, " if c.hirer else ""
     parts = [

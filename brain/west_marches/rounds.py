@@ -4,9 +4,10 @@ A round ends once every living player has had a turn, or when one takes a second
 before then. Each hireling then heals a fallen member of the party if it can, else
 attacks the first standing foe with its weapon, and each foe makes its attacks on a
 living member picked at random. A command is a turn, and so is free text for which the
-GM plays something with the speaker's own character. Travel is movement, not a turn. A
-death save is the turn of whoever rolls it, and saving again ends the round. A command
-that cannot be played changes nothing.
+GM plays something the speaker's own character chose to do: damage and saving throws
+are done to a character, and travel is movement. A death save is the turn of whoever
+rolls it, and saving again ends the round. A command that cannot be played changes
+nothing.
 """
 
 from dataclasses import replace
@@ -23,7 +24,10 @@ SNEAK_PROPERTY, SNEAK_KIND = "finesse", "ranged"
 # The states in which a hireling shares its hirer's rest; a long rest needs 1 hit point.
 RESTERS = {"rest": (ALIVE, STABLE), "long_rest": (ALIVE,)}
 MOVE = "move"  # the tool that travels: SRD 5.1 lets a turn move and also act
-DID = "did"  # in `Table.acted`: the GM has played something for this speaker
+INFLICTED = ("damage", "foe_attack")  # tools whose `pc` is the one acted on
+# In `Table.acted`: the speaker took a turn in this GM turn, whose tallies then outlast
+# a round that another speaker closes.
+DID = "did"
 
 Played = tuple[Table, list[Call]]
 
@@ -76,9 +80,9 @@ def take_turn(board: Table, handle: str, act: Act) -> Played:
 
 def _turn(board: Table, handle: str, act: Act) -> Played:
     status = board.pcs[handle].status
-    taken = handle in had_turn(board) and act.tool != MOVE
+    taken = handle in had_turn(board)
     saving = status == DYING and act.tool == "death_save"
-    again = taken and (status == ALIVE or saving)
+    again = taken and act.tool != MOVE and (status == ALIVE or saving)
     if not (saving or (status == DYING and not taken)):
         refused = _refusal(board, handle, act, again)
         if refused:
@@ -116,23 +120,37 @@ def begin_free(board: Table, speakers: frozenset[str]) -> Played:
     return board, saved
 
 
+def _chosen(name: str, args: dict) -> bool:
+    """Whether the call is something its character does of its own accord."""
+    if name == "check":
+        return not tools.is_save(args)
+    return name not in (MOVE, *INFLICTED)
+
+
 def free_call(board: Table, name: str, args: dict, speakers: frozenset[str]) -> Played:
-    """One of the GM's calls, last in the list. The first that works for a living
-    speaker's own character opens their turn: a second turn closes the round first, and
-    their dying hirelings save."""
+    """One of the GM's calls, last in the list. The first a living speaker's character
+    chooses opens their turn: a second turn closes the round first, and their dying
+    hirelings save. While foes stand the turn is spent as soon as the call works."""
     handle = tools.handle_of(board, args)
-    mine = name != MOVE and handle in speakers and board.pcs[handle].status == ALIVE
+    opens = (
+        handle in speakers
+        and board.pcs[handle].status == ALIVE
+        and not board.acted.get((handle, DID))
+        and _chosen(name, args)
+    )
     calls: list[Call] = []
-    if mine and not board.acted.get((handle, DID)):
+    if opens:
         board, calls = _open_turn(board, handle, name, args)
+    fighting = bool(board.expedition.foes)
     board, made = tools.call(board, name, args)
-    if mine and made.ok:
+    if opens and fighting and made.ok:
+        board = _marked(board, (f"{TURN}{handle}",))
         board = replace(board, acted={**board.acted, (handle, DID): 1})
     return board, [*calls, made]
 
 
 def _open_turn(board: Table, handle: str, name: str, args: dict) -> Played:
-    new_round = handle in had_turn(board)
+    new_round = bool(board.expedition.foes) and handle in had_turn(board)
     if not tools.call(_probe(board, handle, new_round), name, args)[1].ok:
         return board, []
     calls: list[Call] = []
@@ -142,22 +160,19 @@ def _open_turn(board: Table, handle: str, name: str, args: dict) -> Played:
     return replace(after, actors=board.actors), calls + saved
 
 
-def end_free(board: Table, speakers: frozenset[str], fighting: bool) -> Played:
-    """After the GM's turn: in a fight it was the turn of each speaker something was
-    played for. A dying speaker's save already was theirs."""
-    if not fighting or board.ending:
+def end_free(board: Table, speakers: frozenset[str]) -> Played:
+    """After the GM's turn: the round closes if it is due and a speaker took a turn in
+    it, by an action or a death save."""
+    if board.ending:
         return board, []
-    acted = sorted(k for k in speakers if board.acted.get((k, DID)))
-    saved = [k for k in speakers & had_turn(board) if board.pcs[k].status != ALIVE]
-    if not (acted or saved):
+    took = [
+        k
+        for k in sorted(speakers & had_turn(board))
+        if board.acted.get((k, DID)) or board.pcs[k].status != ALIVE
+    ]
+    if not took:
         return carry_on(board)
-    marks = tuple(
-        mark
-        for handle in acted
-        if board.pcs[handle].status == ALIVE
-        for mark in (f"{TURN}{handle}", *_used(board, handle))
-    )
-    return _close_turn(board, marks)
+    return _close_turn(board, tuple(m for k in took for m in _used(board, k)))
 
 
 def pass_by(board: Table, speakers: frozenset[str]) -> Played:
@@ -224,10 +239,11 @@ def _close_turn(board: Table, marks: tuple[str, ...]) -> Played:
 
 
 def _end_round(board: Table) -> Played:
-    board = replace(board, acted={}, death_saved=frozenset())
+    kept = {k: v for k, v in board.acted.items() if (k[0], DID) in board.acted}
+    board = replace(board, acted=kept, death_saved=frozenset())
     board, hired = _hirelings_act(replace(board, hirelings_turn=True))
     board, foes = _foes_attack(replace(board, hirelings_turn=False))
-    return _unmarked(replace(board, acted={})), hired + foes
+    return _unmarked(replace(board, acted=kept)), hired + foes
 
 
 def _hirelings_act(board: Table) -> Played:
