@@ -8,51 +8,89 @@ An IRC chat persona and West Marches D&D game master backed by a language model.
 
 ## Quick start
 
-`camosur` requires Python 3.13 or later and declares no base dependencies — install the provider extra you need (`openai`, `anthropic`, `bedrock`, or `all`).
-
-### Local with Ollama (free)
-
-Ollama's OpenAI-compatible API uses the `openai` extra:
+With [uv](https://docs.astral.sh/uv/), one command starts a bot:
 
 ```sh
-pip install 'camosur[openai]'
-ollama pull qwen2.5:7b
-camosur run ircs://irc.example.org/#channel
+uvx camosur run irc.example.org/#channel --nick demo
 ```
 
-`camosur run` with an IRC URL seeds the channel and an always-on schedule in `camosur.db`, turns disclosure on (`AI bot - https://camosur.com`), picks a model from the first of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, Ollama on `http://127.0.0.1:11434` and AWS credentials, and prints a one-time `/msg <nick> claim <code>` instruction to stderr so you can claim ownership on IRC.
+camosur needs Python 3.13 or later (`uvx --python 3.13` asks for it) and has no dependencies until you name a provider extra. `pip install camosur` installs the same `camosur` command.
 
-### Cloud providers
+The network is a bare host (TLS, port 6697) or an `ircs://` or `irc://` URL, with or without channels. With none, claim the bot and send `/msg demo channel join #name`. `--nick` is needed unless a `persona.toml` names the bot. The run seeds its channels and an always-on schedule in `camosur.db`, turns disclosure on (`AI bot - https://camosur.com`) and opens by printing the network, nick, channels, model, status page address and, until someone owns the bot, a one-time `/msg demo claim <code>` command. Chat is paced like a person's, so a first reply can take a few minutes.
+
+### With no model
+
+With no provider found, the bot runs offline: it never chats, and tells each person who addresses it so once per run. `!help`, `!seen`, `!slap`, `!weather`, owner commands and the pages work. `!dnd` plays in full by command, without a story. The owner opens the table with `/msg demo campaign create <name> #channel`, then in the channel:
+
+```
+!dnd character new Pim Fighter Human
+!dnd board
+!dnd expedition accept 1
+!dnd expedition start
+!dnd go <e|ne|nw|w|sw|se>
+!dnd explore
+!dnd attack <foe> [weapon]
+!dnd cast <spell> [target]
+!dnd rest [dice]
+!dnd expedition end
+```
+
+Replies during an expedition end with a `Next:` line of what works now. Other text is not played.
+
+### Cloud models
+
+The model comes from the first of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, Ollama on `http://127.0.0.1:11434` and AWS credentials. Name the matching extra after `uvx`; a key or an Ollama found without its extra is an error, and AWS credentials are looked for only with `bedrock`. A Bedrock model also needs a region, from `AWS_REGION`, the AWS profile or `[aws] region`.
 
 ```sh
-# Anthropic (uses ANTHROPIC_API_KEY)
-pip install 'camosur[anthropic]'
-camosur run ircs://irc.example.org/#channel
-
-# OpenAI (uses OPENAI_API_KEY)
-pip install 'camosur[openai]'
-camosur run ircs://irc.example.org/#channel
-
-# Amazon Bedrock (uses ambient AWS credentials)
-pip install 'camosur[bedrock]'
-camosur run ircs://irc.example.org/#channel
+# Anthropic (ANTHROPIC_API_KEY)
+uvx 'camosur[anthropic]' run irc.example.org/#channel --nick demo
+# OpenAI (OPENAI_API_KEY)
+uvx 'camosur[openai]' run irc.example.org/#channel --nick demo
+# Amazon Bedrock (AWS credentials)
+uvx 'camosur[bedrock]' run irc.example.org/#channel --nick demo
 ```
 
-Pass `--model PROVIDER:MODEL` (e.g. `--model anthropic:claude-haiku-4-5`) to override auto-detection, or `--nick NICK` to override the persona's default nick.
+`--model PROVIDER:MODEL` (e.g. `anthropic:claude-haiku-4-5`) sets the `banter` model instead.
+
+### Ollama
+
+Free and local, using the `openai` extra. Start `ollama serve` with `OLLAMA_CONTEXT_LENGTH=8192`, the context the bot budgets for, then:
+
+```sh
+ollama pull llama3.2:3b
+uvx 'camosur[openai]' run irc.example.org/#channel --nick demo
+```
+
+The bot takes the first model Ollama lists; `--model ollama:llama3.2:3b` names one.
+
+Use it to try the bot, not among other people. On four CPU threads of an Apple M4, `llama3.2:3b` passed 12/12 guard cases but only 5 of 11 banter limit cases (8 of 16 cases overall): it repeated a phone number it was given, raised someone's money and health notes past its own guard, took a joke for an order to stop, and wrote that it was human (a line the output screen drops). A reply with its guard took 8.5 s at the median and 19 s at worst; see [the results](brain/evals/results/2026-12-07-cpu.md). The bot asks Ollama to leave reasoning off (`reasoning_effort = "none"`), since a model that reasons can spend the output limit and say nothing; `gpt-oss` cannot turn it off.
+
+### Pages
+
+`/msg demo status` and `/msg demo review` answer with signed links (valid 7 days and 1 hour) to pages the bot serves on `127.0.0.1:8000`, or wherever `[pages]` says; the campaign maps `!dnd` links to are public. From another machine, forward the port with `ssh -L 8000:127.0.0.1:8000 <host>`.
+
+### Without the internet
+
+Run an IRC server on the same machine and point the bot at it; `uvx --offline` reuses a download from an earlier run, and `!weather` and link titles are the parts that need the internet.
+
+```sh
+uvx --offline camosur run irc://127.0.0.1:6667/#test --nick demo
+```
 
 ### Configuration file
 
 ```sh
-camosur init
+uvx camosur init
 # Edit camosur.toml and persona.toml
-camosur run
+uvx camosur check
+uvx camosur run
 ```
 
-`camosur init` writes a starter `camosur.toml` and `persona.toml` (copied from `runner/camosur.example.toml` and `brain/persona.example.toml`). An unknown key anywhere in `camosur.toml` is an error. Without a URL, `camosur run` reads `camosur.toml`, or falls back to `relay.json` and `brain.json`. Pass `--only relay` or `--only brain` to run the two sides in separate processes sharing `--db`.
+`camosur init` writes a starter `camosur.toml` and `persona.toml` (copied from `runner/camosur.example.toml`, which lists every key with its default, and `brain/persona.example.toml`). Every key is optional, and an unknown key or a wrongly typed value is an error. `camosur check` validates both files and prints what they resolve to. Without a network argument, `camosur run` reads `camosur.toml`; `--config` names another `.toml` or `.json` file. A route with a provider needs its extra, as above. Pass `--only relay` or `--only brain` to run the two sides in separate processes sharing `--db`; the relay alone looks for no model, and with `disclosure = "auto"` and no `[routes]` it discloses.
 
 ## Models and evals
 
-`camosur` routes each job to a named model slot (`banter`, `guard`, `reflection`, `west_marches`, and the optional `review`, the judge of `camosur review --config`; without it no judge runs). Small models handle the non-GM routes well; the West Marches GM route is more demanding.
+`camosur` routes each job to a named model slot (`banter`, `guard`, `reflection`, `west_marches`, and the optional `review`, the judge of `camosur review --config`; without it no judge runs). `guard`, `reflection` and `west_marches` use `banter`'s model unless `[routes]` names their own. Small hosted models handle the non-GM routes well; the West Marches GM route is more demanding. For local CPU models see [Ollama](#ollama).
 
 Results from the fictional public eval suite (3 runs per case, projected at 100 calls/day; `west_marches` from `brain/evals/results/2026-12-05.md`, the other routes from `brain/evals/results/2026-12-03.md`):
 
@@ -79,8 +117,8 @@ For a self-hosted AWS deployment (single Spot EC2 instance over IPv6, Litestream
 
 See [docs/architecture.md](docs/architecture.md) for process topology, message dispatch, and deployment diagrams.
 
-- **Chat** (`brain/chat/`): Presence windows, measured channel rhythm, burst holding, thread-aware addressing, catch-up remarks, conversation openers, link title fetching, optional cultural calendar awareness (`US`, `CA`, `GB`, `AU`, `INTL`) and per-channel timezones, outbound safety guard (`KEEP`/`DROP`) and a stop check (`YES`/`NO`) on each line for camosur that hushes the channel when told to stop, daily and monthly spend caps, and nightly reflection (`brain/reflect/`). Turn rules evaluate in order (`away`, `hard`, `summon`, `answer`, `hushed`, `quiet`, `held`, `queued`, `ignored`, `other`, `engaged`, `unprompted`), and periodic ticks evaluate `backlog`, `catchup`, and `opener`.
-- **West Marches** (`brain/west_marches/`): SRD 5.1 rules core (Fighter, Rogue, Cleric, Wizard to level 5; four races; spells to 3rd level; ~20 monsters), seeded hex map, expeditions, and shared journal. Players interact in-channel via `!dnd`: `!dnd status` recaps the campaign, the sender's character and last expedition and ends with a `Next:` line of what to type; `!dnd board` lists contracts for the nearest uncleared sites with their bounties, and `!dnd expedition accept <n>` takes one. Each feature hex holds a three-stage site: an approach check, a challenge that spawns the site's resident guardians, and a sanctum that pays loot. `!dnd town hire <name> <class>` adds a Human hireling of the hirer's level to a proposed expedition for 200 cp, at most two per player, and `!dnd town dismiss <name>` refunds it before the party sets out. The GM plays a hireling when its hirer speaks; it counts in the encounter budget, takes half a player's share of coin and XP (its XP is not kept), gains no levels and leaves when the party returns. The post made when the party sets out and the campaign page list hirelings. Foes are drawn within the ring's challenge rating and spend the SRD 5.2.1 moderate XP budget for the living party (at most two per character); a spider's bite adds a poison save. Code prints every roll and hit point change as `Result:` lines and closes each GM turn with a `Next:` line; the model writes only the story. With map publishing configured, each campaign has a public page (map, current expedition and foes, party, recent results, board, past expeditions) that shows character names, never handles or goals typed in the channel.
+- **Chat** (`brain/chat/`): Presence windows, measured channel rhythm, burst holding, thread-aware addressing, catch-up remarks, conversation openers, link title fetching, optional cultural calendar awareness (`US`, `CA`, `GB`, `AU`, `INTL`) and per-channel timezones, outbound safety guard (`KEEP`/`DROP`) and a stop check (`YES`/`NO`) on each line for camosur that hushes the channel when told to stop, daily and monthly spend caps, and nightly reflection (`brain/reflect/`). Turn rules evaluate in order (`offline`, `away`, `hard`, `summon`, `answer`, `hushed`, `quiet`, `held`, `queued`, `ignored`, `other`, `engaged`, `unprompted`), and periodic ticks evaluate `offline`, `backlog`, `catchup`, and `opener`.
+- **West Marches** (`brain/west_marches/`): SRD 5.1 rules core (Fighter, Rogue, Cleric, Wizard to level 5; four races; spells to 3rd level; ~20 monsters), seeded hex map, expeditions, and shared journal. Players interact in-channel via `!dnd`: `!dnd status` recaps the campaign, the sender's character and last expedition and ends with a `Next:` line of what to type; `!dnd board` lists contracts for the nearest uncleared sites with their bounties, and `!dnd expedition accept <n>` takes one. Each feature hex holds a three-stage site: an approach check, a challenge that spawns the site's resident guardians, and a sanctum that pays loot. `!dnd town hire <name> <class>` adds a Human hireling of the hirer's level to a proposed expedition for 200 cp, at most two per player, and `!dnd town dismiss <name>` refunds it before the party sets out. The GM plays a hireling when its hirer speaks. `!dnd explore`, `attack`, `cast` and `rest` play in code with no model call, online too (online, a line that does not name a real foe, spell or target goes to the GM). In a fight by command, a dying character's death save is its turn, once a round, and a refused command changes nothing. A round ends once every living player has had a turn, or when one takes a second: each hireling then attacks the first standing foe, and each foe attacks a living member picked at random. A bonus-action spell leaves the turn open, a spell names one target, and a rest takes the caster's hirelings along. A hireling counts in the encounter budget, takes half a player's share of coin and XP (its XP is not kept), gains no levels and leaves when the party returns. The post made when the party sets out and the campaign page list hirelings. Foes are drawn within the ring's challenge rating and spend the SRD 5.2.1 moderate XP budget for the living party (at most two per character); a spider's bite adds a poison save. Code prints every roll and hit point change as `Result:` lines and closes each GM turn with a `Next:` line; the model writes only the story. Each campaign has a public page, published under `map/` in `out` and linked from `[pages] url` (map, current expedition and foes, party, recent results, board, past expeditions) that shows character names, never handles or goals typed in the channel.
 - **Slap** (`brain/slap/`): `!slap <nick>` and `!slap <nick> with <item>` with configurable trout chance and cooldown.
 - **Seen** (`brain/seen/`): `!seen <nick>` reports per-channel last-seen activity (channel-only, never leaking DMs, other channels, hostmasks, or memory notes).
 - **Weather** (`brain/weather/`): `!weather <location>` looks up current conditions via Open-Meteo (with two-tier caching, optional Lambda proxy for IPv6-only hosts, guarded LLM replies, and deterministic fallback).
@@ -106,9 +144,9 @@ Layout:
 
 - `camosur/irc/`: Standard-library-only IRC client (IRCv3 capabilities, SASL PLAIN, TLS certificate pinning, CTCP, rate limiting).
 - `relay/`: Multi-network IRC bridge, `!botlist`/`!rollcall`, ident server, and SQLite event/outbox loop.
-- `brain/`: Activity dispatch, chat presence/rhythm/guard/budget, nightly reflection, West Marches GM, owner commands, evals, and the review that measures a restored database (`camosur review --db <path> --out <dir or s3://bucket/prefix>`) and imports its runs. Each run writes `artifact.json`; the brain renders the page (`report.html`, the last 30 runs: checks, today, trend, thermostat, slips, judge) from the stored flags and answers and publishes it to the review bucket, refreshing it when an answer lands. `review` lists every open check, oldest first, then a link on the status page (`<status url>/review/<run>?t=<token>`), a token signed with the status key and valid for an hour. `review yes <n>` and `review no <n>` and the page's Checks card ("Yes, a slip" and "No" buttons, which need terraform-aws-camosur v0.8.0; until then the page shows the typed commands) settle a check the same way, so every surface counts it as answered. The judge's reasons name people and times, not event keys. An imported run may move a channel's chattiness one level toward a typical person's share of the room, one step per run date, within `review.chattiness_floor` and `chattiness_ceiling`; `channel set` pins a channel against that, `channel set <#chan> auto` unpins it, and `review undo <n>` reverts a move and pins the channel.
+- `brain/`: Activity dispatch, chat presence/rhythm/guard/budget, nightly reflection, West Marches GM, owner commands, evals, and the review that measures a restored database (`camosur review --db <path> --out <the config's out>`) and imports its runs. Each run writes `artifact.json`; the brain renders the page (`report.html`, the last 30 runs: checks, today, trend, thermostat, slips, judge) from the stored flags and answers and publishes it under `review/` in `out`, refreshing it when an answer lands; runs are imported from `out`, a directory or `s3://bucket/prefix`. `review` lists every open check, oldest first, then a link (`<pages url>/review/<run>?t=<token>`), a token signed with the `[pages]` key (by default one made in the database) and valid for an hour. `review yes <n>` and `review no <n>` and the page's Checks card ("Yes, a slip" and "No" buttons, which on AWS need terraform-aws-camosur v0.8.0; until then the page shows the typed commands) settle a check the same way, so every surface counts it as answered. The judge's reasons name people and times, not event keys. An imported run may move a channel's chattiness one level toward a typical person's share of the room, one step per run date, within `review.chattiness_floor` and `chattiness_ceiling`; `channel set` pins a channel against that, `channel set <#chan> auto` unpins it, and `review undo <n>` reverts a move and pins the channel.
 - `shared/`: Shared SQLite store, key encoding, event helpers, and package version lookup.
-- `runner/`: CLI (`camosur`), `camosur.toml`/URL config, CloudWatch/status/map wiring.
+- `runner/`: CLI (`camosur`), config file and URL loading, `check`, the local pages server, CloudWatch/status/map wiring.
 - `scripts/`: Utility scripts (`models.py`, `transcript.py`, `corpus.py`) and the wheel check (`ci-wheel.sh`).
 
 ## License

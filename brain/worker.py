@@ -96,8 +96,6 @@ class Worker:
 
     def _start_reflection(self) -> None:
         reflection = getattr(self.app.config, "reflection", None)
-        if reflection is not None and not reflection.enabled:
-            return
         if self.reflecting and self.reflecting.is_alive():
             return
         store = self.app.store

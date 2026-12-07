@@ -16,8 +16,8 @@ _CLOSING_FAREWELL = re.compile(
 
 
 def say_farewell(session: Session) -> None:
-    """Logs `farewell action=`: say, silent, skip (no speech this session, or spending
-    not normal) or error."""
+    """Logs `farewell action=`: say, silent, skip (no model, no speech this session, or
+    spending not normal) or error."""
     LOG.info("farewell action=%s", farewell_action(session))
 
 
@@ -53,7 +53,8 @@ def _already_said_goodbye(session: Session) -> bool:
 def farewell_action(session: Session) -> str:
     """A farewell is optional: any failure is logged and the tick goes on."""
     if (
-        not engaged(session)
+        session.app.config.offline
+        or not engaged(session)
         or not _has_human_line(session)
         or _already_said_goodbye(session)
         or budget_status(session) != "normal"

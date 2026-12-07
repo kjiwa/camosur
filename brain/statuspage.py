@@ -44,7 +44,7 @@ def release(config: Config, started: float) -> dict:
             {
                 "label": "Version",
                 "value": config.version,
-                "caption": "Commit the running code was built from; -dirty marks uncommitted changes",
+                "caption": "Installed camosur package",
             },
             _time_row(
                 "Running since",

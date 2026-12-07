@@ -153,7 +153,6 @@ def test_claim_code_generation_verification_and_effective_owner():
     assert claim_mask("alice!~alice@203.0.113.9") == "*!*alice@203.0.113.*"
     cfg = Config(
         timezone="America/Los_Angeles",
-        bedrock_region="us-west-2",
         owner_handle="owner",
         networks={
             "efnet": NetworkConfig("efnet", ("camosur",), ()),
@@ -233,7 +232,6 @@ def test_owner_account_auth_and_hostmask_fallback():
 def test_effective_owner_merges_configured_and_claimed_accounts():
     cfg = Config(
         timezone="America/Los_Angeles",
-        bedrock_region="us-west-2",
         owner_handle="owner",
         networks={
             "libera": NetworkConfig(

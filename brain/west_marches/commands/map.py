@@ -23,5 +23,5 @@ def show(ctx: Context) -> list[str]:
     meta = gs.campaign(campaign)
     town_name = meta.get("town", "town")
     lines = hexmap.summary(gs.hexes(campaign), here, town_name)
-    url = guide.map_url(ctx.config, meta, campaign, ctx.network)
-    return [*lines, f"Map: {url}"] if url else lines
+    link = guide.map_link(ctx.config, meta, campaign, ctx.network)
+    return [*lines, link] if link else lines

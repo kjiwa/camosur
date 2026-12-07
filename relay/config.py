@@ -1,14 +1,13 @@
 """Relay configuration and timing."""
 
-import json
 import os
 import re
 import socket
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from camosur import irc
+from shared.config import ConfigError
 from shared.keys import check_network
 from shared.version import package_version
 
@@ -23,6 +22,10 @@ FAMILIES = {
 
 def default_sasl_password_env(network: str) -> str:
     return f"CAMOSUR_SASL_PASSWORD_{network.upper().replace('-', '_')}"
+
+
+def default_port(tls: bool) -> int:
+    return irc.PORT if tls else irc.PLAIN_PORT
 
 
 def normalize_fingerprint(value: str) -> str:
@@ -78,6 +81,12 @@ class NetworkConfig:
     sasl_username: str = ""
     sasl_password_env: str = ""
 
+    def uses_tls(self, host: str) -> bool:
+        return self.tls.get(host, True)
+
+    def port(self, host: str) -> int:
+        return self.ports.get(host, default_port(self.uses_tls(host)))
+
     def sasl_credentials(
         self, env: Mapping[str, str] | None = None
     ) -> irc.SaslPlain | None:
@@ -86,7 +95,7 @@ class NetworkConfig:
         source = os.environ if env is None else env
         password = source.get(self.sasl_password_env, "")
         if not password:
-            raise ValueError(
+            raise ConfigError(
                 f"network {self.name!r} SASL password missing in env {self.sasl_password_env}"
             )
         return irc.SaslPlain(self.sasl_username, password)
@@ -158,21 +167,13 @@ class Config:
 
     @classmethod
     def from_dict(cls, raw: dict) -> "Config":
-        raw_networks = raw.get("networks")
-        if not isinstance(raw_networks, dict) or not raw_networks:
-            raise ValueError("relay.json networks must be a non-empty object")
         return cls(
             networks={
                 check_network(name): NetworkConfig.from_dict(name, net)
-                for name, net in raw_networks.items()
+                for name, net in raw.get("networks", {}).items()
             },
-            version=raw.get("version") or package_version(),
             log_group=raw.get("log_group", ""),
         )
-
-    @classmethod
-    def load(cls, path: str) -> "Config":
-        return cls.from_dict(json.loads(Path(path).read_text()))
 
 
 def ident_username(net: NetworkConfig) -> str:

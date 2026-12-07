@@ -32,7 +32,6 @@ BOB = "bob!~bob@198.51.100.7"
 OWNER_PREFIX = "daVE|!~erin@2001:db8:754:3c00:1:2:3:4"
 CONFIG = Config(
     timezone="America/Los_Angeles",
-    bedrock_region="us-west-2",
     owner_handle="erin",
     networks={
         "efnet": NetworkConfig(
@@ -1964,7 +1963,6 @@ def test_claim_with_authenticated_account_stores_only_owner_accounts(
     unowned = App(
         Config(
             timezone="America/Los_Angeles",
-            bedrock_region="us-west-2",
             owner_handle="owner",
             networks={"efnet": NetworkConfig("efnet", ("camosur", "camosur_"), ())},
             routes=app.config.routes,
@@ -1997,7 +1995,6 @@ def test_failed_claim_attempts_are_rate_limited(
     unowned = App(
         Config(
             timezone="America/Los_Angeles",
-            bedrock_region="us-west-2",
             owner_handle="owner",
             networks={"efnet": NetworkConfig("efnet", ("camosur", "camosur_"), ())},
             routes=app.config.routes,

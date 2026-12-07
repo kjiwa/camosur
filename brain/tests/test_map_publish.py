@@ -1,126 +1,68 @@
 import pytest
 
 from brain.app import ignore
-from brain.config import Config, MapConfig
+from brain.config import Config
 from brain.tests.west_marches_support import discover_hex
 from runner.maps import map_publisher
 
 
-def _base_config(map_cfg: dict | None = None) -> Config:
-    raw = {
-        "timezone": "UTC",
-        "bedrock_region": "us-west-2",
-        "owner_handle": "owner",
-        "networks": {"efnet": {"nicks": ["bot"]}},
-        "routes": {
-            "banter": {
-                "model_id": "us.amazon.nova-lite-v1:0",
-                "speaks": True,
-                "max_output_tokens": 100,
-                "input_usd_per_mtok": 0.06,
-                "output_usd_per_mtok": 0.24,
-            },
-            "guard": {
-                "model_id": "us.amazon.nova-lite-v1:0",
-                "speaks": False,
-                "max_output_tokens": 30,
-                "input_usd_per_mtok": 0.06,
-                "output_usd_per_mtok": 0.24,
-            },
-            "reflection": {
-                "model_id": "us.amazon.nova-lite-v1:0",
-                "speaks": False,
-                "max_output_tokens": 200,
-                "input_usd_per_mtok": 0.06,
-                "output_usd_per_mtok": 0.24,
-            },
-        },
-        "budget": {
-            "usd_per_day": 1.0,
-            "usd_per_month": 10.0,
-            "soft_ratio": 0.8,
-            "lines_per_hour": 10,
-        },
-    }
-    if map_cfg is not None:
-        raw["map"] = map_cfg
-    return Config.from_dict(raw)
-
-
-def test_map_config_validation():
-    assert _base_config(None).map is None
-
-    cfg = _base_config({"url": "https://example.com/map/", "bucket": "my-bucket"})
-    assert cfg.map == MapConfig(url="https://example.com/map", bucket="my-bucket")
-
-    with pytest.raises(ValueError, match="map.url"):
-        _base_config({"url": ""})
-    with pytest.raises(ValueError, match="map.style"):
-        _base_config({"url": "https://x/map", "style": "watercolor"})
-    with pytest.raises(ValueError, match="mutually exclusive"):
-        _base_config({"url": "https://x/map", "directory": "/tmp/m", "bucket": "b"})
-    with pytest.raises(ValueError, match="image_model"):
-        _base_config({"url": "https://x/map", "style": "generated"})
+def _base_config(out: str = "", region: str = "") -> Config:
+    return Config.from_dict(
+        {
+            "networks": {"efnet": {"nicks": ["bot"]}},
+            "routes": {"banter": "us.amazon.nova-lite-v1:0"},
+            "out": out,
+            "pages": {"url": "https://example.com"},
+            "aws": {"region": region},
+        }
+    )
 
 
 def test_filesystem_publisher_writes_atomically_and_blocks_traversal(tmp_path):
-    cfg = _base_config({"url": "https://x/map", "directory": str(tmp_path)})
-    pub = map_publisher(cfg)
+    pub = map_publisher(_base_config(str(tmp_path)))
     pub(
         "efnet/west",
         {
             "map.html": (b"<h1>ok</h1>", "text/html"),
-            "tiles/P.webp": (b"img", "image/webp"),
+            "art/P.webp": (b"img", "image/webp"),
         },
     )
 
-    assert (tmp_path / "efnet" / "west" / "map.html").read_bytes() == b"<h1>ok</h1>"
-    assert (tmp_path / "efnet" / "west" / "tiles" / "P.webp").read_bytes() == b"img"
+    assert (
+        tmp_path / "map" / "efnet" / "west" / "map.html"
+    ).read_bytes() == b"<h1>ok</h1>"
+    assert (
+        tmp_path / "map" / "efnet" / "west" / "art" / "P.webp"
+    ).read_bytes() == b"img"
 
-    with pytest.raises(ValueError, match="invalid map path"):
+    with pytest.raises(ValueError, match="invalid store path"):
         pub("../escape", {"map.html": (b"x", "text/html")})
-    with pytest.raises(ValueError, match="invalid map path"):
+    with pytest.raises(ValueError, match="invalid store path"):
         pub("efnet/west", {"../evil.html": (b"x", "text/html")})
 
 
-def test_s3_compatible_publisher_sets_endpoint_and_cache_control():
+@pytest.mark.parametrize(
+    ("out", "key"),
+    [
+        ("s3://maps-bucket", "map/efnet/west/map.html"),
+        ("s3://maps-bucket/custom/", "custom/map/efnet/west/map.html"),
+    ],
+)
+def test_s3_publisher_puts_under_the_map_prefix_of_out(out, key, monkeypatch):
     calls = []
 
     class FakeS3:
         def put_object(self, **kwargs):
             calls.append(kwargs)
 
-    factory_args = []
-
-    def fake_factory(service, **kwargs):
-        factory_args.append((service, kwargs))
-        return FakeS3()
-
-    cfg = _base_config(
-        {
-            "url": "https://r2.example.com/map",
-            "bucket": "maps-bucket",
-            "prefix": "custom",
-            "endpoint_url": "https://123.r2.cloudflarestorage.com",
-            "region": "auto",
-        }
-    )
-    pub = map_publisher(cfg, client_factory=fake_factory)
+    monkeypatch.setattr("shared.aws.client", lambda service, **kwargs: FakeS3())
+    pub = map_publisher(_base_config(out))
     pub("efnet/west", {"map.html": (b"<html>", "text/html; charset=utf-8")})
 
-    assert factory_args == [
-        (
-            "s3",
-            {
-                "region_name": "auto",
-                "endpoint_url": "https://123.r2.cloudflarestorage.com",
-            },
-        )
-    ]
     assert calls == [
         {
             "Bucket": "maps-bucket",
-            "Key": "custom/efnet/west/map.html",
+            "Key": key,
             "Body": b"<html>",
             "ContentType": "text/html; charset=utf-8",
             "CacheControl": "no-cache",
@@ -128,17 +70,15 @@ def test_s3_compatible_publisher_sets_endpoint_and_cache_control():
     ]
 
 
-def test_s3_publisher_caches_only_non_html_objects():
+def test_s3_publisher_caches_only_non_html_objects(monkeypatch):
     calls = []
 
     class FakeS3:
         def put_object(self, **kwargs):
             calls.append(kwargs)
 
-    pub = map_publisher(
-        _base_config({"url": "https://x/map", "bucket": "b"}),
-        client_factory=lambda service, **kwargs: FakeS3(),
-    )
+    monkeypatch.setattr("shared.aws.client", lambda service, **kwargs: FakeS3())
+    pub = map_publisher(_base_config("s3://b"))
     pub(
         "efnet/west",
         {
@@ -162,7 +102,7 @@ def test_s3_publisher_builds_its_client_with_short_timeouts(monkeypatch):
         "boto3.client", lambda service, **kwargs: made.append((service, kwargs))
     )
 
-    map_publisher(_base_config({"url": "https://x/map", "bucket": "b", "region": "r"}))
+    map_publisher(_base_config("s3://b", "r"))
 
     ((service, kwargs),) = made
     assert (service, kwargs["region_name"]) == ("s3", "r")
@@ -170,9 +110,8 @@ def test_s3_publisher_builds_its_client_with_short_timeouts(monkeypatch):
     assert (config.connect_timeout, config.read_timeout) == (5, 10)
 
 
-def test_disabled_map_returns_ignore():
-    assert map_publisher(_base_config(None)) is ignore
-    assert map_publisher(_base_config({"url": "https://x/map"})) is ignore
+def test_without_an_out_the_map_is_not_published():
+    assert map_publisher(_base_config()) is ignore
 
 
 def test_worker_publishes_map_only_when_public_state_changes(db):
@@ -188,7 +127,7 @@ def test_worker_publishes_map_only_when_public_state_changes(db):
         published.append((key, sorted(files.keys()), files["map.html"][0].decode()))
 
     store = Store(db, clock=lambda: 1_700_000_000.0)
-    cfg = _base_config({"url": "https://example.com/map", "bucket": "b"})
+    cfg = _base_config("s3://b")
     app = build(cfg, store, object(), publish_map=capture)
     store.put_channel("efnet", "#tavern", {"joined": True})
     store.put_channel("efnet", "#old", {"joined": True})

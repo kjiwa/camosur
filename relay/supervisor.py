@@ -182,8 +182,8 @@ class Relay:
                 LOG.warning("metric write failed")
 
     def open_pinned(self, network: NetworkConfig, host: str):
-        port = network.ports.get(host, irc.PORT)
-        if network.tls.get(host, True):
+        port = network.port(host)
+        if network.uses_tls(host):
             if port == irc.PORT:
                 return irc.open_tls(
                     host,

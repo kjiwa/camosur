@@ -136,34 +136,6 @@ def call(
     return reply
 
 
-def call_fixed(
-    store: Store,
-    now: datetime,
-    budget: Budget,
-    usd: float,
-    fn: Callable[[], object],
-    spend_today: Callable[[float], None],
-):
-    """Reserve and settle a fixed-price call (such as image generation) against caps."""
-    if status(store, now, budget) == "hard":
-        return None
-    day, month = _keys(now)
-    if not store.reserve(day, month, usd, budget.usd_per_day, budget.usd_per_month):
-        _mark_hard(store, now, usd, budget)
-        return None
-    reservation = Reservation(day, month, usd)
-    try:
-        result = fn()
-    except llm.Denied:
-        denied(store, reservation, now, spend_today)
-        return None
-    except Exception:
-        settle(store, reservation, 0.0, spend_today)
-        raise
-    settle(store, reservation, usd, spend_today)
-    return result
-
-
 def settle(
     store: Store,
     reservation: Reservation,

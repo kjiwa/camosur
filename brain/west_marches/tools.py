@@ -8,6 +8,7 @@ a number the result lines and its prompt did not give it.
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import NamedTuple
 
 from brain import LOG, llm
 from brain.memory import contains_identifier
@@ -39,6 +40,8 @@ GUARDIANS = "guardians"
 SANCTUM = sites.KINDS.index("sanctum")
 APPROACH_CHECK = "Perception"
 REST = "rest:"
+TURN = "turn:"  # in `Expedition.spent`: whose turn this round is used
+BONUSED = "bonus:"  # and whose bonus action
 
 Executor = Callable[[Table, dict], tuple[Table, str]]
 SPECS: list[llm.ToolSpec] = []
@@ -47,6 +50,20 @@ EXECUTORS: dict[str, Executor] = {}
 
 class ToolError(ValueError):
     pass
+
+
+class Call(NamedTuple):
+    name: str
+    args: dict
+    ok: bool
+    line: str
+    public: str
+
+
+def call(table: Table, name: str, args: dict) -> tuple[Table, Call]:
+    """`run`, kept as the record of one call."""
+    table, line, ok, public = run(table, name, args)
+    return table, Call(name, args, ok, line, public)
 
 
 def run(table: Table, name: str, args: dict) -> tuple[Table, str, bool, str]:
@@ -341,6 +358,17 @@ def _hurt_foe(table: Table, foe: dict, amount: int) -> tuple[Table, str]:
     after = _put_expedition(table, foes=foes, loots=searches)
     after = replace(after, expedition=expedition.add_xp(after.expedition, xp))
     return after, f"{foe['id']} hp 0/{foe['hp_max']} down, +{xp} xp"
+
+
+def unmarked(spent: tuple) -> tuple:
+    """The spent keys without the marks of the round."""
+    return tuple(k for k in spent if not k.startswith((TURN, BONUSED)))
+
+
+def _fight(table: Table, foes: tuple, key: str) -> Table:
+    """A new fight, in which no one has had a turn; `key` is what starting it spent."""
+    spent = (*unmarked(table.expedition.spent), key)
+    return _put_expedition(table, foes=foes, spent=spent)
 
 
 def spawn(name: str, number: int) -> dict:
@@ -701,9 +729,9 @@ def _encounter(table: Table, args: dict) -> tuple[Table, str]:
     if table.expedition.hex == hexmap.TOWN_HEX:
         raise ToolError("an encounter is refused in town")
     _no_foes(table, "an encounter")
-    spent = _spend(table, ENCOUNTER, "an encounter")
+    _spend(table, ENCOUNTER, "an encounter")
     foes = _hex_foes(table)
-    return _put_expedition(table, foes=foes, spent=spent), f"encounter: {_roster(foes)}"
+    return _fight(table, foes, ENCOUNTER), f"encounter: {_roster(foes)}"
 
 
 @tool(
@@ -754,8 +782,7 @@ def _challenge(table: Table, handle: str, character: Character, severity: int):
     table = replace(
         table, hexes={**table.hexes, here: item}, touched=table.touched | {here}
     )
-    spent = (*table.expedition.spent, GUARDIANS)
-    return _put_expedition(table, foes=foes, spent=spent), f"guardians {_roster(foes)}"
+    return _fight(table, foes, GUARDIANS), f"guardians {_roster(foes)}"
 
 
 def _sanctum(table: Table, handle: str, character: Character, severity: int):

@@ -7,7 +7,7 @@ from botocore.exceptions import ClientError
 
 from brain import links
 from brain.commands import run
-from brain.config import StatusPage
+from brain.config import Pages
 from brain.links import PAGE_UNAVAILABLE
 from brain.tests.commands_support import (
     CONFIG,
@@ -59,7 +59,7 @@ def test_status_inside_an_open_window_says_it_answers_when_addressed(store):
     ]
 
 
-PAGE_CONFIG = replace(CONFIG, status=StatusPage("https://example.test", "/k"))
+PAGE_CONFIG = replace(CONFIG, pages=Pages("https://example.test", key="ssm:/k"))
 
 
 class FakeSsm:
@@ -76,7 +76,7 @@ def use_ssm(monkeypatch, parameters):
     """The configs the SSM clients were built with."""
     configs = []
 
-    def build_client(name, config=None):
+    def build_client(name, config=None, region_name=None):
         configs.append(config)
         return FakeSsm(parameters)
 

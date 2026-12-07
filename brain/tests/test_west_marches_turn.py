@@ -31,7 +31,7 @@ from brain.tests.west_marches_support import (
 )
 from brain.turn.people import observe
 from brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_session
-from brain.west_marches import expedition, gm, hexmap
+from brain.west_marches import expedition, gm, guide, hexmap, tools
 from brain.west_marches.activity import WEST_MARCHES
 from brain.west_marches.characters import Character
 from brain.west_marches.store import campaign_store
@@ -970,3 +970,74 @@ def test_a_story_may_name_the_party_hex_the_target_and_town(
     turn(west_marches_app, feed, bedrock, (ALICE, "I look around"))
 
     assert told(db) == ["From 0,1 the tower at 2,-1 is far and 0,0 farther."]
+
+
+def test_a_typed_command_online_plays_in_code_with_no_model_call(
+    west_marches_app, feed, db, clock
+):
+    exp = start(west_marches_app, clock)
+    gs = campaign_store(west_marches_app.store)
+    gs.save_expedition(
+        CAMPAIGN, replace(exp, hex=(1, 0), foes=(tools.spawn("Goblin", 1),)), {}
+    )
+    bedrock = ScriptedBedrock()
+
+    play_lines(west_marches_app, feed, bedrock, (ALICE, "!dnd attack goblin-1"))
+
+    assert sent(db)[0].startswith("Result: alice Longsword vs goblin-1")
+    assert sent(db)[-1].startswith("Next: !dnd ")
+    assert bedrock.requests == [] and bedrock.guard_requests == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "!dnd attack the nearest goblin",
+        "!dnd explore the old tower",
+        "!dnd cast a wary eye about",
+        "!dnd rest by the fire",
+    ],
+)
+def test_free_text_that_opens_like_a_command_still_reaches_the_gm(
+    west_marches_app, feed, db, clock, line
+):
+    start(west_marches_app, clock)
+    bedrock = ScriptedBedrock(says("The wind answers."))
+
+    play_lines(west_marches_app, feed, bedrock, (ALICE, line))
+
+    assert len(bedrock.requests) == 1
+    assert "The wind answers." in sent(db)
+
+
+def play_lines(app, feed, bedrock, *lines):
+    """The activity's turn, which tells a command from free text."""
+    llm.use(bedrock)
+    for source, text in lines:
+        feed.line(PK, source, text, ago=5)
+    session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
+    app.store.acquire_lock(PK, "test")
+    session.holder = "test"
+    heard = [h for h in observe(session, session.recent) if h.who.handle in PARTY]
+    WEST_MARCHES.turn(session, heard)
+
+
+def test_offline_a_dying_speaker_saves_once_a_round(west_marches_app, feed, db, clock):
+    config = west_marches_app.config
+    routes = {k: replace(r, model_id=llm.OFFLINE) for k, r in config.routes.items()}
+    west_marches_app.config = replace(config, routes=routes)
+    exp = start(west_marches_app, clock)
+    gs = campaign_store(west_marches_app.store)
+    gs.save_expedition(
+        CAMPAIGN, replace(exp, hex=(1, 0), foes=(tools.spawn("Goblin", 1),)), {}
+    )
+    down = {"hp": 0, "status": "dying", "death_successes": 0, "death_failures": 0}
+    gs.put_pc(CAMPAIGN, "alice", {**gs.pc(CAMPAIGN, "alice"), **down})
+
+    for _ in range(3):
+        turn(west_marches_app, feed, ScriptedBedrock(), (ALICE, "!dnd death save"))
+        west_marches_app.store.release_lock(PK, "test")
+
+    assert sum("death save" in e for e in gs.expedition(CAMPAIGN, exp.id).log) == 1
+    assert gm.SAVED_NOTE in sent(db)
+    assert guide.OFFLINE_NOTE not in sent(db)

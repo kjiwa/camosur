@@ -91,7 +91,7 @@ def _world(store, handles=HANDLES, seed=SEED, note=NOTE, combat=True):
 
 def _snapshot(store, seed=SEED) -> page.Snapshot:
     meta = campaign_store(store).campaign(CAMP)
-    return maps.snapshot(store, CONFIG, CAMP, {**meta, "seed": seed}, None)
+    return maps.snapshot(store, CONFIG, CAMP, {**meta, "seed": seed})
 
 
 @pytest.fixture
@@ -403,15 +403,7 @@ SHOWN_CHANGES = {
 @pytest.mark.parametrize("name", SHOWN_CHANGES)
 def test_fingerprint_changes_with_everything_the_page_shows(name, combat):
     changed = SHOWN_CHANGES[name](combat)
-    assert maps._fingerprint(changed, "plain", {}) != maps._fingerprint(
-        combat, "plain", {}
-    )
-
-
-def test_fingerprint_changes_with_style_and_tiles(combat):
-    base = maps._fingerprint(combat, "plain", {})
-    assert maps._fingerprint(combat, "generated", {}) != base
-    assert maps._fingerprint(combat, "plain", {"P": "abc"}) != base
+    assert maps._fingerprint(changed) != maps._fingerprint(combat)
 
 
 def test_fingerprint_ignores_handles_and_notes(db, clock):
@@ -419,7 +411,7 @@ def test_fingerprint_ignores_handles_and_notes(db, clock):
 
     def fingerprint(handles, note):
         shown = _snapshot(_world(Store(type(db)(), clock), handles, SEED, note))
-        return maps._fingerprint(shown, "plain", {})
+        return maps._fingerprint(shown)
 
     base = fingerprint(HANDLES, NOTE)
     assert fingerprint(("bob", "grace"), NOTE) == base
@@ -430,8 +422,8 @@ def test_fingerprint_ignores_the_seed_beyond_what_the_board_shows(store, monkeyp
     _world(store, combat=False)
     fixed = town.board(SEED, {}, set())
     monkeypatch.setattr(maps.town, "board", lambda *args: fixed)
-    first = maps._fingerprint(_snapshot(store, 1), "plain", {})
-    assert maps._fingerprint(_snapshot(store, 2), "plain", {}) == first
+    first = maps._fingerprint(_snapshot(store, 1))
+    assert maps._fingerprint(_snapshot(store, 2)) == first
 
 
 def _luminance(color: str) -> float:

@@ -1,6 +1,5 @@
 """Client for the Bedrock proxy Lambda, for a host with no route to Bedrock."""
 
-import base64
 import json
 
 from botocore.exceptions import ClientError
@@ -24,15 +23,6 @@ class ProxyClient:
         if "error" in body:
             raise ClientError({"Error": body["error"]}, "Converse")
         return body
-
-    def invoke_model(self, **request) -> dict:
-        body = self._invoke({"action": "invoke_model", **request})
-        if "error" in body:
-            raise ClientError({"Error": body["error"]}, "InvokeModel")
-        return {
-            "body": base64.b64decode(body["body"]),
-            "contentType": body.get("contentType", "application/json"),
-        }
 
     def _invoke(self, request) -> dict:
         try:

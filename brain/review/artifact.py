@@ -4,7 +4,6 @@ import json
 import random
 import time
 from collections import Counter
-from pathlib import Path
 from typing import NamedTuple
 
 from brain.context import MAX_EVENTS
@@ -25,12 +24,12 @@ from brain.review.properties import (
 )
 from brain.review.proposal import propose
 from brain.review.share import SHARE_SECONDS, room_share
+from brain.web.protocol import REVIEW_PREFIX
 from shared.keys import iso
 
 SCHEMA = 1
-PREFIX = "review/"
+PREFIX = REVIEW_PREFIX
 OBJECT = "artifact.json"
-REPORT = "report.html"
 DETECTORS = {
     ANSWERED_OTHER: detect.answered_other,
     UNHEARD_STREAK: detect.unheard_streak,
@@ -200,13 +199,6 @@ def run_date(run: str) -> str:
     return run[:10]
 
 
-def report_key(run: str) -> str:
-    return f"{PREFIX}{run}/{REPORT}"
-
-
-def write(out: str, document: dict) -> Path:
-    """Writes `document` to <out>/<run>/artifact.json and returns that path."""
-    path = Path(out) / document["run"] / OBJECT
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render(document))
-    return path
+def object_key(run: str) -> str:
+    """Where the run's artifact sits under `out`."""
+    return f"{PREFIX}{run}/{OBJECT}"

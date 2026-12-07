@@ -493,6 +493,12 @@ def test_pydantic_ai_openai_and_ollama_recorded_round_trips():
         2,
     )
     assert ollama_seen[0]["model"] == "llama3.2:3b"
+    # A reasoning model would otherwise spend the whole output limit before replying.
+    assert ollama_seen[0]["reasoning_effort"] == "none"
+    assert ollama_seen[0]["max_tokens"] == 200
+    assert ollama_seen[0]["temperature"] == 0.8
+    assert "reasoning_effort" not in openai_seen[0]
+    assert "reasoning" not in openai_seen[0]
 
 
 def test_pydantic_ai_ollama_defaults_base_url_without_env(monkeypatch):

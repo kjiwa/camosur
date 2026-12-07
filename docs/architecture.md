@@ -18,9 +18,8 @@ flowchart LR
   DataBucket["S3 Data Bucket (Litestream replica)"]
   ProxyLambda["Converse Proxy Lambda (dual-stack)"]
   Bedrock["Amazon Bedrock"]
-  LocalLLM["Local LLM Fallback (PydanticAIChatModel: Anthropic, OpenAI, Ollama, Bedrock)"]
-  StatusBucket["S3 Release Bucket (status/sections.json)"]
-  MapBucket["S3 Map Bucket (/map/*, optional)"]
+  LocalLLM["Local LLM Fallback (PydanticAIChatModel: Anthropic, OpenAI, Ollama, Bedrock; OfflineChatModel: none)"]
+  Out["out: directory or S3 prefix (status/, map/, review/)"]
   StatusLambda["Status Page Lambda (terraform-aws-camosur)"]
   CloudFront["CloudFront / Route 53"]
   CloudWatch["CloudWatch Logs and Metrics (SiteUp, SpendToday)"]
@@ -30,14 +29,14 @@ flowchart LR
   DB <-->|"EV#, SELF/*, NET#*, CHAN#*, PRIV#*, PERSON#, CAMPAIGN#, OUTBOX"| Brain
   DB <-->|"continuous replication / boot restore"| Litestream
   Litestream <--> DataBucket
-  Brain -->|"bedrock_function set"| ProxyLambda
+  Brain -->|"aws.converse_function set"| ProxyLambda
   ProxyLambda --> Bedrock
-  Brain -.->|"bedrock_function unset"| LocalLLM
-  Brain -->|"sections JSON"| StatusBucket
-  Brain -->|"map HTML/SVG (on change)"| MapBucket
-  StatusBucket --> StatusLambda
+  Brain -.->|"aws.converse_function unset"| LocalLLM
+  Brain -->|"sections JSON, map HTML/SVG (on change), review pages"| Out
+  Out -.->|"directory: runner/web.py on [pages] listen"| Browser["Owner's browser"]
+  Out --> StatusLambda
   StatusLambda --> CloudFront
-  MapBucket -->|"OAC /map/*"| CloudFront
+  Out -->|"OAC /map/*"| CloudFront
   Relay --> CloudWatch
   Brain --> CloudWatch
 ```
@@ -80,14 +79,14 @@ flowchart TD
 
 ## Configuration and deployment
 
-Production configuration is rendered by Terraform and synced atomically on the instance; local runs build `RelayConfig` and `BrainConfig` in memory from CLI URLs or `camosur.toml`.
+One loader (`runner/config.py`, keys and types in `runner/schema.py`) reads a `.toml` or `.json` file, or CLI URLs, into `RelayConfig` and `BrainConfig`. In production Terraform renders the file and it is synced atomically on the instance.
 
 ```mermaid
 flowchart TD
   subgraph Prod["Production (terraform-aws-camosur + S3 + relay-sync)"]
     Tfvars["Module inputs (terraform.tfvars + locals.tf)"]
     Persona["persona.toml + requirements.txt"]
-    Tfvars --> Render["Render config/relay.json, config/brain.json, config/persona.toml, converse.zip"]
+    Tfvars --> Render["Render config/camosur.json, config/persona.toml, converse.zip"]
     Persona --> Render
     Render --> ReleaseBucket["S3 Release Bucket"]
     ReleaseBucket -->|"relay-sync.timer"| Sync["relay-sync.sh (ETag hash check, pip --require-hashes)"]
@@ -96,8 +95,8 @@ flowchart TD
 
   subgraph Local["Local (camosur run)"]
     Inputs["camosur run [url...] or camosur.toml + persona.toml"]
-    Detect["brain/detect.py (Anthropic -> OpenAI -> Ollama -> AWS Bedrock)"]
-    Inputs --> InMem["In-memory RelayConfig and BrainConfig"]
+    Detect["brain/detect.py (Anthropic -> OpenAI -> Ollama -> AWS Bedrock -> offline)"]
+    Inputs --> InMem["runner/config.py: RelayConfig and BrainConfig"]
     Detect --> InMem
     InMem --> SingleProc["Single-process runner on local SQLite"]
   end

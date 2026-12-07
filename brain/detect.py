@@ -7,22 +7,39 @@ import os
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
+from importlib.util import find_spec
 from typing import NamedTuple
 
-from brain import guard
+from brain.llm import split_model
+from shared.config import ConfigError
 
 DEFAULT_ANTHROPIC_MODEL = "anthropic:claude-haiku-4-5"
 DEFAULT_OPENAI_MODEL = "openai:gpt-4o-mini"
 DEFAULT_BEDROCK_MODEL = "us.amazon.nova-pro-v1:0"
 DEFAULT_BEDROCK_GUARD_MODEL = "us.amazon.nova-lite-v1:0"
 DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
-OLLAMA_CONTEXT_TOKENS = 8192
+NO_PROVIDER = (
+    "no LLM provider found; set ANTHROPIC_API_KEY, set OPENAI_API_KEY, "
+    "start Ollama on port 11434, configure AWS credentials, or pass --model PROVIDER:MODEL"
+)
+NO_REGION = "AWS credentials found but no region; set AWS_REGION or [aws] region"
+# The camosur extra each provider needs, and the client library it brings.
+EXTRAS = {
+    "anthropic": ("anthropic", "anthropic"),
+    "openai": ("openai", "openai"),
+    "openai-chat": ("openai", "openai"),
+    "ollama": ("openai", "openai"),
+    "bedrock": ("bedrock", "boto3"),
+}
 
 
 class Detected(NamedTuple):
+    """A provider and its routes, in the shape of `[routes]`; with `problem`, a provider
+    found that cannot be used, and no routes."""
+
     provider: str
-    routes: dict[str, dict]
-    bedrock_region: str = ""
+    routes: dict[str, str]
+    problem: str = ""
 
 
 def ollama_host(env: Mapping[str, str] | None = None) -> str:
@@ -57,89 +74,92 @@ def probe_ollama(host: str, timeout: float = 1.0) -> list[str] | None:
     return [m["name"] for m in models if isinstance(m, dict) and m.get("name")]
 
 
-def probe_aws(env: Mapping[str, str] | None = None) -> str | None:
-    """Returns an AWS region if ambient credentials are available, else None."""
+def aws_region(env: Mapping[str, str] | None = None) -> str:
+    """`AWS_REGION`, `AWS_DEFAULT_REGION` or the AWS profile's region, empty without one."""
     source = os.environ if env is None else env
+    named = source.get("AWS_REGION") or source.get("AWS_DEFAULT_REGION")
+    if named:
+        return named
     try:
         import boto3
+        from botocore.exceptions import BotoCoreError
+    except ImportError:
+        return ""
+    try:
+        return boto3.Session().region_name or ""
+    except BotoCoreError:
+        return ""
+
+
+def probe_aws(env: Mapping[str, str] | None = None) -> str | None:
+    """With ambient AWS credentials, their region or empty; else None."""
+    try:
+        import boto3
+        from botocore.exceptions import BotoCoreError
     except ImportError:
         return None
-    session = boto3.Session()
-    if session.get_credentials() is None:
+    try:
+        if boto3.Session().get_credentials() is None:
+            return None
+    except BotoCoreError:
         return None
-    return (
-        source.get("AWS_REGION")
-        or source.get("AWS_DEFAULT_REGION")
-        or session.region_name
-        or "us-west-2"
-    )
+    return aws_region(env)
 
 
-def routes_for_model(
-    model_id: str,
-    guard_model_id: str | None = None,
-    max_context_tokens: int | None = None,
-) -> dict[str, dict]:
-    """Builds the four standard routes (`banter`, `guard`, `reflection`, `west_marches`)."""
-    guard_id = guard_model_id or model_id
+def require_region(model_id: str, region: str) -> None:
+    """Raises `ConfigError` when `model_id` is a Bedrock model with no region to call."""
+    if split_model(model_id)[0] == "bedrock" and not region:
+        raise ConfigError(
+            f"{model_id} is a Bedrock model and no region is set; "
+            "set AWS_REGION or [aws] region"
+        )
 
-    def entry(mid: str, speaks: bool, max_tokens: int) -> dict:
-        row: dict = {
-            "model_id": mid,
-            "speaks": speaks,
-            "max_output_tokens": max_tokens,
-        }
-        if max_context_tokens is not None:
-            row["max_context_tokens"] = max_context_tokens
-        return row
 
-    return {
-        "banter": entry(model_id, True, 300),
-        "guard": entry(guard_id, False, guard.MAX_OUTPUT_TOKENS),
-        "reflection": entry(model_id, False, 4000),
-        "west_marches": entry(model_id, True, 400),
-    }
+def require_extra(model_id: str) -> None:
+    """Raises `ConfigError` when `model_id`'s provider is not installed."""
+    needed = EXTRAS.get(split_model(model_id)[0])
+    if needed is None:
+        return
+    extra, library = needed
+    if find_spec("pydantic_ai") is None or find_spec(library) is None:
+        package = f"'camosur[{extra}]'"
+        raise ConfigError(
+            f"{model_id} needs the {extra} extra: uvx {package} ... "
+            f"or pip install {package}"
+        )
 
 
 def detect_routes(
     env: Mapping[str, str] | None = None,
     ollama_probe: Callable[[str], list[str] | None] | None = None,
     aws_probe: Callable[[Mapping[str, str]], str | None] | None = None,
-) -> Detected:
-    """Detects a working LLM provider in order: Anthropic, OpenAI, Ollama, AWS Bedrock."""
+    region: str = "",
+) -> Detected | None:
+    """Detects a working LLM provider in order: Anthropic, OpenAI, Ollama, AWS Bedrock;
+    None when there is none. `region` is the configured one."""
     source = os.environ if env is None else env
     if source.get("ANTHROPIC_API_KEY", "").strip():
-        return Detected("anthropic", routes_for_model(DEFAULT_ANTHROPIC_MODEL))
+        return Detected("anthropic", {"banter": DEFAULT_ANTHROPIC_MODEL})
     if source.get("OPENAI_API_KEY", "").strip():
-        return Detected("openai", routes_for_model(DEFAULT_OPENAI_MODEL))
+        return Detected("openai", {"banter": DEFAULT_OPENAI_MODEL})
 
     check_ollama = probe_ollama if ollama_probe is None else ollama_probe
     models = check_ollama(ollama_host(source))
     if models is not None:
         if not models:
-            raise ValueError(
+            raise ConfigError(
                 "Ollama is running on port 11434 with no models installed; "
-                "run: ollama pull llama3.2"
+                "run: ollama pull llama3.2:3b"
             )
-        return Detected(
-            "ollama",
-            routes_for_model(
-                f"ollama:{models[0]}", max_context_tokens=OLLAMA_CONTEXT_TOKENS
-            ),
-        )
+        return Detected("ollama", {"banter": f"ollama:{models[0]}"})
 
     check_aws = probe_aws if aws_probe is None else aws_probe
-    region = check_aws(source)
-    if region:
-        return Detected(
-            "bedrock",
-            routes_for_model(
-                DEFAULT_BEDROCK_MODEL, guard_model_id=DEFAULT_BEDROCK_GUARD_MODEL
-            ),
-            bedrock_region=region,
-        )
-
-    raise ValueError(
-        "no LLM provider found; set ANTHROPIC_API_KEY, set OPENAI_API_KEY, "
-        "start Ollama on port 11434, configure AWS credentials, or pass --model PROVIDER:MODEL"
+    found = check_aws(source)
+    if found is None:
+        return None
+    if not (region or found):
+        return Detected("bedrock", {}, NO_REGION)
+    return Detected(
+        "bedrock",
+        {"banter": DEFAULT_BEDROCK_MODEL, "guard": DEFAULT_BEDROCK_GUARD_MODEL},
     )

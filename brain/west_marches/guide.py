@@ -12,9 +12,14 @@ from brain.west_marches.commands import DND_REGISTRY, register_channel_commands
 from brain.west_marches.expedition import ACTIVE, DONE, PROPOSED, Expedition
 from brain.west_marches.store import CampaignStore, campaign_store
 from brain.west_marches.table import srd
+from brain.west_marches.tools import REST
 
 JOURNAL_SHOWN = 2
 START = "!dnd expedition start"
+GO = f"!dnd go <{'|'.join(hexmap.DIRECTIONS)}>"
+OFFLINE_NOTE = (
+    "No language model, so only commands are played; each Next: line shows what works."
+)
 
 GUIDE_COMMANDS = (
     ("character", "new"),
@@ -56,15 +61,22 @@ def announcement(name: str, town: str, nick: str) -> list[str]:
 
 
 def expedition_started(
-    exp, town: str, names: tuple[str, ...] = (), target: str | None = None
+    exp,
+    town: str,
+    names: tuple[str, ...] = (),
+    target: str | None = None,
+    offline: bool = False,
 ) -> list[str]:
     """Posted to the channel when an expedition sets out."""
     party = ", ".join(names or exp.party)
+    pointers = f"{_usage('status', '')} shows where you stand; {_usage('board', '')} lists the contracts."
+    act = (
+        "Act by typing !dnd followed by what you do; the GM tracks rolls, hexes and HP."
+    )
     return [
         f"Expedition {exp.id} sets out from {town}: {exp.goal}. Party: {party}.",
         *([target] if target else []),
-        "Act by typing !dnd followed by what you do; the GM tracks rolls, hexes and HP. "
-        f"{_usage('status', '')} shows where you stand; {_usage('board', '')} lists the contracts.",
+        *([OFFLINE_NOTE, pointers] if offline else [f"{act} {pointers}"]),
     ]
 
 
@@ -80,12 +92,14 @@ def table_note(campaign: str, town: str, nick: str) -> str:
     )
 
 
-def map_url(config: Config, meta: dict, campaign: str, network: str) -> str | None:
-    """The campaign's published map page, when the map is configured."""
-    if config.map is None:
+def map_link(config: Config, meta: dict, campaign: str, network: str) -> str | None:
+    """`Map:` and the campaign's published page, when pages have a URL."""
+    if not config.pages.url:
         return None
+    if config.pages_down:
+        return "Map: unavailable, the pages server is not listening."
     channel_network = str(meta.get("channel", "")).split("#", 1)[0] or network
-    return f"{config.map.url}/{quote(channel_network, safe='')}/{quote(campaign, safe='')}/map.html"
+    return f"Map: {config.pages.url}/map/{quote(channel_network, safe='')}/{quote(campaign, safe='')}/map.html"
 
 
 def _usage(noun: str, verb: str) -> str:
@@ -158,7 +172,59 @@ def _afield(gs: CampaignStore, campaign: str, exp: Expedition) -> str:
     return "Next: act with !dnd followed by what you do, for example !dnd look around"
 
 
-def next_step(store: Store, campaign: str, handle: str | None) -> str:
+def _castable(pc: Character, effect: str) -> str | None:
+    """The first spell known with the effect and a slot to cast it."""
+    for name in pc.spells:
+        spell = srd().spells[name]
+        level = spell["level"]
+        slot = level == 0 or (level <= len(pc.slots) and pc.slots[level - 1] > 0)
+        if effect in spell and slot:
+            return name
+    return None
+
+
+def _fight_commands(exp: Expedition, pc: Character) -> list[str]:
+    commands = [f"!dnd attack {f['id']}" for f in exp.foes]
+    if harm := _castable(pc, "damage"):
+        commands.append(f"!dnd cast {harm} {exp.foes[0]['id']}")
+    if pc.hp < pc.hp_max and (mend := _castable(pc, "heal")):
+        commands.append(f"!dnd cast {mend}")
+    home = hexmap.direction(exp.hex, hexmap.TOWN_HEX)
+    return [*commands, f"!dnd go {home} (flee)"]
+
+
+def _onward(gs: CampaignStore, campaign: str, exp: Expedition) -> str:
+    end = _usage("expedition", "end")
+    here = _site_here(gs, campaign, exp)
+    if here and not sites.cleared(here[1]):
+        return "!dnd explore"
+    if exp.done:
+        return f"{end} (go home and collect the bounty)"
+    if exp.target is not None and exp.target != exp.hex:
+        return f"!dnd go {hexmap.direction(exp.hex, exp.target)}"
+    return GO
+
+
+def _by_command(
+    gs: CampaignStore, campaign: str, exp: Expedition, handle: str, pc: Character
+) -> str:
+    """The step afield without a language model: the commands that work here."""
+    if exp.foes:
+        return "Next: " + " | ".join(_fight_commands(exp, pc))
+    onward = _onward(gs, campaign, exp)
+    commands = [onward]
+    rested = f"{REST}{handle}" in exp.spent
+    if pc.hp < pc.hp_max and pc.hit_dice and not rested:
+        commands.append("!dnd rest")
+    end = _usage("expedition", "end")
+    if not onward.startswith(end):
+        commands.append(end)
+    return "Next: " + " | ".join(commands)
+
+
+def next_step(
+    store: Store, campaign: str, handle: str | None, offline: bool = False
+) -> str:
     """One `Next:` line of runnable commands for the player's stored state; `handle` is
     None for a sender with no registered identity."""
     if handle is None:
@@ -177,7 +243,12 @@ def next_step(store: Store, campaign: str, handle: str | None) -> str:
         return _in_town(gs, campaign)
     if mine.status != ACTIVE:
         return _waiting(gs, campaign, mine, handle)
-    return _downed(pc) or _afield(gs, campaign, mine)
+    afield = (
+        _by_command(gs, campaign, mine, handle, pc)
+        if offline
+        else _afield(gs, campaign, mine)
+    )
+    return _downed(pc) or afield
 
 
 def _campaign_line(
@@ -188,8 +259,8 @@ def _campaign_line(
         f"Campaign {campaign}: town {meta.get('town', 'town')}, "
         f"{hexmap.explored(len(gs.hexes(campaign)))}."
     )
-    url = map_url(config, meta, campaign, network)
-    return f"{line} Map: {url}" if url else line
+    link = map_link(config, meta, campaign, network)
+    return f"{line} {link}" if link else line
 
 
 def _where(gs: CampaignStore, campaign: str, handle: str) -> str:
@@ -286,4 +357,4 @@ def status(
     lines = [_campaign_line(gs, config, campaign, network)]
     if handle is not None:
         lines += _player_lines(gs, config, campaign, handle)
-    return [*lines, next_step(store, campaign, handle)]
+    return [*lines, next_step(store, campaign, handle, config.offline)]

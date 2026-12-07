@@ -5,9 +5,10 @@ from dataclasses import replace
 import pytest
 
 from brain.commands.registry import PLAYER, listed
+from brain.llm import OFFLINE
 from brain.tests.commands_support import CONFIG, LOCAL, ask
 from brain.tests.west_marches_support import CAMPAIGN, SRD, discover_hex, open_campaign
-from brain.west_marches import expedition, hexmap, journal, sites
+from brain.west_marches import expedition, guide, hexmap, journal, sites
 from brain.west_marches.characters import Character
 from brain.west_marches.commands import (
     DND_REGISTRY,
@@ -27,6 +28,10 @@ PLAYER_NOUNS = (
     "journal",
     "town",
     "board",
+    "explore",
+    "attack",
+    "cast",
+    "rest",
 )
 
 
@@ -86,6 +91,16 @@ def test_a_players_help_lists_only_player_nouns_each_within_one_line(store):
     assert as_(store, "ada", "help help") == [
         "!dnd help [noun]: list nouns, or one noun's commands"
     ]
+
+
+def test_offline_help_ends_with_the_senders_next_step(store):
+    offline = replace(
+        CONFIG, routes={"banter": replace(CONFIG.routes["banter"], model_id=OFFLINE)}
+    )
+    assert run_dnd(store, offline, LOCAL, "help").lines[-1] == guide.OFFLINE_NOTE
+    open_campaign(store)
+    footer = run_dnd(store, offline, LOCAL, "help", sender="ada").lines[-1]
+    assert footer == guide.next_step(store, CAMPAIGN, "ada", offline=True)
 
 
 def test_the_owners_help_lists_the_player_nouns(store):
@@ -425,10 +440,10 @@ def test_map_shows_the_party_on_expedition(store):
 def test_map_appends_url_when_configured(store):
     from dataclasses import replace
 
-    from brain.config import MapConfig
+    from brain.config import Pages
 
     roster(store, "ada")
-    cfg = replace(CONFIG, map=MapConfig(url="https://example.com/map", bucket="b"))
+    cfg = replace(CONFIG, pages=Pages(url="https://example.com"))
     run_dnd(store, cfg, LOCAL, "character new Brom fighter human")
     lines = run_dnd(store, cfg, LOCAL, "map").lines
     assert len(lines) == 3
@@ -737,10 +752,10 @@ def test_status_says_where_the_sender_stands_in_an_open_expedition(store):
 def test_status_names_the_map_when_one_is_configured(store):
     from dataclasses import replace
 
-    from brain.config import MapConfig
+    from brain.config import Pages
 
     roster(store, "ada")
-    cfg = replace(CONFIG, map=MapConfig(url="https://example.com/map", bucket="b"))
+    cfg = replace(CONFIG, pages=Pages(url="https://example.com"))
     lines = run_dnd(store, cfg, LOCAL, "status", sender="ada").lines
     assert lines[0] == (
         "Campaign west: town Oakby, 0 hexes explored. "

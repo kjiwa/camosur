@@ -32,39 +32,7 @@ def test_configs_default_to_package_version_when_omitted():
             }
         }
     }
-    brain_raw = {
-        "timezone": "UTC",
-        "bedrock_region": "us-west-2",
-        "networks": {
-            "efnet": {
-                "nicks": ["camosur"],
-                "owner_masks": ["alice!*@example.com"],
-            }
-        },
-        "routes": {
-            "banter": {
-                "model_id": "us.amazon.nova-pro-v1:0",
-                "speaks": True,
-                "max_output_tokens": 300,
-            },
-            "guard": {
-                "model_id": "us.amazon.nova-lite-v1:0",
-                "speaks": False,
-                "max_output_tokens": 30,
-            },
-            "reflection": {
-                "model_id": "us.amazon.nova-pro-v1:0",
-                "speaks": False,
-                "max_output_tokens": 4000,
-            },
-        },
-        "budget": {
-            "usd_per_day": 1.0,
-            "usd_per_month": 10.0,
-            "soft_ratio": 0.8,
-            "lines_per_hour": 30,
-        },
-    }
+    brain_raw = {"routes": {"banter": "us.amazon.nova-pro-v1:0"}}
     with patch("shared.version.version", return_value="0.1.0a1"):
         assert RelayConfig.from_dict(relay_raw).version == "0.1.0a1"
         assert BrainConfig.from_dict(brain_raw).version == "0.1.0a1"

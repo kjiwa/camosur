@@ -17,7 +17,7 @@ SINCE_SK = "EVENT#2026-11-21T03:30:00.000000+00:00#1"
 
 def session(*events, state=None, now=None, rhythm=PRIOR):
     state = {"since": SINCE} if state is None else state
-    config = SimpleNamespace(zone=ZONE)
+    config = SimpleNamespace(zone=ZONE, offline=False)
     return SimpleNamespace(
         network="efnet",
         store=SimpleNamespace(presence=lambda _net: state),

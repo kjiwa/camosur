@@ -4,17 +4,11 @@ import time as walltime
 from brain import links
 from brain.chat import chattiness
 from brain.chat.commands import review
-from brain.config import StatusPage
+from brain.config import Pages
 from brain.review.properties import LABELS, TALKED_OVER
 from brain.tests.commands_support import CONFIG, ask
 from brain.tests.review_support import finding
 from camosur.irc.message import split
-
-
-def with_bucket(bucket):
-    return dataclasses.replace(
-        CONFIG, review=dataclasses.replace(CONFIG.review, bucket=bucket)
-    )
 
 
 def seed_check(store, run="2026-12-14", judge="unsure"):
@@ -35,8 +29,8 @@ PAGE_URL = "https://example.test"
 RUN = "2026-12-14T0900Z"
 
 
-def with_page(bucket="data-bucket"):
-    return dataclasses.replace(with_bucket(bucket), status=StatusPage(PAGE_URL, "/k"))
+def with_page():
+    return dataclasses.replace(CONFIG, pages=Pages(PAGE_URL, key="ssm:/k"))
 
 
 def use_key(monkeypatch, value="secret\n"):
@@ -44,7 +38,7 @@ def use_key(monkeypatch, value="secret\n"):
         def get_parameter(self, Name, WithDecryption):
             return {"Parameter": {"Value": value}}
 
-    monkeypatch.setattr("boto3.client", lambda name, config=None: Ssm())
+    monkeypatch.setattr("boto3.client", lambda name, **kwargs: Ssm())
 
 
 FACTS = {"run": RUN, "hours": 24, "bot_lines": {"#lobby": 41}}
@@ -101,7 +95,7 @@ def test_review_run_that_is_not_a_timestamp_has_no_page(store, monkeypatch):
 def test_review_without_a_status_page_says_so(store):
     seed_run(store)
 
-    got = ask(store, "review", config=with_bucket("data-bucket"))
+    got = ask(store, "review")
 
     assert got[1] == "no review page: the status page is not configured"
 
@@ -253,7 +247,7 @@ def test_review_lists_every_open_check_with_the_live_count(store):
     first = seed_open_check(store)
     second = seed_open_check(store, at=200)
 
-    got = ask(store, "review", config=with_bucket("b"))
+    got = ask(store, "review")
 
     assert got[0] == f"{HEADER}, 0 slips saved, 2 to check"
     assert [line.split(":")[0] for line in got[1:3]] == [
@@ -267,7 +261,7 @@ def test_review_no_removes_the_check_from_review(store):
     second = seed_open_check(store, at=200)
 
     ask(store, f"review no {first}")
-    got = ask(store, "review", config=with_bucket("b"))
+    got = ask(store, "review")
 
     assert got[0].endswith("1 to check")
     assert [line for line in got if line.startswith(f"check {first}:")] == []
@@ -279,7 +273,7 @@ def test_review_yes_counts_the_slip_in_the_header(store):
     first = seed_open_check(store)
 
     ask(store, f"review yes {first}")
-    got = ask(store, "review", config=with_bucket("b"))
+    got = ask(store, "review")
 
     assert got[0].endswith("1 slip saved, 0 to check")
 
@@ -288,8 +282,8 @@ def test_review_lists_a_lost_digest_line_again(store):
     seed_run(store)
     seed_open_check(store)
 
-    first = ask(store, "review", config=with_bucket("b"))
-    again = ask(store, "review", config=with_bucket("b"))
+    first = ask(store, "review")
+    again = ask(store, "review")
 
     assert first == again
     assert any(line.startswith("check 1:") for line in again)
@@ -299,7 +293,7 @@ def test_review_dates_a_check_from_an_earlier_run(store):
     seed_run(store)
     old = seed_open_check(store, run="2026-12-13T0900Z")
 
-    got = ask(store, "review", config=with_bucket("b"))
+    got = ask(store, "review")
 
     (line,) = [x for x in got if x.startswith(f"check {old}:")]
     assert "2026-12-13 09:30" in line
@@ -317,7 +311,7 @@ def test_settle_marks_the_review_stale(store):
 def test_review_with_no_link_leaves_the_link_window_closed(store):
     seed_run(store)
 
-    ask(store, "review", config=with_bucket("b"))
+    ask(store, "review")
 
     assert "review_link_until" not in store.runtime()
 

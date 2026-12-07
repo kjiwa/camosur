@@ -9,6 +9,7 @@ from brain.chat.rules import TICK, TURN, Decision, Situation, decide
 README = Path(__file__).parents[2] / "README.md"
 LEVEL = chattiness.level(3)
 CALM = Situation(
+    offline=False,
     here=True,
     addressed=0,
     owed=False,
@@ -32,6 +33,12 @@ def when(**facts) -> Situation:
 
 
 TURN_ROWS = [
+    ("offline", when(offline=True), Decision("offline")),
+    (
+        "offline",
+        when(offline=True, here=False, addressed=1, status="hard"),
+        Decision("offline"),
+    ),
     ("away", when(here=False), Decision("away")),
     ("away", when(here=False, addressed=1, owed=True, status="hard"), Decision("away")),
     (
@@ -60,6 +67,7 @@ TURN_ROWS = [
     ("unprompted", when(room_question=True), Decision("unprompted", LEVEL.question)),
 ]
 TICK_ROWS = [
+    ("offline", when(offline=True, owed=True), Decision("offline")),
     ("backlog", when(owed=True), Decision("backlog")),
     ("catchup", when(), Decision("catchup")),
     ("opener", when(caught_up=True), Decision("opener")),

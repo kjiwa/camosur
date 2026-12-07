@@ -13,7 +13,6 @@ NOW = 1_800_000_000.0  # 2027-01-15 08:00Z, 00:00 in America/Los_Angeles
 SECRETS = ("hello there friend", "mallory", "mallory!~m@198.51.100.9", "bob")
 CONFIG = Config(
     timezone="America/Los_Angeles",
-    bedrock_region="us-west-2",
     owner_handle="owner",
     networks={"efnet": NetworkConfig("efnet", ("camosur",), ("*!*o@h",))},
     routes={"banter": Route("m", True, 300, 1.0, 4.0)},

@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from brain.commands.parse import lowered, owner
 from brain.commands.registry import (
     BOTH,
@@ -40,7 +42,9 @@ def _noun_lines(registry: CommandRegistry, audience: str) -> list[str]:
     return lines
 
 
-def register_help(registry: CommandRegistry, footer: str = "") -> None:
+def register_help(
+    registry: CommandRegistry, footer: Callable[[Context], str] | None = None
+) -> None:
     @registry.command(
         "help",
         "",
@@ -55,7 +59,7 @@ def register_help(registry: CommandRegistry, footer: str = "") -> None:
             lines = _noun_lines(registry, audience)
             lines.append(f'"{registry.help_cmd()} <noun>" shows its commands')
             if footer:
-                lines.append(footer)
+                lines.append(footer(ctx))
             return lines
         commands = [c for c in registry.for_noun(noun, audience) if not c.hidden]
         if not commands:

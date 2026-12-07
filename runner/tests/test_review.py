@@ -2,11 +2,13 @@ import io
 import json
 import re
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from brain import llm
+from brain.review import inbox
 from runner import config as runner_config
 from runner import main as runner
 from shared.keys import chan_pk, event_sk
@@ -40,7 +42,7 @@ def test_review_writes_the_artifact_into_the_run_directory(db_path, tmp_path, ca
     code = runner.main(["review", "--db", db_path, "--since", "24h", "--out", str(out)])
 
     assert code == 0
-    (artifact_path,) = out.glob("*/artifact.json")
+    (artifact_path,) = out.glob("review/*/artifact.json")
     doc = json.loads(artifact_path.read_text())
     assert doc["schema"] == 1
     assert doc["channels"]["efnet/#lobby"]["bot_lines"] == 1
@@ -92,16 +94,14 @@ class Judge:
 
 @pytest.fixture
 def config_path(tmp_path):
+    """A config with a judge and no networks."""
     path = tmp_path / "camosur.toml"
-    route = "speaks = false\nmax_output_tokens = 300\ninput_usd_per_mtok = 1.0\noutput_usd_per_mtok = 2.0\n"
+    prices = "input_usd_per_mtok = 1.0\noutput_usd_per_mtok = 2.0\n"
     path.write_text(
         'persona = "persona.toml"\n\n'
-        "[reflection]\nenabled = false\n\n"
         "[review]\nrequests_per_minute = 6000\n\n"
-        f'[routes.banter]\nmodel_id = "m.a"\n{route}\n'
-        f'[routes.guard]\nmodel_id = "m.a"\n{route}\n'
-        f'[routes.review]\nmodel_id = "m.judge"\n{route}\n'
-        '[networks.efnet]\nservers = ["irc.efnet.org"]\nchannels = ["#lobby"]\n'
+        f'[routes.banter]\nmodel = "m.a"\n{prices}\n'
+        f'[routes.review]\nmodel = "m.judge"\n{prices}'
     )
     (tmp_path / "persona.toml").write_text(runner_config.EXAMPLE_PERSONA.read_text())
     return str(path)
@@ -120,7 +120,7 @@ def test_review_with_a_config_judges_through_its_review_route(
     )
 
     assert code == 0
-    (doc,) = (json.loads(p.read_text()) for p in out.glob("*/artifact.json"))
+    (doc,) = (json.loads(p.read_text()) for p in out.glob("review/*/artifact.json"))
     assert doc["judge"] == "m.judge"
     assert judge.routes == ["m.judge"]
     (finding,) = doc["findings"]
@@ -131,13 +131,13 @@ def test_review_with_a_config_judges_through_its_review_route(
 def test_review_without_a_review_route_leaves_the_judge_off(
     db_path, config_path, tmp_path
 ):
-    text = open(config_path).read().replace("[routes.review]", "[routes.other]")
-    open(config_path, "w").write(text)
+    path = Path(config_path)
+    path.write_text(path.read_text().split("[routes.review]")[0])
     out = tmp_path / "out"
 
     runner.main(["review", "--db", db_path, "--out", str(out), "--config", config_path])
 
-    (doc,) = (json.loads(p.read_text()) for p in out.glob("*/artifact.json"))
+    (doc,) = (json.loads(p.read_text()) for p in out.glob("review/*/artifact.json"))
     assert doc["judge"] is None
     assert "status" not in doc["findings"][0]
 
@@ -164,10 +164,6 @@ class FakeS3:
         self.broken = set()
         self.deleted = []
 
-    def list_objects_v2(self, **kwargs):
-        self.listed_keys = kwargs
-        return {"Contents": [{"Key": k} for k in self.keys]}
-
     def delete_object(self, **kwargs):
         self.deleted.append(kwargs)
 
@@ -179,6 +175,10 @@ class FakeS3:
         return self
 
     def paginate(self, **kwargs):
+        if "Delimiter" not in kwargs:
+            self.listed_keys = kwargs
+            yield {"Contents": [{"Key": k} for k in self.keys]}
+            return
         self.listed = kwargs
         runs = list(self.listing)
         size = self.page_size
@@ -205,9 +205,7 @@ def test_review_puts_the_artifact_in_the_run_prefix_of_an_s3_out(
     s3 = FakeS3()
     monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
 
-    code = runner.main(
-        ["review", "--db", db_path, "--out", "s3://data-bucket/review/prod"]
-    )
+    code = runner.main(["review", "--db", db_path, "--out", "s3://data-bucket/prod"])
 
     assert code == 0
     put = s3.puts[0]
@@ -215,11 +213,11 @@ def test_review_puts_the_artifact_in_the_run_prefix_of_an_s3_out(
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d{4}Z", run)
     assert (put["Bucket"], put["Key"]) == (
         "data-bucket",
-        f"review/prod/{run}/artifact.json",
+        f"prod/review/{run}/artifact.json",
     )
     assert put["ContentType"] == "application/json"
     assert (
-        f"s3://data-bucket/review/prod/{run}/artifact.json" in capsys.readouterr().out
+        f"s3://data-bucket/prod/review/{run}/artifact.json" in capsys.readouterr().out
     )
 
 
@@ -248,13 +246,17 @@ def test_review_reads_the_owners_answers_from_the_database(
             ),
         )
     )
-    monkeypatch.setattr(runner, "load_toml", lambda path: config)
+    monkeypatch.setattr(runner, "load", lambda path: config)
 
     runner.main(
         ["review", "--db", db_path, "--out", str(tmp_path), "--config", "x.toml"]
     )
 
     assert [a["owner_verdict"] for a in seen["answers"]] == ["no"]  # fmt: skip
+
+
+def with_out(out="s3://data-bucket"):
+    return SimpleNamespace(out=out, aws=SimpleNamespace(region=""))
 
 
 def test_the_source_lists_runs_after_the_imported_one_oldest_first(monkeypatch):
@@ -264,9 +266,7 @@ def test_the_source_lists_runs_after_the_imported_one_oldest_first(monkeypatch):
     }
     s3 = FakeS3(("2026-12-15", "2026-12-13", "2026-12-14"), bodies)
     monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
-    fetch = runner.review_source(
-        SimpleNamespace(review=SimpleNamespace(bucket="data-bucket"))
-    )
+    fetch = runner.review_source(with_out())
 
     assert [d["run"] for d in fetch("2026-12-13")] == ["2026-12-14", "2026-12-15"]
     assert s3.listed == {"Bucket": "data-bucket", "Prefix": "review/", "Delimiter": "/"}
@@ -280,9 +280,7 @@ def test_the_source_reads_every_page_of_the_listing_and_orders_old_and_new_ids(
     bodies = {f"review/{r}/artifact.json": {"run": r} for r in runs}
     s3 = FakeS3(runs, bodies, page_size=2)
     monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
-    fetch = runner.review_source(
-        SimpleNamespace(review=SimpleNamespace(bucket="data-bucket"))
-    )
+    fetch = runner.review_source(with_out())
 
     assert [d["run"] for d in fetch("2026-12-13")] == [
         "2026-12-14",
@@ -294,17 +292,9 @@ def test_the_source_reads_every_page_of_the_listing_and_orders_old_and_new_ids(
 def test_an_unreadable_artifact_comes_back_as_a_run_without_findings(monkeypatch):
     s3 = FakeS3(("2026-12-14",), {})
     monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
-    fetch = runner.review_source(
-        SimpleNamespace(review=SimpleNamespace(bucket="data-bucket"))
-    )
+    fetch = runner.review_source(with_out())
 
     assert fetch("2026-12-13") == [{"run": "2026-12-14"}]
-
-
-def test_without_a_review_bucket_the_source_finds_nothing():
-    fetch = runner.review_source(SimpleNamespace(review=SimpleNamespace(bucket="")))
-
-    assert fetch("") == []
 
 
 def stored(run, bot_lines=3):
@@ -318,23 +308,23 @@ def stored(run, bot_lines=3):
     }
 
 
-def reviewing(s3, monkeypatch, bucket="data-bucket"):
+def reviewing(s3, monkeypatch, out="s3://data-bucket"):
     monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
-    return SimpleNamespace(review=SimpleNamespace(bucket=bucket))
+    return with_out(out)
 
 
 def test_review_writes_only_the_artifact(db_path, tmp_path):
     runner.main(["review", "--db", db_path, "--out", str(tmp_path)])
 
-    assert len(list(tmp_path.glob("*/artifact.json"))) == 1
-    assert not list(tmp_path.glob("*/report.html"))
+    assert len(list(tmp_path.glob("review/*/artifact.json"))) == 1
+    assert not list(tmp_path.glob("review/*/report.html"))
 
 
 def test_review_to_s3_puts_only_the_artifact(db_path, monkeypatch):
     s3 = FakeS3()
     monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
 
-    runner.main(["review", "--db", db_path, "--out", "s3://data-bucket/review"])
+    runner.main(["review", "--db", db_path, "--out", "s3://data-bucket"])
 
     assert [p["Key"].rsplit("/", 1)[1] for p in s3.puts] == ["artifact.json"]
 
@@ -369,13 +359,6 @@ def test_the_publisher_puts_the_page_with_its_script_hashes(monkeypatch):
     assert put["Body"] == b"<html></html>"
     assert put["ContentType"] == "text/html; charset=utf-8"
     assert put["Metadata"] == {"script-hashes": "'sha256-a' 'sha256-b'"}
-
-
-def test_without_a_review_bucket_there_is_no_history_and_nothing_is_published():
-    config = SimpleNamespace(review=SimpleNamespace(bucket=""))
-
-    assert runner.review_history(config)() == []
-    assert runner.review_publisher(config)("2026-12-14", "<html>", ()) is None
 
 
 def test_the_answers_are_the_objects_under_the_answers_prefix(monkeypatch):
@@ -416,8 +399,55 @@ def test_an_answer_is_dropped_by_its_key(monkeypatch):
     assert s3.deleted == [{"Bucket": "data-bucket", "Key": "review/answers/1.json"}]
 
 
-def test_without_a_review_bucket_there_are_no_answers_to_fetch_or_drop():
-    config = SimpleNamespace(review=SimpleNamespace(bucket=""))
+def test_without_an_out_there_is_nothing_to_read_or_publish():
+    config = with_out("")
 
+    assert runner.review_source(config)("") == []
+    assert runner.review_history(config)() == []
+    assert runner.review_publisher(config)("2026-12-14", "<html>", ()) is None
     assert runner.review_answers(config)() == []
     assert runner.review_answer_dropper(config)("review/answers/1.json") is None
+
+
+def test_the_runs_live_under_the_prefix_of_out(monkeypatch):
+    s3 = FakeS3()
+    config = reviewing(s3, monkeypatch, "s3://data-bucket/bot")
+
+    runner.review_publisher(config)("2026-12-14", "<html>", ())
+    runner.review_answers(config)()
+
+    assert s3.puts[0]["Key"] == "bot/review/2026-12-14/report.html"
+    assert s3.listed_keys["Prefix"] == "bot/review/answers/"
+
+
+def test_the_brain_imports_a_directory_run_and_takes_an_answer(
+    db_path, config_path, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(llm, "_model", None)
+    monkeypatch.setattr(
+        runner,
+        "chat_model",
+        lambda config: Judge('{"verdict": "unsure", "reason": "cannot tell"}'),
+    )
+    out = tmp_path / "out"
+    path = Path(config_path)
+    path.write_text(f'out = "{out}"\n{path.read_text()}')
+    runner.main(["review", "--db", db_path, "--out", str(out), "--config", config_path])
+    (run,) = (p.name for p in (out / "review").iterdir())
+    app, _ = runner.load_app(
+        runner_config.load(config_path).brain, Db(str(tmp_path / "brain.db"))
+    )
+
+    inbox.step(app)
+
+    assert app.store.runtime()["review_imported"] == run
+    assert (out / "review" / run / "report.html").is_file()
+    (check,) = app.store.flags()
+    answer = out / "review" / "answers" / f"{check['id']}.json"
+    answer.parent.mkdir()
+    answer.write_text(json.dumps({"check": check["id"], "verdict": "no"}))
+
+    inbox.poll(app)
+
+    assert not answer.exists()
+    assert [a["owner_verdict"] for a in app.store.answers()] == ["no"]

@@ -18,17 +18,17 @@ EXAMPLE_PERSONA = Path(__file__).parent / "persona.example.toml"
 
 
 def no_reviews(after: str) -> list[dict]:
-    """The source of a deployment with no review bucket."""
+    """The source of a deployment without an `out`."""
     return []
 
 
 def no_history() -> list[dict]:
-    """The history of a deployment with no review bucket."""
+    """The history of a deployment without an `out`."""
     return []
 
 
 def no_answers() -> list[tuple[str, object]]:
-    """The answers of a deployment with no review bucket."""
+    """The answers of a deployment without an `out`."""
     return []
 
 
@@ -52,6 +52,8 @@ class App:
     fetch_answers: Callable[[], list[tuple[str, object]]] = no_answers
     drop_answer: Callable[[str], None] = ignore
     claim_failures: dict[tuple[str, str], float] = field(default_factory=dict)
+    # (network, handle) of everyone told, this run, that there is no model.
+    told_offline: set[tuple[str, str]] = field(default_factory=set)
     # Core does not import `brain.chat`; the value is its `LinkTitle | None`.
     title_cache: dict[str, tuple[float, object]] = field(default_factory=dict)
     geocode_cache: "dict[str, tuple[float, Location | None]]" = field(

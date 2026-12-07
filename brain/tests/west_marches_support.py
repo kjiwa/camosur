@@ -27,6 +27,9 @@ class ScriptedRng:
         self.bounds.append((low, high))
         return value
 
+    def choice(self, options):
+        return options[0]
+
 
 def open_campaign(store):
     store.put_channel("efnet", "#lobby", {"joined": True})

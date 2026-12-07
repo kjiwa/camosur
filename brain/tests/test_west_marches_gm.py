@@ -16,7 +16,7 @@ from brain.tests.west_marches_support import (
     open_campaign,
     says,
 )
-from brain.west_marches import gm, table, tools
+from brain.west_marches import gm, rounds, table, tools
 from brain.west_marches.store import campaign_store
 
 ROUTE = Route("model.a", True, 400, 1.0, 4.0)
@@ -152,7 +152,7 @@ def test_a_dying_hireling_saves_only_when_its_hirer_speaks(store, speaker, saves
     open_campaign(store)
     exp = hire(store, away(store, 0.0), hp=0, status="dying")
     board = table.load(store, CAMPAIGN, exp, ScriptedRng(12), 0.0, frozenset({speaker}))
-    _, made = gm._auto_death_saves(board)
+    _, made = rounds.death_saves(board)
     assert [c.args["pc"] for c in made] == saves
 
 

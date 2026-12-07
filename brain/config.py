@@ -1,14 +1,17 @@
-"""Typed readers for brain.json (rendered by Terraform)."""
+"""The brain's settings. `runner.schema` has checked keys and types; values are checked here."""
 
-import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import time
-from pathlib import Path
+from ipaddress import ip_address
+from typing import NamedTuple
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from brain import pricing
 from brain.calendar import parse_calendars
+from brain.llm import OFFLINE, split_model
+from shared.config import s3_target
 from shared.keys import check_network
 from shared.version import package_version
 
@@ -37,22 +40,25 @@ def parse_chattiness(raw: int | str) -> int:
     raise ValueError(f"bad chattiness {raw!r}")
 
 
-REQUIRED_ROUTES = ("banter", "guard", "reflection")
+class RouteShape(NamedTuple):
+    speaks: bool
+    max_output_tokens: int
+
+
+ROUTE_SHAPES = {
+    "banter": RouteShape(True, 300),
+    # Guard eval cases peak near 18 output tokens on us.amazon.nova-lite-v1:0.
+    "guard": RouteShape(False, 30),
+    "reflection": RouteShape(False, 4000),
+    "west_marches": RouteShape(True, 400),
+    "review": RouteShape(False, 600),
+}
+# The routes that use `banter`'s model when unset.
+FALLBACK_ROUTES = ("guard", "reflection", "west_marches")
 DEFAULT_IGNORE_PREFIXES: tuple[str, ...] = ("!", ".")
 DEFAULT_LINK_TITLES = True
-SLAP_KEYS = frozenset({"trout_chance", "cooldown_seconds"})
-REFLECTION_KEYS = frozenset({"enabled", "at", "lookback_hours", "max_events"})
-REVIEW_KEYS = frozenset(
-    {
-        "checks_per_day",
-        "trust",
-        "max_calls",
-        "requests_per_minute",
-        "bucket",
-        "chattiness_floor",
-        "chattiness_ceiling",
-    }
-)
+# The context Ollama is started with (README), which a prompt must fit.
+OLLAMA_CONTEXT_TOKENS = 8192
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
@@ -73,48 +79,70 @@ class Route:
     max_context_tokens: int | None = None
 
 
-def _load_route(name: str, raw: dict) -> Route:
-    max_context = raw.get("max_context_tokens")
-    if max_context is not None and (
-        not isinstance(max_context, int)
-        or isinstance(max_context, bool)
-        or max_context <= 0
-    ):
+def _load_route(name: str, raw: str | dict) -> Route:
+    shape = ROUTE_SHAPES.get(name)
+    if shape is None:
+        raise ValueError(f"routes: unknown route {name!r}")
+    entry = {"model": raw} if isinstance(raw, str) else raw
+    model_id = entry.get("model")
+    if not model_id:
+        raise ValueError(f"route {name} needs a model")
+    max_context = entry.get("max_context_tokens")
+    if max_context is None and split_model(model_id)[0] == "ollama":
+        max_context = OLLAMA_CONTEXT_TOKENS
+    if max_context is not None and max_context <= 0:
         raise ValueError(f"route {name} max_context_tokens must be a positive integer")
-    in_price = raw.get("input_usd_per_mtok")
-    out_price = raw.get("output_usd_per_mtok")
-    if in_price is None or out_price is None:
-        resolved = pricing.prices_for(raw["model_id"])
+    prices = (entry.get("input_usd_per_mtok"), entry.get("output_usd_per_mtok"))
+    if model_id == OFFLINE:
+        prices = (0.0, 0.0)
+    if None in prices:
+        resolved = pricing.prices_for(model_id)
         if resolved is None:
             raise ValueError(
-                f"route {name} missing prices and {raw['model_id']} is not in genai-prices"
+                f"route {name} missing prices and {model_id} is not in genai-prices"
             )
-        if in_price is None:
-            in_price = resolved[0]
-        if out_price is None:
-            out_price = resolved[1]
-    return Route(
-        model_id=raw["model_id"],
-        speaks=raw["speaks"],
-        max_output_tokens=raw["max_output_tokens"],
-        input_usd_per_mtok=in_price,
-        output_usd_per_mtok=out_price,
-        max_context_tokens=max_context,
-    )
+        prices = tuple(
+            known if given is None else given
+            for given, known in zip(prices, resolved, strict=True)
+        )
+    return Route(model_id, *shape, *prices, max_context)
+
+
+def _load_routes(raw: dict) -> dict[str, Route]:
+    if "banter" not in raw:
+        raise ValueError("routes.banter is required")
+    entries = {name: raw["banter"] for name in FALLBACK_ROUTES} | raw
+    return {name: _load_route(name, entry) for name, entry in entries.items()}
 
 
 @dataclass(frozen=True)
 class Budget:
-    usd_per_day: float
-    usd_per_month: float
-    soft_ratio: float
-    lines_per_hour: int
+    usd_per_day: float = 1.0
+    usd_per_month: float = 10.0
+    soft_ratio: float = 0.8
+    lines_per_hour: int = 30
+
+
+def _load_budget(raw: dict) -> Budget:
+    budget = Budget(**raw.get("budget", {}))
+    for key, value in vars(budget).items():
+        if value < 0:
+            raise ValueError(f"budget.{key} must not be negative")
+    return budget
 
 
 @dataclass(frozen=True)
 class CatchUp:
     age_half_life_hours: float = 12.0
     lines_half_life: float = 14.0
+
+
+def _load_catchup(raw: dict) -> CatchUp:
+    catchup = CatchUp(**raw.get("catchup", {}))
+    for key, value in vars(catchup).items():
+        if value <= 0:
+            raise ValueError(f"catchup.{key} must be positive")
+    return catchup
 
 
 @dataclass(frozen=True)
@@ -124,30 +152,16 @@ class Slap:
 
 
 def _load_slap(raw: dict) -> Slap:
-    slap = raw.get("slap")
-    if slap is None:
-        return Slap()
-    if not isinstance(slap, dict):
-        raise ValueError("slap must be an object")
-    unknown = sorted(set(slap) - SLAP_KEYS)
-    if unknown:
-        raise ValueError(f"slap has unknown keys: {', '.join(unknown)}")
-    trout = slap.get("trout_chance", Slap.trout_chance)
-    if (
-        isinstance(trout, bool)
-        or not isinstance(trout, int | float)
-        or not 0.0 <= float(trout) <= 1.0
-    ):
+    slap = Slap(**raw.get("slap", {}))
+    if not 0.0 <= slap.trout_chance <= 1.0:
         raise ValueError("slap.trout_chance must be a number between 0.0 and 1.0")
-    cooldown = slap.get("cooldown_seconds", Slap.cooldown_seconds)
-    if isinstance(cooldown, bool) or not isinstance(cooldown, int) or cooldown < 0:
+    if slap.cooldown_seconds < 0:
         raise ValueError("slap.cooldown_seconds must be a non-negative integer")
-    return Slap(trout_chance=float(trout), cooldown_seconds=cooldown)
+    return slap
 
 
 @dataclass(frozen=True)
 class Reflection:
-    enabled: bool = True
     at: str = "04:30"
     lookback_hours: float = 26.0
     max_events: int = 1500
@@ -159,45 +173,19 @@ class Reflection:
 
 
 def _load_reflection(raw: dict) -> Reflection:
-    section = raw.get("reflection")
-    if section is None:
-        return Reflection()
-    if not isinstance(section, dict):
-        raise ValueError("reflection must be an object")
-    unknown = sorted(set(section) - REFLECTION_KEYS)
-    if unknown:
-        raise ValueError(f"reflection has unknown keys: {', '.join(unknown)}")
-    enabled = section.get("enabled", Reflection.enabled)
-    if not isinstance(enabled, bool):
-        raise ValueError("reflection.enabled must be a boolean")
-    at = section.get("at", Reflection.at)
-    if not isinstance(at, str) or not TIME_RE.fullmatch(at):
+    reflection = Reflection(**raw.get("reflection", {}))
+    if not TIME_RE.fullmatch(reflection.at):
         raise ValueError("reflection.at must be HH:MM in 24-hour time")
-    lookback = section.get("lookback_hours", Reflection.lookback_hours)
-    if (
-        isinstance(lookback, bool)
-        or not isinstance(lookback, int | float)
-        or float(lookback) <= 0
-    ):
+    if reflection.lookback_hours <= 0:
         raise ValueError("reflection.lookback_hours must be positive")
-    max_events = section.get("max_events", Reflection.max_events)
-    if (
-        isinstance(max_events, bool)
-        or not isinstance(max_events, int)
-        or max_events <= 0
-    ):
+    if reflection.max_events <= 0:
         raise ValueError("reflection.max_events must be a positive integer")
-    return Reflection(
-        enabled=enabled,
-        at=at,
-        lookback_hours=float(lookback),
-        max_events=max_events,
-    )
+    return reflection
 
 
 @dataclass(frozen=True)
 class Review:
-    """Operator knobs of the review job, set in tfvars."""
+    """Operator knobs of the review job."""
 
     # Owner answers asked for per day.
     checks_per_day: int = 3
@@ -205,60 +193,29 @@ class Review:
     trust: float = 0.9
     # Judge calls per run, a cost cap.
     max_calls: int = 30
-    # Sonnet 4.6's quota on this account (RPM).
+    # Judge calls per minute, under the model provider's quota.
     requests_per_minute: int = 10
-    # The private bucket whose `review/` prefix holds the runs; empty turns the import off.
-    bucket: str = ""
     # The lowest level the review may tune a channel to.
     chattiness_floor: int = _CHATTINESS_BY_NAME["quiet"]
     # The highest level the review may tune a channel to.
     chattiness_ceiling: int = _CHATTINESS_BY_NAME["lively"]
 
 
-def _positive_int(section: dict, key: str, default: int) -> int:
-    value = section.get(key, default)
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise ValueError(f"review.{key} must be a positive integer")
-    return value
-
-
 def _load_review(raw: dict) -> Review:
-    section = raw.get("review")
-    if section is None:
-        return Review()
-    if not isinstance(section, dict):
-        raise ValueError("review must be an object")
-    unknown = sorted(set(section) - REVIEW_KEYS)
-    if unknown:
-        raise ValueError(f"review has unknown keys: {', '.join(unknown)}")
-    checks = section.get("checks_per_day", Review.checks_per_day)
-    if isinstance(checks, bool) or not isinstance(checks, int) or checks < 0:
+    section = dict(raw.get("review", {}))
+    for key in ("chattiness_floor", "chattiness_ceiling"):
+        section[key] = _review_level(section, key, getattr(Review, key))
+    review = Review(**section)
+    if review.checks_per_day < 0:
         raise ValueError("review.checks_per_day must be a non-negative integer")
-    trust = section.get("trust", Review.trust)
-    if (
-        isinstance(trust, bool)
-        or not isinstance(trust, int | float)
-        or not 0.0 < float(trust) <= 1.0
-    ):
+    if not 0.0 < review.trust <= 1.0:
         raise ValueError("review.trust must be a number above 0.0 and at most 1.0")
-    bucket = section.get("bucket", Review.bucket)
-    if not isinstance(bucket, str):
-        raise ValueError("review.bucket must be a string")
-    floor = _review_level(section, "chattiness_floor", Review.chattiness_floor)
-    ceiling = _review_level(section, "chattiness_ceiling", Review.chattiness_ceiling)
-    if floor > ceiling:
+    for key in ("max_calls", "requests_per_minute"):
+        if getattr(review, key) <= 0:
+            raise ValueError(f"review.{key} must be a positive integer")
+    if review.chattiness_floor > review.chattiness_ceiling:
         raise ValueError("review.chattiness_floor must not exceed chattiness_ceiling")
-    return Review(
-        checks_per_day=checks,
-        trust=float(trust),
-        max_calls=_positive_int(section, "max_calls", Review.max_calls),
-        requests_per_minute=_positive_int(
-            section, "requests_per_minute", Review.requests_per_minute
-        ),
-        bucket=bucket,
-        chattiness_floor=floor,
-        chattiness_ceiling=ceiling,
-    )
+    return review
 
 
 def _review_level(section: dict, key: str, default: int) -> int:
@@ -282,79 +239,90 @@ def _load_chattiness(raw: dict, label: str) -> int | None:
 
 
 @dataclass(frozen=True)
-class StatusPage:
-    url: str
-    parameter: str
-    bucket: str = ""
+class Pages:
+    """Where the owner's pages are linked from, served on and signed with."""
+
+    url: str = ""
+    listen: str = "127.0.0.1:8000"
+    key: str = ""
+
+    @property
+    def parameter(self) -> str:
+        """The SSM parameter holding the signing key, empty without one."""
+        return self.key.removeprefix("ssm:")
 
 
-MAP_STYLES = ("plain", "generated")
+def _check_pages(pages: Pages) -> None:
+    host, _, port = pages.listen.rpartition(":")
+    if not (host and port.isdigit() and 0 < int(port) < 65536):
+        raise ValueError("pages.listen must be HOST:PORT")
+    if pages.key and not (pages.key.startswith("ssm:") and pages.parameter):
+        raise ValueError("pages.key must be ssm:<parameter name>")
+    if pages.url and urlsplit(pages.url).scheme not in ("http", "https"):
+        raise ValueError("pages.url must be an http:// or https:// URL")
+
+
+def _is_wildcard(host: str) -> bool:
+    """True for an address that means every interface, which no link can name."""
+    try:
+        return ip_address(host.strip("[]")).is_unspecified
+    except ValueError:
+        return False
+
+
+def _load_pages(raw: dict, out: str) -> Pages:
+    """`[pages]`, its url derived from `listen` when `out` is a directory."""
+    pages = Pages(**raw.get("pages", {}))
+    _check_pages(pages)
+    if pages.url:
+        return replace(pages, url=pages.url.rstrip("/"))
+    if s3_target(out):
+        raise ValueError("pages.url is required when out is s3://")
+    if out and _is_wildcard(pages.listen.rpartition(":")[0]):
+        raise ValueError(
+            f"pages.url is required when pages.listen is {pages.listen}: "
+            "set it to the address people open"
+        )
+    return replace(pages, url=f"http://{pages.listen}" if out else "")
+
+
+def _load_out(raw: dict) -> str:
+    out = raw.get("out", "")
+    if "://" in out and not s3_target(out):
+        raise ValueError("out must be a directory or s3://bucket/prefix")
+    return out
 
 
 @dataclass(frozen=True)
-class MapConfig:
-    url: str
-    style: str = "plain"
-    directory: str = ""
-    bucket: str = ""
-    prefix: str = "map"
-    endpoint_url: str = ""
+class Aws:
     region: str = ""
-    image_model: str = ""
-    usd_per_image: float = 0.04
+    converse_function: str = ""
+    weather_function: str = ""
+    log_group: str = ""
 
-    @classmethod
-    def from_dict(cls, raw: dict) -> "MapConfig":
-        if not isinstance(raw, dict):
-            raise ValueError("map config must be an object")
-        url = str(raw.get("url", "")).strip()
-        if not url:
-            raise ValueError("map.url must be a non-empty string")
-        style = str(raw.get("style", "plain")).strip()
-        if style not in MAP_STYLES:
-            raise ValueError(f"map.style must be one of {MAP_STYLES}, got {style!r}")
-        directory = str(raw.get("directory", "")).strip()
-        bucket = str(raw.get("bucket", "")).strip()
-        if directory and bucket:
-            raise ValueError("map.directory and map.bucket are mutually exclusive")
-        prefix = str(raw.get("prefix", "map")).strip().strip("/")
-        endpoint_url = str(raw.get("endpoint_url", "")).strip()
-        region = str(raw.get("region", "")).strip()
-        image_model = str(raw.get("image_model", "")).strip()
-        if style == "generated" and not image_model:
-            raise ValueError(
-                "map.image_model is required when map.style is 'generated'"
-            )
-        usd_per_image = float(raw.get("usd_per_image", 0.04))
-        if usd_per_image <= 0:
-            raise ValueError("map.usd_per_image must be positive")
-        return cls(
-            url=url.rstrip("/"),
-            style=style,
-            directory=directory,
-            bucket=bucket,
-            prefix=prefix,
-            endpoint_url=endpoint_url,
-            region=region,
-            image_model=image_model,
-            usd_per_image=usd_per_image,
-        )
+
+def _load_aws(raw: dict) -> Aws:
+    aws = Aws(**raw.get("aws", {}))
+    if (aws.converse_function or aws.weather_function) and not aws.region:
+        raise ValueError("aws.region is required with a Lambda function")
+    return aws
+
+
+def _load_timezone(raw: dict) -> str:
+    name = raw.get("timezone", "UTC")
+    try:
+        ZoneInfo(name)
+    except (KeyError, ValueError, OSError):
+        raise ValueError(f"unknown timezone {name!r}") from None
+    return name
 
 
 def _load_ignore_prefixes(raw: dict, label: str) -> tuple[str, ...] | None:
     if "ignore_prefixes" not in raw or raw["ignore_prefixes"] is None:
         return None
-    prefixes = raw["ignore_prefixes"]
-    if not isinstance(prefixes, list):
-        raise ValueError(f"{label} ignore_prefixes must be a list of strings")
     out: list[str] = []
-    for i, item in enumerate(prefixes):
-        if (
-            not isinstance(item, str)
-            or not item
-            or item.isspace()
-            or not item.isascii()
-        ):
+    for i, item in enumerate(raw["ignore_prefixes"]):
+        if not item or item.isspace() or not item.isascii():
             raise ValueError(
                 f"{label} ignore_prefixes[{i}] must be a non-empty ASCII string"
             )
@@ -362,23 +330,11 @@ def _load_ignore_prefixes(raw: dict, label: str) -> tuple[str, ...] | None:
     return tuple(dict.fromkeys(out))
 
 
-def _load_bool(raw: dict, key: str, label: str) -> bool | None:
-    if key not in raw or raw[key] is None:
-        return None
-    val = raw[key]
-    if not isinstance(val, bool):
-        raise ValueError(f"{label} {key} must be a boolean")
-    return val
-
-
 def _load_calendars(raw: dict, label: str) -> tuple[str, ...] | None:
     if "calendars" not in raw or raw["calendars"] is None:
         return None
-    items = raw["calendars"]
-    if not isinstance(items, list) or not all(isinstance(x, str) for x in items):
-        raise ValueError(f"{label} calendars must be a list of strings")
     try:
-        return parse_calendars(items)
+        return parse_calendars(raw["calendars"])
     except ValueError as err:
         raise ValueError(f"{label} calendars: {err}") from None
 
@@ -406,7 +362,7 @@ class NetworkConfig:
             owner_accounts=tuple(raw.get("owner_accounts", ())),
             ignore_prefixes=_load_ignore_prefixes(raw, f"network {name!r}"),
             default_chattiness=_load_chattiness(raw, f"network {name!r}"),
-            link_titles=_load_bool(raw, "link_titles", f"network {name!r}"),
+            link_titles=raw.get("link_titles"),
             calendars=_load_calendars(raw, f"network {name!r}"),
         )
 
@@ -414,16 +370,14 @@ class NetworkConfig:
 @dataclass(frozen=True)
 class Config:
     timezone: str
-    bedrock_region: str
     owner_handle: str
     networks: dict[str, NetworkConfig]
     routes: dict[str, Route]
     budget: Budget
-    status: StatusPage | None = None
-    map: MapConfig | None = None
-    bedrock_function: str = ""
-    weather_function: str = ""
-    log_group: str = ""
+    aws: Aws = field(default_factory=Aws)
+    # A directory or `s3://bucket/prefix`; empty publishes nothing.
+    out: str = ""
+    pages: Pages = field(default_factory=Pages)
     version: str = field(default_factory=package_version)
     catchup: CatchUp = field(default_factory=CatchUp)
     ignore_prefixes: tuple[str, ...] = DEFAULT_IGNORE_PREFIXES
@@ -433,6 +387,16 @@ class Config:
     default_chattiness: int = DEFAULT_CHATTINESS
     link_titles: bool = DEFAULT_LINK_TITLES
     calendars: tuple[str, ...] = ()
+    # Why no model was detected, when there is more to say than that none is configured.
+    no_model: str = ""
+    # Why the run could not bind `[pages] listen`, empty otherwise: no link may point there.
+    pages_down: str = ""
+
+    @property
+    def offline(self) -> bool:
+        """True without a language model."""
+        banter = self.routes.get("banter")
+        return banter is not None and banter.model_id == OFFLINE
 
     @property
     def zone(self) -> ZoneInfo:
@@ -485,53 +449,32 @@ class Config:
 
     @classmethod
     def from_dict(cls, raw: dict) -> "Config":
-        reflection = _load_reflection(raw)
-        required = REQUIRED_ROUTES if reflection.enabled else ("banter", "guard")
-        missing = [r for r in required if r not in raw["routes"]]
-        if missing:
-            raise ValueError(f"brain.json routes missing: {', '.join(missing)}")
-        raw_networks = raw.get("networks")
-        if not isinstance(raw_networks, dict) or not raw_networks:
-            raise ValueError("brain.json networks must be a non-empty object")
-        owner_handle = raw.get("owner_handle") or raw.get("owner", {}).get(
-            "handle", "owner"
-        )
-        ignore_prefixes = _load_ignore_prefixes(raw, "brain.json")
-        default_chattiness = _load_chattiness(raw, "brain.json")
-        link_titles = _load_bool(raw, "link_titles", "brain.json")
-        calendars = _load_calendars(raw, "brain.json")
+        ignore_prefixes = _load_ignore_prefixes(raw, "top level")
+        default_chattiness = _load_chattiness(raw, "top level")
+        calendars = _load_calendars(raw, "top level")
+        out = _load_out(raw)
         return cls(
-            timezone=raw["timezone"],
-            bedrock_region=raw["bedrock_region"],
-            owner_handle=owner_handle,
+            timezone=_load_timezone(raw),
+            owner_handle=raw.get("owner", {}).get("handle") or "owner",
             networks={
                 check_network(name): NetworkConfig.from_dict(name, net)
-                for name, net in raw_networks.items()
+                for name, net in raw.get("networks", {}).items()
             },
-            routes={
-                name: _load_route(name, route) for name, route in raw["routes"].items()
-            },
-            budget=Budget(**raw["budget"]),
-            status=StatusPage(**raw["status"]) if "status" in raw else None,
-            map=MapConfig.from_dict(raw["map"]) if raw.get("map") else None,
-            bedrock_function=raw.get("bedrock_function", ""),
-            weather_function=raw.get("weather_function", ""),
-            log_group=raw.get("log_group", ""),
-            version=raw.get("version") or package_version(),
-            catchup=CatchUp(**raw["catchup"]) if "catchup" in raw else CatchUp(),
+            routes=_load_routes(raw.get("routes", {})),
+            budget=_load_budget(raw),
+            aws=_load_aws(raw),
+            out=out,
+            pages=_load_pages(raw, out),
+            catchup=_load_catchup(raw),
             ignore_prefixes=(
                 DEFAULT_IGNORE_PREFIXES if ignore_prefixes is None else ignore_prefixes
             ),
             slap=_load_slap(raw),
-            reflection=reflection,
+            reflection=_load_reflection(raw),
             review=_load_review(raw),
             default_chattiness=(
                 DEFAULT_CHATTINESS if default_chattiness is None else default_chattiness
             ),
-            link_titles=DEFAULT_LINK_TITLES if link_titles is None else link_titles,
+            link_titles=raw.get("link_titles", DEFAULT_LINK_TITLES),
             calendars=() if calendars is None else calendars,
         )
-
-    @classmethod
-    def load(cls, path: str | Path) -> "Config":
-        return cls.from_dict(json.loads(Path(path).read_text()))

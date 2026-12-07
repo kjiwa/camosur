@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.13.0
+
+One config schema. A `.toml` or `.json` file is read the same way everywhere, every key is optional, and an unknown key or a wrongly typed value is an error line naming the file. `runner/camosur.example.toml` lists every key. Needs terraform-aws-camosur v0.9.0 on AWS.
+
+- `camosur check [--config]` validates the config and persona and prints what they resolve to.
+- Breaking: `camosur run --relay` and `--brain`, and the `relay.json`/`brain.json` fallback, are removed. Pass `--config camosur.json`.
+- Breaking: `[routes]` entries are `"provider:model"` or `{ model, input_usd_per_mtok, output_usd_per_mtok, max_context_tokens }`. `model_id` is renamed `model`; `speaks` and `max_output_tokens` are removed and follow the route name (`review`: 600 output tokens). Only `banter`, `guard`, `reflection`, `west_marches` and `review` are accepted; the middle three use `banter` unless set. `--model` sets `banter` only.
+- Breaking: `status.url` is `[pages] url`; `status.parameter` is `[pages] key = "ssm:<name>"`; `status.bucket`, `review.bucket` and `map.bucket`/`map.prefix`/`map.directory` are the one `out`, a directory or `s3://bucket/prefix`, holding `status/`, `map/` and `review/`.
+- Breaking: `[map]` is removed (`url`, `style`, `directory`, `bucket`, `prefix`, `endpoint_url`, `region`, `image_model`, `usd_per_image`), and with it generated map tiles. For an S3-compatible store set `AWS_ENDPOINT_URL_S3`. Maps are always published under `out`, by default `<database name>-out` beside the database (`camosur.db` gives `camosur-out`).
+- Breaking: `bedrock_region` is `[aws] region` (default `AWS_REGION`, `AWS_DEFAULT_REGION`, then the AWS profile), `bedrock_function` is `[aws] converse_function`, `weather_function` and `log_group` move under `[aws]`.
+- Breaking: `owner_handle` is `[owner] handle`; `[owner] accounts` is new.
+- Breaking: `reflection.enabled` is removed; reflection always runs.
+- Breaking: a `version` key is no longer read.
+- `family` is also a top-level key, the default of every network.
+- Breaking for code that imports camosur: `Config.load` (relay and brain), `runner.config.load_toml` (use `load`), `brain.config.StatusPage` and `MapConfig`, `brain.detect.routes_for_model`, `brain.guard.MAX_OUTPUT_TOKENS` and `brain.west_marches.tiles` are removed, as are `brain.budget.call_fixed`, `ProxyClient.invoke_model`, `brain.review.artifact.write` and the `tiles` argument of `brain.west_marches.mapsvg.render`.
+- A directory `out` holds what an `s3://` one does: `status/sections.json`, `map/` and `review/`. The brain imports review runs from it, publishes the review page there and takes answers from `review/answers/`.
+- Breaking: `camosur review --out` takes the same value as `out` and writes `review/<run>/artifact.json` under it. Drop a trailing `/review` from it.
+- A `tls = false` server without a port is dialled on 6667, not 6697.
+- With a directory `out`, the brain serves the status, review and map pages over HTTP on `[pages] listen`. `status` and `review` hand out links to them with no configuration, signed with a key made once in the database; `[pages] key = "ssm:<name>"` still replaces it. A port already taken is a warning, not a failure.
+- The review page's answer buttons work over plain HTTP on any host.
+- Breaking for code that imports camosur: `brain.review.artifact.report_key` and `REPORT` are in `brain.web.protocol`. That module and `brain.links` import with the standard library alone.
+- With no `[routes]` and no provider found, the bot runs offline instead of refusing to start. It never chats and sends one NOTICE per person per run saying so; commands, owner commands and pages work, and West Marches plays by command. `check` and the startup log say that no model is configured.
+- A provider whose extra is not installed is a startup error naming the `uvx` and `pip install` forms.
+- A Bedrock route with no region and no `[aws] converse_function` is a startup error. AWS credentials found without a region leave the bot offline, and `check` and the startup lines say so.
+- Breaking: a wildcard `[pages] listen` (`0.0.0.0`, `[::]`) needs `[pages] url`.
+- An `ollama:` route without `max_context_tokens` is budgeted for 8192, however it is named, and `--model` naming the file's `banter` model keeps its settings.
+- `!dnd explore`, `!dnd attack <foe> [weapon]`, `!dnd cast <spell> [target]` and `!dnd rest [dice]` play an expedition in code, with no model call, online and offline, so a contract can be finished and paid with no model. Hirelings and foes take their turns at the end of each round. A death save is the dying character's turn, once a round, and a refused command changes nothing. Online, a line that opens with one of these words but names no real foe, spell or target still goes to the GM.
+- Ollama is asked to leave reasoning off, so a model that reasons by default does not spend the output limit and say nothing.
+- A network given as an IP address is named by the whole address (`127-0-0-1`), not its first part (`127`). History stored under the old name is not carried over.
+- `camosur run` takes a bare host (TLS, 6697) and needs no channel; join one with `channel join`. Breaking: a network argument needs `--nick` unless a persona file names the bot.
+- `camosur run` opens with the network, nick, channels, model, status page address and claim command.
+- `--only relay` looks for no model.
+- The README starts from `uvx camosur run`. The Ollama hint names `llama3.2:3b`, measured on CPU in `brain/evals/results/2026-12-07-cpu.md`: enough to try the bot, not to leave it among people.
+- With the packaged persona, `--nick` names the character, its realname included. A persona file keeps its name.
+- Breaking: `camosur run` refuses a network argument together with `--config`, and `--fingerprint` without a network argument, instead of ignoring one.
+- Offline, `!dnd help` ends with the sender's `Next:` line, and `Next:` lines name the commands that work.
+- A taken pages port is reported in the opening lines, with the reason, and logged after them.
+- A pages port that cannot be bound yields no links; `status`, `review` and `!dnd` say the page is unavailable.
+- The campaign map shows the whole town name, and the party marker in town no longer covers the house.
+- Breaking for code that imports camosur: `brain.detect.OLLAMA_CONTEXT_TOKENS` is in `brain.config`, `brain.detect.detect_routes` returns None when it finds nothing, `brain.west_marches.guide.map_url` is `map_link`, and `runner.main.ensure_claim_code` prints nothing. `brain.commands.help.register_help` takes `footer` as a function of the command context, `brain.config.Config.pages_down` is the reason string, and `runner.web.start` raises `web.Unbound` when it cannot listen. `brain.west_marches.gm.Call` is defined in `brain.west_marches.tools`.
+
 ## 0.12.1
 
 - Hirelings appear on the campaign page's Party card, with the character who hired them, and in the post made when an expedition sets out.

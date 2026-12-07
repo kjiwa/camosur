@@ -1,18 +1,136 @@
-# camosur configuration
-# Models are auto-detected from ANTHROPIC_API_KEY, OPENAI_API_KEY, Ollama, or AWS.
-# Add [routes] below to pin specific models.
+# camosur configuration. Every key is optional. A line starting with "#" and no space is a
+# setting shown with its default or an example; remove the "#" to set it.
+# `camosur check` prints what the file resolves to. Unknown keys are errors.
+# The same keys can be written as JSON in a .json file.
 
-persona = "persona.toml"
-db = "camosur.db"
-disclosure = "on"
-disclosure_note = "AI bot - https://camosur.com"
+# Persona file, relative to this one. Default: persona.toml beside it, else the built-in.
+#persona = "persona.toml"
+#db = "camosur.db"
+# Published status, map and review files: a directory (default: <db name>-out beside db)
+# or s3://bucket/prefix.
+#out = "camosur-out"
+# Default: the machine's zone.
+#timezone = "UTC"
+# "on" appends disclosure_note to the realname; "auto" only for a model vendor whose terms
+# require it.
+#disclosure = "on"
+#disclosure_note = "AI bot - https://camosur.com"
+# Address family to connect over: any, inet or inet6.
+#family = "any"
+# Lines starting with these are left to other bots.
+#ignore_prefixes = ["!", "."]
+# silent, shy, quiet, normal, chatty, lively, or 0-5.
+#default_chattiness = "normal"
+#link_titles = true
+# Any of US, CA, GB, AU, INTL.
+#calendars = []
 
 [networks.irc]
-servers = [{ host = "irc.example.org", port = 6697, tls = true }]
 channels = ["#test"]
+# Default: the persona's name, then with "_" and "^".
+#nicks = ["wren", "wren_", "wren^"]
+# Default: the persona's name.
+#realname = "wren"
+# The top-level keys, overridden for this network.
+#disclosure = "on"
+#disclosure_note = "AI bot - https://camosur.com"
+#family = "any"
+#ignore_prefixes = ["!", "."]
+#default_chattiness = "normal"
+#link_titles = true
+#calendars = []
+# Without any, the first run prints a one-time code that claims ownership.
+#owner_masks = []
+#owner_accounts = []
+# Answer RFC 1413 ident queries.
+#ident = false
+# Answer !botlist and !rollcall; needs maintainer.
+#botlist = false
+#maintainer = ""
+#description = ""
+# Default: the commands the activities register.
+#botlist_commands = ["!dnd"]
+# SASL PLAIN, over TLS only. The password is read from the named environment variable,
+# by default CAMOSUR_SASL_PASSWORD_<NETWORK>.
+#sasl_username = ""
+#sasl_password_env = ""
 
-[budget]
-usd_per_day = 1.0
-usd_per_month = 10.0
-soft_ratio = 0.8
-lines_per_hour = 30
+# One table per server; `servers = ["host:port"]` in the network works too.
+[[networks.irc.servers]]
+host = "irc.example.org"
+port = 6697
+tls = true
+# SHA-256 of the server certificate, to pin it instead of verifying its chain.
+#fingerprint = ""
+
+# The owner's pages. When out is a directory, the bot serves them over HTTP on listen.
+# url is where links point: it defaults to http://<listen> and is required when out is s3://
+# or listen is a wildcard address.
+#[pages]
+#url = "http://127.0.0.1:8000"
+#listen = "127.0.0.1:8000"
+# Links are signed with a key made once in the db, or with the SSM parameter of ssm:<name>,
+# which an s3:// out needs.
+#key = ""
+
+# masks and accounts apply to a single network; with more, set owner_masks per network.
+#[owner]
+#handle = "owner"
+#masks = []
+#accounts = []
+
+# Models, as "provider:model" or a table. Without banter, one is detected from
+# ANTHROPIC_API_KEY, OPENAI_API_KEY, Ollama or AWS; with no routes and none found, the bot
+# runs offline. guard, reflection and west_marches use banter's model unless set; review
+# runs only when set.
+#[routes]
+#banter = "anthropic:claude-haiku-4-5"
+#guard = "anthropic:claude-haiku-4-5"
+#reflection = "anthropic:claude-haiku-4-5"
+#west_marches = "anthropic:claude-haiku-4-5"
+# Prices default to the genai-prices catalogue, and an Ollama model's context size to 8192.
+#[routes.review]
+#model = "ollama:llama3.2:3b"
+#input_usd_per_mtok = 0.0
+#output_usd_per_mtok = 0.0
+#max_context_tokens = 8192
+
+#[budget]
+#usd_per_day = 1.0
+#usd_per_month = 10.0
+#soft_ratio = 0.8
+#lines_per_hour = 30
+
+# How fast an unanswered line loses its claim to a late reply.
+#[catchup]
+#age_half_life_hours = 12.0
+#lines_half_life = 14.0
+
+#[slap]
+#trout_chance = 0.15
+#cooldown_seconds = 15
+
+# The nightly memory pass.
+#[reflection]
+#at = "04:30"
+#lookback_hours = 26.0
+#max_events = 1500
+
+# `camosur review`: owner checks per day, the agreement at which the judge saves slips by
+# itself, its call caps, and the range it may tune chattiness within.
+#[review]
+#checks_per_day = 3
+#trust = 0.9
+#max_calls = 30
+#requests_per_minute = 10
+#chattiness_floor = "quiet"
+#chattiness_ceiling = "lively"
+
+# Set by the terraform-aws-camosur module. region defaults to AWS_REGION,
+# AWS_DEFAULT_REGION or the AWS profile; the functions proxy Bedrock and Open-Meteo, and
+# log_group ships logs and metrics to CloudWatch.
+#[aws]
+#region = ""
+#converse_function = ""
+#weather_function = ""
+#log_group = ""

@@ -29,16 +29,11 @@ PAST_SHOWN = 5
 FREE_GOAL = "An expedition without a contract"
 
 
-def _fingerprint(
-    snapshot: page.Snapshot, style: str, tile_hashes: dict[str, str]
-) -> str:
+def _fingerprint(snapshot: page.Snapshot) -> str:
     """Hash what the page shows (the snapshot holds no seed, notes or handles)."""
-    payload = {
-        "page": asdict(snapshot),
-        "style": style,
-        "tiles": sorted(tile_hashes.items()),
-    }
-    encoded = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
+    encoded = json.dumps(
+        asdict(snapshot), separators=(",", ":"), sort_keys=True
+    ).encode()
     return hashlib.sha256(encoded).hexdigest()
 
 
@@ -183,9 +178,7 @@ def _returned(gs: CampaignStore, campaign: str) -> list[Expedition]:
     return sorted(home, key=lambda e: int(e.id), reverse=True)
 
 
-def snapshot(
-    store: Store, config: Config, campaign: str, meta: dict, tiles: dict | None
-) -> page.Snapshot:
+def snapshot(store: Store, config: Config, campaign: str, meta: dict) -> page.Snapshot:
     """The public state of one campaign: what its page shows."""
     gs = campaign_store(store)
     hexes = gs.hexes(campaign)
@@ -200,7 +193,7 @@ def snapshot(
         campaign,
         town_name,
         len(hexes),
-        mapsvg.render(hexes, party_hex, town_name, tiles=tiles),
+        mapsvg.render(hexes, party_hex, town_name),
         hex_rows(hexes, party_hex, town_name),
         _current(exp, hexes, seed, town_name) if exp else None,
         _party(gs, campaign, exp),
@@ -213,8 +206,7 @@ def snapshot(
 
 def publish_all(app: App, published: dict[str, str]) -> None:
     """Render and publish any open campaign whose public page changed."""
-    cfg = getattr(app.config, "map", None)
-    if cfg is None or getattr(app, "publish_map", ignore) is ignore:
+    if getattr(app, "publish_map", ignore) is ignore:
         return
     gs = campaign_store(app.store)
     for campaign, meta in sorted(gs.campaigns().items()):
@@ -224,19 +216,8 @@ def publish_all(app: App, published: dict[str, str]) -> None:
             str(meta.get("channel", "")).split("#", 1)[0] or app.config.default_network
         )
         key = f"{network}/{campaign}"
-
-        tile_hrefs: dict[str, str] = {}
-        tile_files: dict[str, tuple[bytes, str]] = {}
-        tile_hashes: dict[str, str] = {}
-        if cfg.style == "generated":
-            from brain.west_marches import tiles
-
-            tile_hrefs, tile_files, tile_hashes = tiles.ensure_tiles(
-                app, campaign, str(meta.get("town") or "town")
-            )
-
-        shown = snapshot(app.store, app.config, campaign, meta, tile_hrefs or None)
-        digest = _fingerprint(shown, cfg.style, tile_hashes)
+        shown = snapshot(app.store, app.config, campaign, meta)
+        digest = _fingerprint(shown)
         if published.get(key) == digest:
             continue
 
@@ -244,7 +225,6 @@ def publish_all(app: App, published: dict[str, str]) -> None:
         files: dict[str, tuple[bytes, str]] = {
             "map.svg": (shown.map_svg.encode("utf-8"), "image/svg+xml; charset=utf-8"),
             "map.html": (html.encode("utf-8"), "text/html; charset=utf-8"),
-            **tile_files,
         }
         app.publish_map(key, files)
         published[key] = digest

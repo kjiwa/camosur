@@ -1,8 +1,10 @@
-"""The page pieces every surface is built from: card, stat row, entries, empty state, code."""
+"""The page pieces every surface is built from: page, header, card, stat row, entries,
+caption, empty state, retry, code."""
 
 from html import escape
 
 from brain.web import assets
+from brain.web.protocol import script_source
 
 
 def fill(name: str, /, **values: object) -> str:
@@ -47,3 +49,48 @@ def card(title: str, body: str, classes: str = "") -> str:
 
 def theme_toggle() -> str:
     return fill("theme-toggle.html")
+
+
+def header(title: str, meta: str) -> str:
+    return fill("head.html", title=esc(title), meta=esc(meta), toggle=theme_toggle())
+
+
+def caption(sentence: str) -> str:
+    return fill("caption.html", sentence=esc(sentence))
+
+
+def retry(href: str) -> str:
+    return fill("retry.html", href=esc(href))
+
+
+def page(
+    title: str,
+    head: str,
+    cards: str,
+    *,
+    script: str,
+    style: str = "",
+    sprite: str = "",
+    foot: str = "",
+) -> str:
+    """An HTML5 page with the shared CSS, its own `style` and `script` inlined."""
+    theme_light, theme_dark = assets.palette()["surface"]
+    document = fill(
+        "page.html",
+        theme_light=theme_light,
+        theme_dark=theme_dark,
+        title=esc(title),
+        style=assets.text("tokens.css") + assets.text("base.css") + style,
+        sprite=sprite,
+        head=head,
+        cards=cards,
+        foot=foot,
+        script=script,
+    )
+    return f"{document}\n"
+
+
+def inline_source(script: str) -> str:
+    """The CSP source of the `script` that `page` inlines."""
+    # page.html breaks the line after <script>.
+    return script_source(f"\n{script}")

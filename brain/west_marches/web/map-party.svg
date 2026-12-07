@@ -1,1 +1,4 @@
-<g class="party-marker">$mark</g>
+<g class="party-marker">
+<circle cx="$x" cy="$y" r="$radius" fill="var(--sp-party-bg)" stroke="var(--sp-party-ink)" stroke-width="$stroke"/>
+<text x="$x" y="$text_y" text-anchor="middle" font-size="10" font-weight="800" fill="var(--sp-party-ink)">P*</text>
+</g>

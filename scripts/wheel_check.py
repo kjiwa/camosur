@@ -22,9 +22,9 @@ def checked(name: str) -> bool:
 
 
 def main(config: str) -> None:
-    from runner.config import Probes, load_toml
+    from runner.config import Options, Probes, load
 
-    load_toml(config, probes=Probes(env={"OPENAI_API_KEY": "unused"}))
+    load(config, Options(probes=Probes(env={"OPENAI_API_KEY": "unused"})))
     for name in filter(checked, module_names()):
         importlib.import_module(name)
 

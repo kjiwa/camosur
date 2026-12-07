@@ -12,6 +12,7 @@ persona.toml
 *.db
 *.db-wal
 *.db-shm
+*-out/
 
 # Claude Code local settings and write ledger.
 .claude/

@@ -7,7 +7,6 @@ from shared.keys import SCHEDULE_KEY
 
 CONFIG = Config(
     timezone="America/Los_Angeles",
-    bedrock_region="us-west-2",
     owner_handle="erin",
     networks={
         "efnet": NetworkConfig("efnet", ("camosur",), ("*!*erin@2001:db8:754:3c??:*",))

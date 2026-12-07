@@ -12,8 +12,6 @@ from brain.store import Store
 ROUTE = "guard"
 TEMPERATURE = 0.0
 TRANSCRIPT_EVENTS = 10
-# Measured max output across guard eval cases on us.amazon.nova-lite-v1:0: ~18 tokens; 30 gives headroom for DROP: <reason>.
-MAX_OUTPUT_TOKENS = 30
 _KEEP = re.compile(r"\W*KEEP\b", re.IGNORECASE)
 _YES = re.compile(r"\W*YES\b", re.IGNORECASE)
 _DROP = re.compile(r"\W*DROP\b(?:\s*[:\-]\s*(.+))?", re.IGNORECASE)

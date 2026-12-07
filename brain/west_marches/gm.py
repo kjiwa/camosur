@@ -24,35 +24,29 @@ from brain.west_marches import (
     hexmap,
     intent,
     post,
-    rules,
+    rounds,
     speaking_route,
     table,
     tools,
     town,
 )
-from brain.west_marches.characters import ALIVE
+from brain.west_marches.characters import ALIVE, DYING
 from brain.west_marches.expedition import Expedition
 from brain.west_marches.store import campaign_store
 from brain.west_marches.table import Table
+from brain.west_marches.tools import Call
 from shared.events import SAY
 
 MAX_ROUNDS = 3
 LAST_CALL = "No more tools this turn. Answer the players now with what happened."
 RESULT = "Result:"
 BUSY_LINE = "The GM could not answer just now (the model is busy); send your action again in a minute."
+SAVED_NOTE = "That death save is rolled; the next comes when the round ends."
 DND_PREFIX = re.compile(r"^!dnd(?:\s+|$)", re.IGNORECASE)
 NUMBER = re.compile(r"\d+")
 PLACE = re.compile(r"(?<![\d,])(?!\d{1,3},\d{3}(?!\d))(-?\d+),(-?\d+)(?![\d,])")
 
 Ask = Callable[[str, list], llm.Reply | None]
-
-
-class Call(NamedTuple):
-    name: str
-    args: dict
-    ok: bool
-    line: str
-    public: str
 
 
 class Facts(NamedTuple):
@@ -124,9 +118,9 @@ def _run_tools(
 ) -> tuple[Table, list[llm.ToolResult]]:
     results = []
     for use in uses:
-        board, line, ok, public = tools.run(board, use.name, use.input)
-        calls.append(Call(use.name, use.input, ok, line, public))
-        results.append(llm.ToolResult(use.id, use.name, line, ok))
+        board, made = tools.call(board, use.name, use.input)
+        calls.append(made)
+        results.append(llm.ToolResult(use.id, use.name, made.line, made.ok))
     return board, results
 
 
@@ -165,18 +159,6 @@ def _places(*boards: Table) -> frozenset[tuple[int, int]]:
     return frozenset(found)
 
 
-def _auto_death_saves(board: Table) -> tuple[Table, list[Call]]:
-    """Roll one death save in code for each dying speaking actor before the GM plays."""
-    auto_calls: list[Call] = []
-    for handle in sorted(board.actors):
-        pc = board.pcs.get(handle)
-        if pc is None or pc.status != rules.DYING or handle in board.death_saved:
-            continue
-        board, line, ok, public = tools.run(board, "death_save", {"pc": handle})
-        auto_calls.append(Call("death_save", {"pc": handle}, ok, line, public))
-    return board, auto_calls
-
-
 def _travel_order(board: Table, line: Heard) -> tuple[str, ...] | None:
     pc = board.pcs.get(line.who.handle)
     if pc is None or pc.status != ALIVE:
@@ -209,9 +191,8 @@ def _auto_move(board: Table, heard: list[Heard]) -> tuple[Table, list[Call]]:
         order = _travel_order(board, line)
         if order is None:
             continue
-        args = {"direction": order[0]}
-        board, text, ok, public = tools.run(board, "move", args)
-        return board, [Call("move", args, ok, text, public)]
+        board, made = tools.call(board, "move", {"direction": order[0]})
+        return board, [made]
     return board, []
 
 
@@ -240,9 +221,17 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
     if not playable:
         mark_answered(session, sk_of(heard[-1].event))
         return step
-    board_for_play, auto_calls = _auto_death_saves(at)
+    offline = session.app.config.offline
+    # A GM turn is a round of its own; without a model, code counts the rounds.
+    roll = rounds.turn_saves if offline else rounds.death_saves
+    board_for_play, auto_calls = roll(at)
     board_for_play, moves = _auto_move(board_for_play, playable)
     auto_calls = [*auto_calls, *moves]
+    if offline:
+        board_for_play, round_calls = rounds.carry_on(board_for_play)
+        calls = (*auto_calls, *round_calls)
+        played = Played("", board_for_play, calls, 0, False)
+        return _play_by_code(session, at, played, playable, step)
     talk = _talk(session, exp, heard[-1].event)
     system, messages = context.build(
         session.app.persona,
@@ -293,6 +282,47 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
     return step
 
 
+def _play_by_code(
+    session: Session,
+    before: Table,
+    played: Played,
+    heard: list[Heard],
+    step: int,
+) -> int:
+    """A turn without a language model: the results code already rolled, a word to
+    anyone whose free text it cannot play, and the `Next:` line."""
+    result = _settle(session, played)
+    ledger = _ledger(played.calls) if result == "ok" else []
+    step = post.queue(session, session.target, ledger, step)
+    mark_answered(session, sk_of(heard[-1].event))
+    step = post.say(
+        session, session.target, _notes(before, played, heard, bool(ledger)), step
+    )
+    LOG.info(
+        "west_marches turn rounds=0 tools=%d lines=%d result=offline",
+        len(played.calls),
+        len(ledger),
+    )
+    return _close(session, before.campaign, heard[-1].who.handle, step)
+
+
+def _notes(
+    before: Table, played: Played, heard: list[Heard], ledgered: bool
+) -> list[str]:
+    """What code says to a line it could not play: one that asked for more than a death
+    save or a move, or a second save in one round."""
+    rolled = {c.args["pc"] for c in played.calls if c.name == "death_save" and c.ok}
+    waiting = {k for k in rounds.had_turn(before) if before.pcs[k].status == DYING}
+    unplayed = any(
+        h.who.handle not in rolled | waiting and _travel_order(before, h) is None
+        for h in heard
+    )
+    notes = [SAVED_NOTE] if waiting & {h.who.handle for h in heard} else []
+    if unplayed or not (ledgered or notes):
+        notes.append(guide.OFFLINE_NOTE)
+    return notes
+
+
 def _busy(session: Session, heard: list[Heard], step: int) -> int:
     """Nothing was saved, so the party is told to send the action again; the lines are
     answered, or the next tick would replay them as one stale batch."""
@@ -305,7 +335,7 @@ def _busy(session: Session, heard: list[Heard], step: int) -> int:
 def _close(session: Session, campaign: str, handle: str, step: int) -> int:
     """The `Next:` line, written by code from the stored state; it never meets the model
     or the guard."""
-    line = guide.next_step(session.store, campaign, handle)
+    line = guide.next_step(session.store, campaign, handle, session.app.config.offline)
     return post.say(session, session.target, [line], step)
 
 
@@ -373,6 +403,8 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
     meta = gs.campaign(campaign) if campaign else {}
     if not campaign or speaking_route(session.app.config) is None:
         return step
+    if session.app.config.offline:
+        return _close(session, campaign, exp.leader, step)
     at = table.load(
         store,
         campaign,
@@ -446,8 +478,13 @@ def _talk(session: Session, exp: Expedition, last: dict | None) -> list[dict]:
     return events[-context.TALK_LINES :]
 
 
+def results(calls: Sequence[Call]) -> list[str]:
+    """The `Result:` lines of the calls that worked."""
+    return [f"{RESULT} {c.public}" for c in calls if c.ok]
+
+
 def _ledger(calls: tuple[Call, ...]) -> list[outbox.Line]:
-    return [outbox.Line(SAY, f"{RESULT} {c.public}") for c in calls if c.ok]
+    return [outbox.Line(SAY, line) for line in results(calls)]
 
 
 def _story_lines(
