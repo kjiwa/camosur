@@ -52,10 +52,10 @@ def test_findings_become_flags_with_a_status_and_a_check_number(store):
     inbox.import_new(app)
 
     flags = store.flags()
-    assert [(f["status"], f["property"], f.get("check")) for f in flags] == [
-        ("slip", ANSWERED_OTHER, None),
-        ("check", TALKED_OVER, 1),
-        ("check", TALKED_OVER, 2),
+    assert [(f["status"], f["property"]) for f in flags] == [
+        ("slip", ANSWERED_OTHER),
+        ("check", TALKED_OVER),
+        ("check", TALKED_OVER),
     ]
     assert flags[1]["run"] == "2026-12-14"
     assert flags[1]["channel"] == "#lobby"
@@ -101,9 +101,60 @@ def test_the_digest_is_queued_with_ids_from_the_import(store):
     (queued,) = store.digests()
     assert queued["lines"][0].startswith("review dec 14 (24h): 41 lines")
     assert queued["lines"][1].endswith("saved as case 1")
-    assert queued["lines"][2].startswith("check 1: #lobby")
+    assert queued["lines"][2].startswith("check 2: #lobby")
     assert store.runtime()["review_summary"] == queued["lines"][0]
     assert store.runtime()["review_report"] == "review/2026-12-14/report.html"
+
+
+def test_check_numbers_are_unique_across_runs(store):
+    app = make_app(
+        store,
+        [
+            run_of(finding(TALKED_OVER, "check", 100), run="2026-12-13"),
+            run_of(finding(TALKED_OVER, "check", 100), run="2026-12-14"),
+        ],
+    )
+
+    inbox.import_new(app)
+
+    first, second = store.digests()
+    numbers = [d["lines"][1].split(":")[0] for d in (first, second)]
+    assert len(set(numbers)) == 2
+
+
+def test_a_run_that_fails_is_skipped_and_the_later_runs_import(store, caplog):
+    broken = {"run": "2026-12-13", "channels": {}}
+    good = run_of(finding(TALKED_OVER, "check", 100), run="2026-12-14")
+    app = make_app(store, [broken, good])
+
+    inbox.import_new(app)
+
+    assert store.runtime()["review_imported"] == "2026-12-14"
+    assert len(store.flags()) == 1
+    assert "run=2026-12-13" in caplog.text
+
+
+def test_a_failing_last_run_is_not_retried(store):
+    app = make_app(store, [{"run": "2026-12-13"}])
+
+    inbox.import_new(app)
+    inbox.import_new(app)
+
+    assert store.runtime()["review_imported"] == "2026-12-13"
+    assert app.asked == ["", "2026-12-13"]
+
+
+def test_a_slip_whose_case_is_missing_keeps_its_flag(store):
+    item = run_of(finding(ANSWERED_OTHER, "slip", 100))
+    item["cases"] = []
+    app = make_app(store, [item])
+
+    inbox.import_new(app)
+
+    (flag,) = store.flags()
+    assert (flag["status"], "case" in flag) == ("slip", False)
+    assert store.cases() == []
+    assert store.runtime()["review_imported"] == "2026-12-14"
 
 
 def seat(store, nick, host):
@@ -194,23 +245,31 @@ def test_a_pinned_channel_is_left_alone(store):
     assert store.knobs() == []
 
 
-def test_a_channel_moves_once_a_day(store, clock):
-    store.add_knob("efnet", "#lobby", 4, 5, "review", "earlier")
-    clock.now += 86400 - 1
+def test_a_channel_moves_once_a_run_date(store):
+    store.add_knob("efnet", "#lobby", 4, 5, "review", "earlier", run="2026-12-14T0600Z")
 
-    item = tune(store, proposal(-1))
+    item = tune(store, proposal(-1), run="2026-12-14T2300Z")
 
     assert item["chattiness"] == 5
     assert len(store.knobs()) == 1
 
 
-def test_the_next_run_after_a_day_may_move_it_again(store, clock):
-    store.add_knob("efnet", "#lobby", 4, 5, "review", "earlier")
-    clock.now += 86400
+def test_a_replayed_earlier_run_does_not_move_it_again(store):
+    store.add_knob("efnet", "#lobby", 4, 5, "review", "later", run="2026-12-15")
 
-    item = tune(store, proposal(-1))
+    item = tune(store, proposal(-1), run="2026-12-14")
+
+    assert item["chattiness"] == 5
+    assert len(store.knobs()) == 1
+
+
+def test_the_next_run_date_may_move_it_again_however_soon_it_imports(store):
+    store.add_knob("efnet", "#lobby", 4, 5, "review", "earlier", run="2026-12-13T2330Z")
+
+    item = tune(store, proposal(-1), run="2026-12-14T0001Z")
 
     assert item["chattiness"] == 4
+    assert store.knobs()[-1]["run"] == "2026-12-14T0001Z"
 
 
 def test_an_owner_move_does_not_hold_back_the_thermostat(store):

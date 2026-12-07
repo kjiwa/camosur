@@ -72,9 +72,7 @@ def _earlier_local(out: Path, run: str) -> Earlier:
 def _put_report(out: str, document: dict) -> str:
     bucket, prefix = _split(out)
     client = aws.client("s3")
-    listed = client.list_objects_v2(Bucket=bucket, Prefix=prefix, Delimiter="/")
-    names = (p["Prefix"][len(prefix) : -1] for p in listed.get("CommonPrefixes", ()))
-    runs = sorted(n for n in names if n < document["run"])
+    runs = [n for n in _run_names(client, bucket, prefix) if n < document["run"]]
 
     def read(name: str) -> dict:
         body = client.get_object(Bucket=bucket, Key=f"{prefix}{name}/{OBJECT}")
@@ -111,16 +109,29 @@ def review_source(config: Config) -> Callable[[str], list[dict]]:
     client = aws.client("s3")
 
     def fetch(after: str) -> list[dict]:
-        listed = client.list_objects_v2(Bucket=bucket, Prefix=PREFIX, Delimiter="/")
-        runs = sorted(
-            p["Prefix"][len(PREFIX) : -1] for p in listed.get("CommonPrefixes", ())
-        )
-        new = [r for r in runs if r > after]
+        new = [r for r in _run_names(client, bucket, PREFIX) if r > after]
         return [_read(client, bucket, r) for r in (new if after else new[-1:])]
 
     return fetch
 
 
+def _run_names(client, bucket: str, prefix: str) -> list[str]:
+    """The ids of the runs under `prefix`, oldest first."""
+    pages = client.get_paginator("list_objects_v2").paginate(
+        Bucket=bucket, Prefix=prefix, Delimiter="/"
+    )
+    return sorted(
+        p["Prefix"][len(prefix) : -1]
+        for page in pages
+        for p in page.get("CommonPrefixes", ())
+    )
+
+
 def _read(client, bucket: str, run: str) -> dict:
-    body = client.get_object(Bucket=bucket, Key=f"{PREFIX}{run}/{OBJECT}")["Body"]
-    return json.loads(body.read())
+    """The run's artifact, or just its id when it cannot be read, which the brain's import
+    skips past."""
+    try:
+        body = client.get_object(Bucket=bucket, Key=f"{PREFIX}{run}/{OBJECT}")["Body"]
+        return json.loads(body.read())
+    except (client.exceptions.ClientError, ValueError):
+        return {"run": run}

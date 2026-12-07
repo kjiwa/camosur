@@ -1,5 +1,6 @@
 import dataclasses
 
+from brain.chat import chattiness
 from brain.chat.commands import review
 from brain.review.properties import LABELS, TALKED_OVER
 from brain.tests.commands_support import CONFIG, ask
@@ -12,12 +13,13 @@ def with_bucket(bucket):
     )
 
 
-def seed_check(store, number=1, run="2026-12-14", judge="unsure"):
-    item = finding(TALKED_OVER, "check", 100 * number)
+def seed_check(store, run="2026-12-14", judge="unsure"):
+    """A check; its flag id is its number."""
+    item = finding(TALKED_OVER, "check", 100)
     return store.add_flag(
         item["channel"], item["anchor_sk"], item["note"], "t", item["events"],
         status="check", property=TALKED_OVER, reason="r", run=run,
-        check=number, network="efnet", judge_verdict=judge,
+        network="efnet", judge_verdict=judge,
     )  # fmt: skip
 
 
@@ -123,14 +125,22 @@ def test_a_check_is_answered_once(store):
     ]
 
 
-def test_the_number_names_the_newest_runs_check(store):
+def test_each_number_names_one_check_whatever_its_run(store):
     old = seed_check(store, run="2026-12-13")
     new = seed_check(store, run="2026-12-14")
 
-    ask(store, "review no 1")
+    ask(store, f"review no {old}")
 
-    assert store.flag(new)["status"] == "no"
-    assert store.flag(old)["status"] == "check"
+    assert store.flag(old)["status"] == "no"
+    assert store.flag(new)["status"] == "check"
+
+
+def test_a_number_that_is_not_a_check_is_not_open(store):
+    owner = store.add_flag("#lobby", "sk", "note", "t", [])
+
+    assert ask(store, f"review yes {owner}") == [
+        f'no open check {owner}; "review" shows the latest run'
+    ]
 
 
 def test_flag_list_shows_each_flags_status_and_property(store):
@@ -159,6 +169,21 @@ def test_undo_puts_the_channel_back_pins_it_and_marks_the_move(store):
     (item,) = store.channel_items()
     assert (item["chattiness"], item["pinned"]) == (5, True)
     assert store.knob(1)["undone"] is True
+
+
+def test_undo_leaves_a_level_set_since_alone(store):
+    seed_move(store, level=2)
+
+    got = ask(store, "review undo 1")
+
+    now, was = chattiness.NAMES[2], chattiness.NAMES[4]
+    assert got == [
+        f'#lobby is at {now} now, not {was}; "channel set #lobby <level>" sets it'
+    ]
+    (item,) = store.channel_items()
+    assert item["chattiness"] == 2
+    assert "pinned" not in item
+    assert store.knob(1)["undone"] is False
 
 
 def test_undo_of_an_unknown_move_is_an_error(store):

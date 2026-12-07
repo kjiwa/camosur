@@ -21,13 +21,14 @@ def test_a_move_can_be_marked_undone(store):
     assert store.knob(1)["undone"] is True
 
 
-def test_the_last_review_move_is_per_channel_and_ignores_owner_moves(store, clock):
-    store.add_knob("efnet", "#lobby", 5, 4, "review", "why")
-    store.add_knob("efnet", "#lobby", 4, 2, "owner", "")
-    store.add_knob("efnet", "#den", 3, 2, "review", "why")
+def test_the_last_review_run_is_per_channel_and_ignores_owner_moves(store):
+    store.add_knob("efnet", "#lobby", 5, 4, "review", "why", run="2026-12-13")
+    store.add_knob("efnet", "#lobby", 4, 3, "review", "why", run="2026-12-14")
+    store.add_knob("efnet", "#lobby", 3, 2, "owner", "")
+    store.add_knob("efnet", "#den", 3, 2, "review", "why", run="2026-12-20")
 
-    assert store.last_review_move("efnet", "#LOBBY") == clock()
-    assert store.last_review_move("efnet", "#none") is None
+    assert store.last_review_run("efnet", "#LOBBY") == "2026-12-14"
+    assert store.last_review_run("efnet", "#none") == ""
 
 
 def test_pinning_is_kept_on_the_channel(store):

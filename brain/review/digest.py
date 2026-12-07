@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from typing import NamedTuple
 
+from brain.review.artifact import run_date
 from brain.review.properties import LABELS
 
 MONTHS = (
@@ -63,7 +64,7 @@ def compose(
 
 
 def _header(run, hours, bot_lines, slips, checks) -> str:
-    _, month, day = run.split("-")
+    _, month, day = run_date(run).split("-")
     where = (
         next(iter(bot_lines)) if len(bot_lines) == 1 else f"{len(bot_lines)} channels"
     )

@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import time
 from types import SimpleNamespace
 
@@ -149,19 +150,29 @@ class FakeS3:
     exceptions = SimpleNamespace(ClientError=Missing)
     prefix = "review/"
 
-    def __init__(self, listing=(), bodies=None):
+    def __init__(self, listing=(), bodies=None, page_size=1000):
         self.puts = []
         self.listing = listing
         self.bodies = bodies or {}
+        self.page_size = page_size
 
     def put_object(self, **kwargs):
         self.puts.append(kwargs)
 
-    def list_objects_v2(self, **kwargs):
+    def get_paginator(self, operation):
+        assert operation == "list_objects_v2"
+        return self
+
+    def paginate(self, **kwargs):
         self.listed = kwargs
-        return {
-            "CommonPrefixes": [{"Prefix": f"{self.prefix}{r}/"} for r in self.listing]
-        }
+        runs = list(self.listing)
+        size = self.page_size
+        for start in range(0, max(len(runs), 1), size):
+            yield {
+                "CommonPrefixes": [
+                    {"Prefix": f"{self.prefix}{r}/"} for r in runs[start : start + size]
+                ]
+            }
 
     def get_object(self, Bucket, Key):
         if Key not in self.bodies:
@@ -181,13 +192,13 @@ def test_review_puts_the_artifact_in_the_run_prefix_of_an_s3_out(
 
     assert code == 0
     put = s3.puts[0]
-    run = time.strftime("%Y-%m-%d", time.gmtime())
+    run = json.loads(put["Body"])["run"]
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d{4}Z", run)
     assert (put["Bucket"], put["Key"]) == (
         "data-bucket",
         f"review/prod/{run}/artifact.json",
     )
     assert put["ContentType"] == "application/json"
-    assert json.loads(put["Body"])["run"] == run
     assert (
         f"s3://data-bucket/review/prod/{run}/artifact.json" in capsys.readouterr().out
     )
@@ -243,6 +254,34 @@ def test_the_source_lists_runs_after_the_imported_one_oldest_first(monkeypatch):
     assert [d["run"] for d in fetch("")] == ["2026-12-15"]
 
 
+def test_the_source_reads_every_page_of_the_listing_and_orders_old_and_new_ids(
+    monkeypatch,
+):
+    runs = ("2026-12-14T1530Z", "2026-12-14", "2026-12-13", "2026-12-14T0900Z")
+    bodies = {f"review/{r}/artifact.json": {"run": r} for r in runs}
+    s3 = FakeS3(runs, bodies, page_size=2)
+    monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
+    fetch = runner.review_source(
+        SimpleNamespace(review=SimpleNamespace(bucket="data-bucket"))
+    )
+
+    assert [d["run"] for d in fetch("2026-12-13")] == [
+        "2026-12-14",
+        "2026-12-14T0900Z",
+        "2026-12-14T1530Z",
+    ]
+
+
+def test_an_unreadable_artifact_comes_back_as_a_run_without_findings(monkeypatch):
+    s3 = FakeS3(("2026-12-14",), {})
+    monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
+    fetch = runner.review_source(
+        SimpleNamespace(review=SimpleNamespace(bucket="data-bucket"))
+    )
+
+    assert fetch("2026-12-13") == [{"run": "2026-12-14"}]
+
+
 def test_without_a_review_bucket_the_source_finds_nothing():
     fetch = runner.review_source(SimpleNamespace(review=SimpleNamespace(bucket="")))
 
@@ -281,8 +320,8 @@ def test_the_local_report_reads_earlier_runs_and_counts_the_unreadable(
 
     runner.main(["review", "--db", db_path, "--out", str(tmp_path)])
 
-    run = time.strftime("%Y-%m-%d", time.gmtime())
-    report = (tmp_path / run / "report.html").read_text()
+    (report_path,) = tmp_path.glob("*Z/report.html")
+    report = report_path.read_text()
     assert "2026-01-02" in report
     assert "1 run could not be read and was skipped" in report
 
@@ -307,6 +346,18 @@ def test_the_s3_report_reads_the_newest_earlier_runs_and_skips_a_missing_one(
     assert "2025-03-10" in body
     assert "2025-01-01" not in body
     assert "2025-01-11" not in body
+
+
+def test_the_s3_report_lists_every_page_of_earlier_runs(db_path, monkeypatch):
+    runs = [f"2025-01-{d:02d}" for d in range(1, 6)]
+    s3 = FakeS3(runs, {f"review/{r}/artifact.json": stored(r) for r in runs}, 2)
+    monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
+
+    runner.main(["review", "--db", db_path, "--out", "s3://data-bucket/review"])
+
+    body = s3.puts[-1]["Body"].decode()
+    assert "2025-01-01" in body
+    assert "2025-01-05" in body
 
 
 def test_the_s3_report_counts_a_missing_earlier_artifact(db_path, monkeypatch):

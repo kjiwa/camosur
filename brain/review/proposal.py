@@ -8,7 +8,8 @@ KNOB = "chattiness"
 def propose(shares: dict[str, Share]) -> list[dict]:
     """One chattiness step per channel whose camosur share lies outside the quartile band of
     each person's share: down above it, up below it. Silent rooms and rooms camosur has not
-    spoken in have no measure to act on."""
+    spoken in have no measure to act on, so a level the thermostat lowered too far in a room
+    camosur then stayed quiet in for 7 days is reset with `channel set`."""
     return [
         _proposal(key, share, step)
         for key, share in shares.items()

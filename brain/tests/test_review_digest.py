@@ -56,6 +56,12 @@ def slips_of(count):
     return [Item(TALKED_OVER, "#lobby", f"21:1{n}", 10 + n) for n in range(count)]
 
 
+def test_the_header_date_comes_from_a_minute_resolution_run_id():
+    got = digest.compose("2026-12-14T1530Z", 24, {"#lobby": 4}, [], [])
+
+    assert got[0].startswith("review dec 14 (24h)")
+
+
 def test_a_tuned_line_names_the_move_and_the_command_that_reverts_it():
     got = digest.compose("2026-12-14", 24, {"#lobby": 4}, [], [], moves(1))
 

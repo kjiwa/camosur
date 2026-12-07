@@ -18,8 +18,10 @@ class Knobs(Base):
         new: int,
         source: str,
         reason: str,
+        run: str = "",
     ) -> int:
-        """Records a chattiness move with the next number and returns that number."""
+        """Records a chattiness move, made by review run `run` if any, with the next number
+        and returns that number."""
         with self.db.transaction():
             move = next_id(self.db, KNOB_PREFIX)
             now = self.clock()
@@ -36,6 +38,7 @@ class Knobs(Base):
                     "new": new,
                     "source": source,
                     "reason": reason,
+                    "run": run,
                     "undone": False,
                 },
             )
@@ -53,16 +56,16 @@ class Knobs(Base):
             if item["id"] == move:
                 self.db.update(SELF, item["sk"], {"undone": True})
 
-    def last_review_move(self, network: str, channel: str) -> float | None:
-        """When the review last moved the channel, or None."""
-        times = [
-            k["at"]
+    def last_review_run(self, network: str, channel: str) -> str:
+        """The newest run that moved the channel, or empty."""
+        runs = [
+            k.get("run", "")
             for k in self.knobs()
             if k["source"] == "review"
             and k["network"] == network
             and casefold(k["channel"]) == casefold(channel)
         ]
-        return max(times, default=None)
+        return max(runs, default="")
 
     def pin_channel(self, network: str, channel: str, pinned: bool) -> None:
         if pinned:

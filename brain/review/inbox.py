@@ -1,7 +1,9 @@
 """The brain's side of a run: its findings become flags and cases, its digest goes to the
 owner when the owner is online."""
 
+import logging
 from datetime import datetime
+from functools import partial
 
 from brain import identity, outbox
 from brain.app import App
@@ -10,6 +12,8 @@ from brain.outbox import COMMAND_STEP
 from brain.review import artifact, calibrate, digest, thermostat
 from brain.review.digest import Item
 from shared.events import NOTICE
+
+LOG = logging.getLogger(__name__)
 
 
 def step(app: App) -> None:
@@ -21,8 +25,16 @@ def import_new(app: App) -> None:
     """Imports each run newer than the last one imported, oldest first."""
     store = app.store
     for document in app.fetch_reviews(store.runtime().get("review_imported", "")):
-        with store.transaction():
-            _import(app, document)
+        try:
+            with store.transaction():
+                _import(app, document)
+        except Exception as err:  # noqa: BLE001 - one bad run must not block the rest
+            run = document.get("run")
+            LOG.warning(
+                "action=review_import_failed run=%s error=%s", run, type(err).__name__
+            )
+            if run:
+                store.update_runtime({"review_imported": run})
 
 
 def _import(app: App, document: dict) -> None:
@@ -35,24 +47,26 @@ def _import(app: App, document: dict) -> None:
         if status not in (calibrate.SLIP, calibrate.CHECK):
             continue
         moment = local_time(app.config, epoch_of(finding["anchor_sk"]))
-        clock = f"{moment:%H:%M}"
+        item = partial(Item, finding["property"], finding["channel"], f"{moment:%H:%M}")
         if status == calibrate.SLIP:
-            case = cases[finding["case"]]
-            number = store.add_case(case["name"], case)
-            extra = {"case": number}
-            slips.append(Item(finding["property"], finding["channel"], clock, number))
+            case = cases.get(finding.get("case"))
+            number = store.add_case(case["name"], case) if case else None
+            extra = {} if number is None else {"case": number}
+            _flag(store, document["run"], finding, status, moment, extra)
+            if number is not None:
+                slips.append(item(number))
         else:
-            number = len(checks) + 1
-            extra = {"check": number}
-            checks.append(Item(finding["property"], finding["channel"], clock, number))
-        _flag(store, document["run"], finding, status, moment, extra)
+            flag_id = _flag(store, document["run"], finding, status, moment, {})
+            checks.append(item(flag_id))
     lines = digest.compose(
         document["run"],
         _hours(document["window"]),
         {c: v["bot_lines"] for c, v in document["channels"].items()},
         slips,
         checks,
-        thermostat.apply(store, app.config, document.get("proposals", ())),
+        thermostat.apply(
+            store, app.config, document["run"], document.get("proposals", ())
+        ),
     )
     store.queue_digest(document["run"], lines)
     store.update_runtime(
@@ -66,8 +80,9 @@ def _import(app: App, document: dict) -> None:
 
 def _flag(
     store, run: str, finding: dict, status: str, moment: datetime, extra: dict
-) -> None:
-    store.add_flag(
+) -> int:
+    """Stores the finding as a flag and returns its id, which is a check's number."""
+    return store.add_flag(
         finding["channel"],
         finding["anchor_sk"],
         finding["note"],

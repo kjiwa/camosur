@@ -41,7 +41,6 @@ from runner.maps import map_publisher
 from runner.review import review_source, write_report
 from runner.review import write as write_review
 from shared import aws
-from shared.keys import iso
 from shared.sqlite import Db
 
 SIDES = ("relay", "brain")
@@ -358,7 +357,7 @@ def review(options: argparse.Namespace) -> int:
     document = artifact.build(
         windows,
         drops,
-        run=iso(until)[:10],
+        run=artifact.run_id(until),
         since=since,
         until=until,
         rng=random.Random(),

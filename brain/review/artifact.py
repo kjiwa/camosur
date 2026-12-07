@@ -2,6 +2,7 @@
 
 import json
 import random
+import time
 from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
@@ -187,6 +188,16 @@ def _snapshot(window, anchor_sk: str) -> tuple[list[dict], list[dict]]:
 
 def render(document: dict) -> str:
     return json.dumps(document, indent=2) + "\n"
+
+
+def run_id(epoch: float) -> str:
+    """The id of a run made at `epoch`: UTC to the minute, safe in an S3 key, and sorting by
+    time among itself and the date-only ids earlier runs used."""
+    return time.strftime("%Y-%m-%dT%H%MZ", time.gmtime(epoch))
+
+
+def run_date(run: str) -> str:
+    return run[:10]
 
 
 def report_key(run: str) -> str:

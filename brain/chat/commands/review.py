@@ -1,11 +1,13 @@
 """answer the review's checks and read its summary"""
 
 from brain.chat import chattiness
+from brain.chat.chattiness import channel_level
 from brain.commands.parse import number
 from brain.commands.registry import CommandError, Context, command
 from brain.review import calibrate
 from brain.review.case import build_case
 from brain.review.properties import LABELS
+from brain.transport import fold as casefold
 from shared import aws
 
 LINK_SECONDS = 3600
@@ -51,15 +53,11 @@ def no(ctx: Context, check: int) -> list[str]:
 
 
 def _open_check(ctx: Context, check: int) -> dict:
-    """The newest run's unanswered check numbered `check`."""
-    open_ones = [
-        f
-        for f in ctx.store.flags()
-        if f.get("status") == calibrate.CHECK and f.get("check") == check
-    ]
-    if not open_ones:
-        raise CommandError(f'no open check {check}; "review" shows the latest run')
-    return max(open_ones, key=lambda f: f["run"])
+    """The unanswered check numbered `check`; a check's number is its flag's id."""
+    for flag in ctx.store.flags():
+        if flag["id"] == check and flag.get("status") == calibrate.CHECK:
+            return flag
+    raise CommandError(f'no open check {check}; "review" shows the latest run')
 
 
 def _agreement(ctx: Context, flag: dict, owner_verdict: str) -> str:
@@ -88,6 +86,7 @@ def undo(ctx: Context, move: int) -> list[str]:
     if knob["undone"]:
         raise CommandError(f"move {move} was already undone")
     network, name = knob["network"], knob["channel"]
+    _require_level(ctx, knob)
     with ctx.store.transaction():
         ctx.store.put_channel(network, name, {"chattiness": knob["old"]})
         ctx.store.pin_channel(network, name, True)
@@ -96,3 +95,24 @@ def undo(ctx: Context, move: int) -> list[str]:
         f"{name} back to {chattiness.NAMES[knob['old']]} and pinned; "
         f'"channel set {name} auto" lets it tune again'
     ]
+
+
+def _require_level(ctx: Context, knob: dict) -> None:
+    """Refuses to put back a level the channel has since left."""
+    name = knob["channel"]
+    item = next(
+        (
+            i
+            for i in ctx.store.channel_items()
+            if i["network"] == knob["network"] and casefold(i["name"]) == casefold(name)
+        ),
+        None,
+    )
+    if item is None:
+        return
+    current = channel_level(item, ctx.config)
+    if current != knob["new"]:
+        raise CommandError(
+            f"{name} is at {chattiness.NAMES[current]} now, not "
+            f'{chattiness.NAMES[knob["new"]]}; "channel set {name} <level>" sets it'
+        )
