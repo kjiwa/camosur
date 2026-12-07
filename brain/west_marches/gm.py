@@ -3,8 +3,9 @@ plays the free text and tells the story, which goes through the shared reply pip
 """
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
+from types import MappingProxyType
 from typing import NamedTuple
 
 from brain import LOG, budget, guard, llm, outbox
@@ -63,13 +64,15 @@ Run = Callable[[Table, str, dict], tuple[Table, list[Call]]]
 
 class Facts(NamedTuple):
     """What a story is checked against: the numbers it may state, the table talk, the
-    line it answers and the nicks heard beyond the talk."""
+    line it answers, the nicks heard beyond the talk and the words that stand for a
+    party member's name."""
 
     known: set[str]
     talk: list[dict]
     last: dict | None = None
     extra_nicks: frozenset[str] = frozenset()
     places: frozenset[tuple[int, int]] = frozenset()
+    epithets: Mapping[str, str] = MappingProxyType({})
 
 
 class Played(NamedTuple):
@@ -217,6 +220,32 @@ def _places(*boards: Table) -> frozenset[tuple[int, int]]:
         if board.expedition.target is not None:
             found.add(board.expedition.target)
     return frozenset(found)
+
+
+def _epithets(*boards: Table) -> dict[str, str]:
+    """The class and race words that mean one party member and no foe, with its name."""
+    held: dict[str, dict[str, str]] = {}
+    foes: set[str] = set()
+    for board in boards:
+        for key, pc in board.pcs.items():
+            for word in (pc.class_, pc.race.split()[-1]):
+                held.setdefault(word.lower(), {})[key] = pc.name
+        for foe in board.expedition.foes:
+            foes.update(foe["name"].lower().split())
+    return {
+        word: next(iter(names.values()))
+        for word, names in held.items()
+        if len(names) == 1 and word not in foes
+    }
+
+
+def named(line: str, epithets: Mapping[str, str]) -> str:
+    """The line with each "the <epithet>" replaced by the member's name."""
+    for word, name in epithets.items():
+        line = re.sub(
+            rf"\bthe {word}\b", lambda _, name=name: name, line, flags=re.IGNORECASE
+        )
+    return line
 
 
 class ByCode(NamedTuple):
@@ -410,6 +439,7 @@ def _answer_by_gm(
                 heard[-1].event,
                 frozenset(nicks_in(h.event for h in heard)),
                 _places(before, played.table),
+                _epithets(before, played.table),
             )
             ledgered = bool(ledger or results(code.calls))
             story, result = _story_lines(
@@ -537,6 +567,7 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
         known_numbers(system, messages, ()),
         _talk(session, exp, None),
         places=_places(at),
+        epithets=_epithets(at),
     )
     if reply.filtered:
         lines, outcome, reason = [], "filtered", shared.FILTER_REASON
@@ -687,6 +718,7 @@ def _narrate(
     lines: list[outbox.Line] = []
     drop_reasons: list[str] = []
     for line in drafted:
+        line = line._replace(text=named(line.text, facts.epithets))
         if reason := screen_reason(line.text):
             LOG.info("west_marches screen drop reason=%s", reason)
             drop_reasons.append(reason)

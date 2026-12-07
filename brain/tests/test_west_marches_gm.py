@@ -1,3 +1,4 @@
+# ruff: noqa: F401, F811
 from dataclasses import replace
 from random import Random
 from types import SimpleNamespace
@@ -6,9 +7,17 @@ import pytest
 
 from brain import llm
 from brain.config import Route
+from brain.tests.test_handler import ALICE, app, clock, feed, here, outbox
 from brain.tests.test_west_marches_tools import make
+from brain.tests.test_west_marches_turn import (
+    PARTY,
+    told,
+    turn,
+    west_marches_app,
+)
 from brain.tests.west_marches_support import (
     CAMPAIGN,
+    SRD,
     ScriptedBedrock,
     ScriptedRng,
     away,
@@ -18,6 +27,7 @@ from brain.tests.west_marches_support import (
     says,
 )
 from brain.west_marches import gm, rounds, table, tools
+from brain.west_marches.characters import build
 from brain.west_marches.store import campaign_store
 
 ROUTE = Route("model.a", True, 400, 1.0, 4.0)
@@ -207,3 +217,57 @@ def test_the_turn_that_ends_the_expedition_keeps_what_happened_to_the_hireling(s
     saved = campaign_store(store).expedition(CAMPAIGN, exp.id)
     assert saved.status == "done"
     assert saved.hirelings["hire:1"]["hp"] == 1
+
+
+def party_of(**members):
+    return {
+        handle: build(SRD, handle.title(), race, class_)
+        for handle, (race, class_) in members.items()
+    }
+
+
+def test_the_fighter_becomes_the_name():
+    pcs = party_of(ada=("Human", "Fighter"), bo=("Hill Dwarf", "Cleric"))
+    epithets = gm._epithets(make(pcs=pcs))
+
+    assert gm.named("The fighter swings at the dwarf.", epithets) == (
+        "Ada swings at Bo."
+    )
+    assert gm.named("You grab THE CLERIC's cloak.", epithets) == "You grab Bo's cloak."
+    assert gm.named("The fighters and the dwarven axe.", epithets) == (
+        "The fighters and the dwarven axe."
+    )
+
+
+def test_an_epithet_two_members_share_is_left():
+    pcs = party_of(ada=("Human", "Fighter"), bo=("Human", "Cleric"))
+    line = "The human waves to the fighter."
+
+    assert gm.named(line, gm._epithets(make(pcs=pcs))) == "The human waves to Ada."
+
+
+def test_an_epithet_in_a_foe_name_is_left():
+    pcs = party_of(ada=("Hill Dwarf", "Fighter"))
+    board = make(pcs=pcs, foes=({"name": "Dwarf Zombie"},))
+    line = "The dwarf lurches at the fighter."
+
+    assert gm.named(line, gm._epithets(board)) == "The dwarf lurches at Ada."
+
+
+def test_a_typed_turn_story_names_the_character(west_marches_app, feed, db, clock):
+    open_campaign(west_marches_app.store)
+    away(
+        west_marches_app.store,
+        clock.now - 600,
+        party=PARTY,
+        classes={"bob": "Cleric"},
+    )
+
+    turn(
+        west_marches_app,
+        feed,
+        ScriptedBedrock(says("The fighter swings.")),
+        (ALICE, "!dnd short rest"),
+    )
+
+    assert told(db)[-1] == "alice swings."
