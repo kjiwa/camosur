@@ -1,5 +1,6 @@
 # ruff: noqa: F401, F811
 import contextlib
+from dataclasses import replace
 
 import pytest
 from botocore.exceptions import ClientError
@@ -36,7 +37,7 @@ from brain.tests.west_marches_support import (
 )
 from brain.turn.people import observe
 from brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_session
-from brain.west_marches import expedition, gm, guide
+from brain.west_marches import characters, expedition, gm, guide
 from brain.west_marches.activity import WEST_MARCHES
 from brain.west_marches.characters import Character, build
 from brain.west_marches.store import campaign_store
@@ -317,6 +318,20 @@ def test_tick_ends_a_timed_out_expedition_and_brings_the_party_home(app, here, c
     assert entry["author"] == "camosur"
     assert entry["text"] == expedition.summary(SRD, done)
     assert entry["expedition"] == exp.id
+
+
+def test_a_dying_solo_pc_at_timeout_is_ready_for_a_new_expedition(app, here, clock):
+    open_campaign(app.store)
+    away(app.store, clock.now - 3 * HOUR, party=("ada",))
+    gs = campaign_store(app.store)
+    dying = replace(
+        Character.from_item(gs.pc("west", "ada")), hp=0, status=characters.DYING
+    )
+    gs.put_pc("west", "ada", dying.item())
+    WEST_MARCHES.tick(session(app))
+    back = Character.from_item(gs.pc("west", "ada"))
+    again = expedition.propose("0002", "ada", "again", gs.expeditions("west").values())
+    assert expedition.start(again, {"ada": back}, clock.now)[0].status == "active"
 
 
 def test_tick_leaves_a_recent_expedition_alone(app, here, clock):

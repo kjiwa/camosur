@@ -1507,7 +1507,7 @@ def test_nothing_more_is_played_once_the_party_is_home(
     for request in bedrock.requests:
         assert "toolConfig" not in request
         assert "I groan" not in str(request["messages"])
-    assert Character.from_item(gs.pc(CAMPAIGN, "bob")).status == "dying"
+    assert Character.from_item(gs.pc(CAMPAIGN, "bob")).status == "alive"
     came_home_paid_once(west_marches_app, db, exp)
 
 

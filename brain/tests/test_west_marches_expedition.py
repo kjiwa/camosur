@@ -143,6 +143,29 @@ def test_returned_gives_the_dead_no_xp_and_needs_a_finished_expedition():
     assert back["ada"].xp == 100
 
 
+def came_home(status, **changes):
+    exp, pcs = active("ada")
+    pcs["ada"] = replace(pcs["ada"], status=status, **changes)
+    return expedition.returned(srd, expedition.end(exp, NOW), pcs)["ada"]
+
+
+def test_a_dying_character_brought_home_wakes_with_1_hp():
+    back = came_home(characters.DYING, hp=0, death_successes=1, death_failures=2)
+    assert (back.status, back.hp) == (characters.ALIVE, 1)
+    assert (back.death_successes, back.death_failures) == (0, 0)
+
+
+def test_a_stable_character_brought_home_wakes_with_1_hp():
+    back = came_home(characters.STABLE, hp=0, death_successes=3)
+    assert (back.status, back.hp) == (characters.ALIVE, 1)
+    assert back.death_successes == 0
+
+
+def test_the_dead_stay_dead_at_home():
+    back = came_home(characters.DEAD, hp=0)
+    assert (back.status, back.hp) == (characters.DEAD, 0)
+
+
 def test_returned_weighs_a_hireling_as_half_a_share_and_gives_it_no_xp():
     exp, pcs = active("ada", "bo")
     pcs["hire:1"] = pc("Bram", hirer="ada")

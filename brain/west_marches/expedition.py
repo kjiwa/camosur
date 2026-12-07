@@ -221,7 +221,7 @@ def returned(srd: Srd, exp: Expedition, pcs: Mapping) -> dict:
     share = exp.xp * characters.PLAYER_SHARES // whole if whole else 0
     back = {}
     for handle, character in pcs.items():
-        character = replace(character, expedition=None)
+        character = replace(rules.brought_home(character), expedition=None)
         if character.status != characters.DEAD and character.hirer is None:
             character = rules.gain_xp(srd, character, share)
         back[handle] = character
