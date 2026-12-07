@@ -24,7 +24,8 @@ def make(rng=None, pcs=None, actors=("ada",), foes=(), here=(0, 0), **changes):
     party = pcs or {"ada": pc(), "bob": pc(name="bob")}
     exp = expedition.propose("0001", "ada", "find the tower", [])
     for handle in list(party)[1:]:
-        exp = expedition.join(exp, handle, [])
+        if not handle.startswith(expedition.HIRE_PREFIX):
+            exp = expedition.join(exp, handle, [])
     exp = replace(exp, status="active", started=NOW, hex=here, foes=tuple(foes))
     return table.Table(
         campaign="west",
@@ -460,6 +461,14 @@ def test_loot_gives_the_odd_coins_to_the_first_living_player():
     t = make(ScriptedRng(2, 2, sides=ANY_DIE), pcs=party, loots=1, here=(1, 0))
     after, _, _ = run(t, "loot")
     assert [after.pcs[h].money for h in party] == [1000 + 134, 1000 + 133, 1000 + 133]
+
+
+def test_loot_names_the_half_share_a_hireling_takes():
+    party = {"ada": pc(), "bob": pc(name="bob"), "hire:1": pc(name="Bram", hirer="ada")}
+    t = make(ScriptedRng(2, 3, sides=ANY_DIE), pcs=party, loots=1, here=(1, 0))
+    after, line, ok = run(t, "loot")
+    assert ok and line == "loot 500 cp, 200 cp each to 2, 100 cp each to 1 hired"
+    assert [after.pcs[h].money for h in party] == [1200, 1200, 1100]
 
 
 def test_a_short_rest_spends_hit_dice_and_is_refused_while_foes_stand():

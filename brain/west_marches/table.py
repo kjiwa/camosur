@@ -9,7 +9,7 @@ from brain.west_marches import expedition, journal, loot, town
 from brain.west_marches.characters import DEAD, Character
 from brain.west_marches.expedition import Expedition
 from brain.west_marches.srd import SRD_DIR, Srd
-from brain.west_marches.store import campaign_store
+from brain.west_marches.store import CampaignStore, campaign_store
 
 
 @cache
@@ -19,8 +19,8 @@ def srd() -> Srd:
 
 @dataclass(frozen=True)
 class Table:
-    """One GM turn's state. `actors` are the handles whose lines are being answered,
-    `touched` the hexes to write back, `ending` set when the party should go home.
+    """One GM turn's state. `pcs` holds the players and then the hirelings, `actors`
+    the handles whose lines are being answered and their hirelings, `touched` the hexes to write back, `ending` set when the party should go home.
     `acted` tallies what each actor and foe has spent this turn; it is not stored."""
 
     campaign: str
@@ -55,16 +55,29 @@ def load(
         expedition=exp,
         pcs=_party(store, campaign, exp),
         hexes=gs.hexes(campaign),
-        actors=actors,
+        actors=actors | expedition.hirelings_of(exp, actors),
     )
 
 
 def _party(store: Store, campaign: str, exp: Expedition) -> dict[str, Character]:
-    return {
-        handle: Character.from_item(item)
+    players = {
+        handle: item
         for handle, item in campaign_store(store).campaign_pcs(campaign).items()
         if handle in exp.party
     }
+    return {
+        key: Character.from_item(item)
+        for key, item in {**players, **exp.hirelings}.items()
+    }
+
+
+def _write(
+    gs: CampaignStore, campaign: str, exp: Expedition, pcs: dict[str, Character]
+) -> bool:
+    """Saves the players as PCs and the hirelings inside the expedition."""
+    exp = expedition.with_sheets(exp, pcs)
+    players = {h: c for h, c in pcs.items() if h not in exp.hirelings}
+    return gs.save_expedition(campaign, exp, players)
 
 
 def save(store: Store, table: Table) -> bool:
@@ -72,7 +85,7 @@ def save(store: Store, table: Table) -> bool:
     nothing, when the expedition can no longer be saved."""
     gs = campaign_store(store)
     with store.transaction():
-        if not gs.save_expedition(table.campaign, table.expedition, table.pcs):
+        if not _write(gs, table.campaign, table.expedition, table.pcs):
             return False
         for q, r in table.touched:
             gs.put_hex(table.campaign, q, r, table.hexes[(q, r)])
@@ -88,8 +101,9 @@ def contracts(store: Store, campaign: str) -> list[town.Contract]:
 
 def _returned(exp: Expedition, pcs: dict[str, Character]) -> tuple:
     """The finished expedition and its party home. A contract is completed, and its bounty
-    paid, only when someone comes home alive."""
-    if not (exp.done and any(c.status != DEAD for c in pcs.values())):
+    paid, only when a player comes home alive."""
+    survived = any(c.status != DEAD and c.hirer is None for c in pcs.values())
+    if not (exp.done and survived):
         return replace(exp, done=False), expedition.returned(srd(), exp, pcs)
     paid = town.bounty(srd(), exp.target)
     exp = expedition.add_xp(exp, paid.xp)
@@ -108,7 +122,7 @@ def bring_home(
     ended, back = _returned(ended, _party(store, campaign, ended))
     entry = journal.entry(author, expedition.summary(srd(), ended), ended.id)
     with store.transaction():
-        if not gs.save_expedition(campaign, ended, back):
+        if not _write(gs, campaign, ended, back):
             return False
         gs.add_journal(campaign, now, entry)
     return True

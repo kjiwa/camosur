@@ -722,12 +722,12 @@ def _pay_loot(table: Table) -> tuple[Table, str]:
     tier = hexmap.max_cr(hexmap.distance(table.expedition.hex))
     total = loot.roll_cp(tier, table.rng)
     split = loot.share(table.pcs, total)
-    if not split.heirs:
+    if not (split.heirs or split.hired):
         raise ToolError("no one is alive to share the loot")
-    return (
-        replace(table, pcs=split.pcs),
-        f"loot {total} cp, {split.each} cp each to {split.heirs}",
-    )
+    line = f"loot {total} cp, {split.each} cp each to {split.heirs}"
+    if split.hired:
+        line += f", {split.half} cp each to {split.hired} hired"
+    return replace(table, pcs=split.pcs), line
 
 
 def _approach(table: Table, handle: str, character: Character, severity: int):

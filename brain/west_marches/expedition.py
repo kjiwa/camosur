@@ -122,6 +122,16 @@ def hired_by(exp: Expedition, hirer: str) -> list[Character]:
     ]
 
 
+def hirelings_of(exp: Expedition, hirers: frozenset[str]) -> frozenset[str]:
+    return frozenset(k for k, v in exp.hirelings.items() if v["hirer"] in hirers)
+
+
+def with_sheets(exp: Expedition, pcs: Mapping[str, Character]) -> Expedition:
+    """The expedition holding the hirelings' sheets as `pcs` has them."""
+    sheets = {k: c.item() for k, c in pcs.items() if k.startswith(HIRE_PREFIX)}
+    return replace(exp, hirelings={**exp.hirelings, **sheets})
+
+
 def hire(exp: Expedition, sheet: Character, taken: set) -> Expedition:
     """The proposed expedition with the hireling added; `taken` holds the names in use."""
     _require_status(exp, PROPOSED)
@@ -178,14 +188,17 @@ def add_log(exp: Expedition, line: str) -> Expedition:
 
 
 def returned(srd: Srd, exp: Expedition, pcs: Mapping) -> dict:
-    """The party back in town; the expedition's xp splits evenly among the living."""
+    """The party back in town; the expedition's xp splits by shares among the living.
+    A hireling's share is not paid out."""
     _require_status(exp, DONE)
-    living = sum(c.status != characters.DEAD for c in pcs.values())
-    share = exp.xp // living if living else 0
+    whole = sum(
+        characters.shares(c) for c in pcs.values() if c.status != characters.DEAD
+    )
+    share = exp.xp * characters.PLAYER_SHARES // whole if whole else 0
     back = {}
     for handle, character in pcs.items():
         character = replace(character, expedition=None)
-        if character.status != characters.DEAD:
+        if character.status != characters.DEAD and character.hirer is None:
             character = rules.gain_xp(srd, character, share)
         back[handle] = character
     return back
