@@ -333,3 +333,56 @@ def test_main_flags_and_case_export(db, db_path, capsys):
         "yeah, hobby stuff",
         "favorite iron?",
     ]
+
+
+def turn(anchor_sk, action, said=1):
+    return {
+        "sk": "TURN#2027-01-15T17:05:30.000Z",
+        "action": action,
+        "said": said,
+        "anchor_sk": anchor_sk,
+    }
+
+
+def test_a_reply_shows_the_action_that_made_it():
+    heard = message("2027-01-15T17:05:00.000Z", "alice!a@h", "camosur: hi")
+    reply = message("2027-01-15T17:05:30.000Z", "camosur!c@h", "hello", self=True)
+
+    lines = transcript.render(
+        [heard, reply], LA, 80, [turn(heard["sk"], "answer", said=2)]
+    )
+
+    assert lines[1:] == [
+        "09:05 <alice> camosur: hi",
+        "09:05 <camosur> hello -- action=answer",
+    ]
+
+
+def test_every_line_of_a_reply_shows_its_action():
+    heard = message("2027-01-15T17:05:00.000Z", "alice!a@h", "camosur: hi")
+    first = message("2027-01-15T17:05:30.000Z", "camosur!c@h", "hello", self=True)
+    second = message("2027-01-15T17:05:40.000Z", "camosur!c@h", "there", self=True)
+
+    lines = transcript.render(
+        [heard, first, second], LA, 80, [turn(heard["sk"], "answer", said=2)]
+    )
+
+    assert [line.endswith("-- action=answer") for line in lines[1:]] == [
+        False,
+        True,
+        True,
+    ]
+
+
+def test_a_reply_without_a_stored_turn_has_no_action():
+    reply = message("2027-01-15T17:05:30.000Z", "camosur!c@h", "hello", self=True)
+
+    assert transcript.render([reply], LA, 80, [])[1] == "09:05 <camosur> hello"
+
+
+def test_a_turn_that_said_nothing_marks_no_line():
+    heard = message("2027-01-15T17:05:00.000Z", "alice!a@h", "anyone around?")
+
+    lines = transcript.render([heard], LA, 80, [turn(heard["sk"], "pass", said=None)])
+
+    assert lines[1] == "09:05 <alice> anyone around?"

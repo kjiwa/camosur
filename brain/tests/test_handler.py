@@ -2277,3 +2277,43 @@ def test_a_private_message_hush_is_not_recorded(app, session, feed, store):
     marks_module.mark_hushed(opened, told["sk"])
 
     assert "hushed" not in store.pk_state(dm)
+
+
+def test_a_turn_is_stored_with_its_decision_and_anchor(app, here, feed, bedrock, db):
+    bedrock.text = "yo alice\nwhat's up"
+    line = feed.line(PK, ALICE, "camosur: hey")
+
+    deliver(app, line)
+
+    (turn,) = db.between(PK, "TURN#", "TURN#~")
+    assert {k: turn[k] for k in ("kind", "heard", "addressed", "action", "said")} == {
+        "kind": "channel",
+        "heard": 1,
+        "addressed": 1,
+        "action": "answer",
+        "said": 2,
+    }
+    assert turn["anchor_sk"] == line["sk"]
+
+
+def test_a_passed_roll_is_stored_with_its_chance(app, here, feed, bedrock, db):
+    app.rng.value = 0.99
+
+    deliver(app, feed.line(PK, BOB, STATEMENT))
+
+    (turn,) = db.between(PK, "TURN#", "TURN#~")
+    assert (turn["action"], turn["chance"]) == ("pass", 0.30)
+    assert "said" not in turn
+
+
+def test_a_backlog_turn_is_stored_with_the_newest_line_as_anchor(
+    app, here, feed, bedrock, db
+):
+    feed.line(PK, ALICE, "camosur: hey", ago=40)
+    newest = feed.line(PK, ALICE, "camosur: you there", ago=30)
+
+    tick(app)
+
+    (turn,) = db.between(PK, "TURN#", "TURN#~")
+    assert (turn["kind"], turn["action"]) == ("backlog", "answer")
+    assert turn["anchor_sk"] == newest["sk"]

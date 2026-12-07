@@ -3,9 +3,9 @@
 from brain.chat.attendance import is_here
 from brain.chat.catchup import catch_up
 from brain.chat.farewell import say_farewell
-from brain.chat.log import Turn, log_turn
+from brain.chat.log import Turn, record_turn
 from brain.chat.opener import open_conversation
-from brain.chat.policy import owed, situate
+from brain.chat.policy import newest_sk, owed, situate
 from brain.chat.reply import answer
 from brain.chat.rules import TICK, decide
 from brain.turn.session import Session, budget_status
@@ -35,4 +35,11 @@ def serve_pending(session: Session) -> None:
 def _answer_backlog(session: Session) -> None:
     pending = owed(session, [])
     said = answer(session, pending, directed=True)
-    log_turn("backlog", len(pending), len(pending), Turn("answer", said=said))
+    record_turn(
+        session,
+        "backlog",
+        len(pending),
+        len(pending),
+        Turn("answer", said=said),
+        anchor_sk=newest_sk(pending),
+    )

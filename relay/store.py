@@ -8,6 +8,7 @@ from camosur.irc import CLOSED
 from shared.keys import (
     CHAN_PREFIX,
     COMMANDS_KEY,
+    EVENT_TTL_SECONDS,
     LINK_SK,
     NICK_SK,
     OUTBOX,
@@ -19,7 +20,6 @@ from shared.keys import (
 )
 from shared.sqlite import Db
 
-EVENT_TTL_SECONDS = 30 * 86400
 OUTBOX_BATCH = 25
 
 STORE_ERRORS = (sqlite3.Error,)

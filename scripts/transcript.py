@@ -13,6 +13,7 @@ import sqlite3
 import sys
 import textwrap
 import time
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -23,6 +24,7 @@ from shared.keys import (
     CTCP_PREFIX,
     EVENT_PREFIX,
     SELF,
+    TURN_PREFIX,
     chan_pk,
     iso,
     net_pk,
@@ -146,8 +148,18 @@ def wrap(stamp: str, text: str, width: int) -> list[str]:
     return lines
 
 
-def render(items: list[dict], zone: tzinfo | None, width: int) -> list[str]:
-    """The transcript lines, with a day line before the first entry and at each local date change."""
+def replies_by_anchor(turns: Sequence[dict]) -> dict[str, dict]:
+    """The turns that spoke, by the sort key of the newest line each one heard."""
+    return {t["anchor_sk"]: t for t in turns if t.get("said") and t.get("anchor_sk")}
+
+
+def render(
+    items: list[dict], zone: tzinfo | None, width: int, turns: Sequence[dict] = ()
+) -> list[str]:
+    """The transcript lines, with a day line before the first entry and at each local date change.
+    Each self line carries the action of the turn that said it."""
+    anchored = replies_by_anchor(turns)
+    action, left = "", 0
     lines: list[str] = []
     day = None
     for item in items:
@@ -155,7 +167,13 @@ def render(items: list[dict], zone: tzinfo | None, width: int) -> list[str]:
         if local.date() != day:
             day = local.date()
             lines.append(f"--- {local:%Y-%m-%d %a}")
-        lines += wrap(f"{local:%H:%M} ", entry_text(item), width)
+        text = entry_text(item)
+        if item.get("self") and left:
+            text += f" -- action={action}"
+            left -= 1
+        elif turn := anchored.get(item["sk"]):
+            action, left = turn["action"], turn["said"]
+        lines += wrap(f"{local:%H:%M} ", text, width)
     return lines
 
 
@@ -311,12 +329,15 @@ def main(argv: list[str], now: float | None = None) -> int:
         )
     pk, prefix = view_key(args.network, args.view)
     try:
-        items = fetch(open_db(args.db), pk, prefix, iso(epoch - since.total_seconds()))
+        db = open_db(args.db)
+        start = iso(epoch - since.total_seconds())
+        items = fetch(db, pk, prefix, start)
+        turns = fetch(db, pk, TURN_PREFIX, start)
     except (OSError, sqlite3.Error) as error:
         return fail(explain(error, args.db))
     width = shutil.get_terminal_size().columns
     try:
-        for line in render(items, zone, width):
+        for line in render(items, zone, width, turns):
             print(line)
     except BrokenPipeError:
         pass
