@@ -128,7 +128,7 @@ def test_a_player_cannot_act_for_another():
     ):
         after, line, ok, _ = tools.run(t, name, args)
         assert not ok, name
-        assert "did not speak" in line
+        assert "not the speaker's" in line
         assert after is t
 
 
@@ -1169,3 +1169,48 @@ def test_a_hexs_stored_notes_reach_the_model_and_not_the_channel():
         f"ring {hexmap.distance((1, 0))}; town 1 hex w"
     )
     assert after.expedition.log[-1] == public
+
+
+def led(ada="alive", bob=None, actors=("ada", "hire:1"), **changes):
+    """ada, her hireling Bram and, when given, bob in that state."""
+    party = {"ada": pc(status=ada, hp=0 if ada != "alive" else 10)}
+    if bob:
+        party["bob"] = pc(name="bob", status=bob, hp=0 if bob != "alive" else 10)
+    party["hire:1"] = pc(name="Bram", hirer="ada")
+    return make(pcs=party, actors=actors, **changes)
+
+
+@pytest.mark.parametrize(
+    "ada,bob,actors,allowed",
+    [
+        ("alive", None, ("ada", "hire:1"), True),
+        ("dead", "alive", ("ada", "hire:1"), False),
+        ("dying", "alive", ("ada", "hire:1"), False),
+        ("dead", "alive", ("bob",), True),
+        ("dying", None, ("ada", "hire:1"), True),
+        ("dead", "dying", ("ada", "hire:1"), True),
+    ],
+)
+def test_a_hireling_moves_the_party_only_when_no_player_stands(
+    ada, bob, actors, allowed
+):
+    assert run(led(ada, bob, actors), "move", direction="e")[2] is allowed
+
+
+def test_explore_is_refused_when_every_player_is_dead():
+    t = at_site(rng=ScriptedRng(20, sides=ANY_DIE))
+    party = {"ada": pc(status="dead", hp=0), "hire:1": pc(name="Bram", hirer="ada")}
+    t = replace(t, pcs=party, actors=frozenset(("ada", "hire:1")))
+
+    after, line, ok = run(t, "explore", pc="Bram")
+
+    assert not ok and "player" in line
+    assert after == t
+
+
+def test_every_speaker_bound_tool_includes_the_hireling():
+    bound = {"attack", "check", "cast", "use", "death_save", "rest", "explore"}
+    phrase = "speaker's character or hireling"
+    assert {s.name for s in tools.SPECS if phrase in s.description} == bound
+    refused = run(led(bob="alive"), "rest", pc="bob")[1]
+    assert phrase in refused

@@ -231,3 +231,17 @@ def test_encounters_are_budgeted_for_living_hirelings_too(store, monkeypatch):
     exp = replace(hired_away(store), hex=(1, 0))
     tools.run(at_table(store, exp, "ada"), "encounter", {})
     assert sizes == [2]
+
+
+def test_hireling_keys_are_not_reused_after_every_hireling_is_gone():
+    exp = expedition.hire(proposed("ada"), hired("Bram"), set())
+    exp = expedition.dismiss(exp, "ada", "Bram")
+    exp = expedition.hire(exp, hired("Cora"), set())
+    assert list(exp.hirelings) == ["hire:2"]
+    assert [v["name"] for v in exp.departed.values()] == ["Bram"]
+
+
+def test_items_without_departed_hirelings_still_load():
+    item = proposed("ada").item()
+    del item["departed"]
+    assert expedition.Expedition.from_item(item).departed == {}

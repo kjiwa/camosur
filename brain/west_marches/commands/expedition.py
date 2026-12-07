@@ -19,6 +19,7 @@ from brain.west_marches.commands.play import (
     campaign_of,
     character,
     my_expedition,
+    names_in_use,
     refusing,
 )
 from brain.west_marches.expedition import (
@@ -148,8 +149,9 @@ def join(ctx: Context, n: int) -> list[str]:
     if exp is None:
         raise CommandError(f'no expedition {n}; "!dnd expedition list" shows them')
     others = [e for e in gs.expeditions(campaign).values() if e.id != exp.id]
+    taken = names_in_use(ctx, campaign, exp)
     with refusing(ExpeditionError):
-        joined = expedition.join(exp, ctx.sender, others, name)
+        joined = expedition.join(exp, ctx.sender, others, name, taken)
     if not gs.save_expedition(campaign, joined, {}):
         raise CommandError(CHANGED)
     return [f"{name} joined expedition {exp.id}"]
@@ -192,7 +194,8 @@ def _leave_active(ctx: Context, campaign: str, exp: Expedition) -> None:
     home = {ctx.sender: replace(character(ctx, campaign), expedition=None)}
     with ctx.store.transaction():
         if exp.party == (ctx.sender,):
-            empty = replace(exp, party=(), leader="", hirelings={})
+            mine = expedition.hirelings_of(exp, frozenset((ctx.sender,)))
+            empty = replace(expedition.drop_hirelings(exp, mine), party=(), leader="")
             saved = gs.save_expedition(campaign, empty, home)
             if saved:
                 table.bring_home(ctx.store, campaign, empty, now, author=_bot_nick(ctx))
