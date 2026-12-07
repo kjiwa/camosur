@@ -4,6 +4,7 @@
 
 - Hirelings appear on the campaign page's Party card, with the character who hired them, and in the post made when an expedition sets out.
 - An expedition's outcome counts its hirelings in the party.
+- A command reply longer than 400 characters splits between words.
 
 ## 0.12.0
 
