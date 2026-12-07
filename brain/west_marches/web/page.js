@@ -1,6 +1,7 @@
 (function () {
   var root = document.documentElement;
   var key = "camosur-map-theme";
+  var PERIOD_MS = 5000;
   var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
 
   function setTheme(mode) {
@@ -71,26 +72,34 @@
       }
     }
 
+    var timer = null;
+    var busy = false;
+
+    function schedule() {
+      clearTimeout(timer);
+      timer = setTimeout(tick, PERIOD_MS);
+    }
+
+    function done() {
+      busy = false;
+      schedule();
+    }
+
     function tick() {
-      if (document.visibilityState !== "visible") {
-        setTimeout(tick, 15000);
-        return;
-      }
-      fetch(location.href, { cache: "no-cache" })
+      clearTimeout(timer);
+      if (busy || document.visibilityState !== "visible") return;
+      busy = true;
+      fetch(location.href, { cache: "no-cache", signal: AbortSignal.timeout(PERIOD_MS * 2) })
         .then(function (response) {
           if (!response.ok) throw new Error(response.status);
           return response.text();
         })
-        .then(function (text) {
-          swap(text);
-          setTimeout(tick, 15000);
-        })
-        .catch(function () {
-          setTimeout(tick, 15000);
-        });
+        .then(swap)
+        .then(done, done);
     }
 
-    setTimeout(tick, 15000);
+    document.addEventListener("visibilitychange", tick);
+    schedule();
   }
 
   document.addEventListener("DOMContentLoaded", refresh);

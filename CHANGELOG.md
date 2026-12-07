@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2
+
+- An open campaign page checks for a newer copy every 5 s while visible, and at once when its tab becomes visible again; a hidden tab makes no requests. Before, the check ran every 15 s and a returning tab waited for the next one.
+
 ## 0.9.1
 
 - The GM is told what code did before it plays. A `Done by code this turn, before you answer:` section of the prompt lists the results of the code's move and death saves, with the instruction to narrate them from the party's place and not repeat or retry them, and the `move` tool is not offered on any call of a turn in which code moved the party. Before, the model was never told the move had happened, called `move`, was refused (`party already moved this turn`), and narrated the refusal, the wrong hex, or a wait for the turn to pass.
