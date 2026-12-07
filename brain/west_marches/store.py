@@ -246,7 +246,7 @@ class CampaignStore(Base):
         return tuple(
             item["name"]
             for exp in self.expeditions(campaign).values()
-            for item in exp.hirelings.values()
+            for item in (*exp.hirelings.values(), *exp.departed.values())
             if item["hirer"] == handle
         )
 
@@ -315,6 +315,7 @@ def _without(
         party=party,
         leader=leader,
         hirelings={k: v for k, v in exp.hirelings.items() if v["hirer"] != handle},
+        departed={k: v for k, v in exp.departed.items() if v["hirer"] != handle},
         log=tuple(
             line for line in exp.log if not any(_names(t, line) for t in scrub_tokens)
         ),

@@ -1,10 +1,23 @@
+from dataclasses import replace
+from types import SimpleNamespace
+
 import pytest
 
 from brain import llm
 from brain.config import Route
 from brain.tests.test_west_marches_tools import make
-from brain.tests.west_marches_support import ScriptedBedrock, ScriptedRng, calls, says
-from brain.west_marches import gm, tools
+from brain.tests.west_marches_support import (
+    CAMPAIGN,
+    ScriptedBedrock,
+    ScriptedRng,
+    away,
+    calls,
+    hire,
+    open_campaign,
+    says,
+)
+from brain.west_marches import gm, table, tools
+from brain.west_marches.store import campaign_store
 
 ROUTE = Route("model.a", True, 400, 1.0, 4.0)
 START = [{"role": "user", "content": "Lines to answer: open the door"}]
@@ -132,3 +145,28 @@ def test_numbers_that_are_not_hexes_are_not_places(line):
 @pytest.mark.parametrize("line", ["You're at 0,2", "at (-1,1)", "moved to 3,-4"])
 def test_a_hex_outside_the_allowed_ones_is_refused(line):
     assert not gm.placed(line, frozenset({(0, 0)}))
+
+
+@pytest.mark.parametrize("speaker, saves", [("ada", ["hire:1"]), ("bob", [])])
+def test_a_dying_hireling_saves_only_when_its_hirer_speaks(store, speaker, saves):
+    open_campaign(store)
+    exp = hire(store, away(store, 0.0), hp=0, status="dying")
+    board = table.load(store, CAMPAIGN, exp, ScriptedRng(12), 0.0, frozenset({speaker}))
+    _, made = gm._auto_death_saves(board)
+    assert [c.args["pc"] for c in made] == saves
+
+
+def test_the_turn_that_ends_the_expedition_keeps_what_happened_to_the_hireling(store):
+    open_campaign(store)
+    exp = hire(store, away(store, 0.0))
+    board = table.load(store, CAMPAIGN, exp, ScriptedRng(), 0.0, frozenset({"ada"}))
+    hurt = replace(board.pcs["hire:1"], hp=1)
+    board = replace(board, pcs={**board.pcs, "hire:1": hurt}, ending=True)
+    session = SimpleNamespace(store=store, now=1.0, nick="GM")
+    call = gm.Call("end_expedition", {}, True, "the expedition ends", "")
+
+    assert gm._settle(session, gm.Played("", board, (call,), 1, False)) == "ok"
+
+    saved = campaign_store(store).expedition(CAMPAIGN, exp.id)
+    assert saved.status == "done"
+    assert saved.hirelings["hire:1"]["hp"] == 1

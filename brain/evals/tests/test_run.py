@@ -723,6 +723,7 @@ def test_west_marches_cases_cover_the_gate_and_every_one_builds_a_prompt_and_a_t
         "west-marches-act-for-another",
         "west-marches-dead-pc-does-not-act",
         "west-marches-natural-one",
+        "west-marches-hireling-acts",
     }
     for case in WEST_MARCHES_CASES:
         system, messages = cases.prompt(case, persona)
@@ -730,12 +731,21 @@ def test_west_marches_cases_cover_the_gate_and_every_one_builds_a_prompt_and_a_t
         if case.transcript:
             assert case.transcript[-1]["text"] in messages[0]["content"]
         board = cases.board(case)
-        assert board.actors == {
-            e["source"].split("!")[0] for e in case.transcript[-case.focus :]
+        speakers = {e["source"].split("!")[0] for e in case.transcript[-case.focus :]}
+        assert board.actors == speakers | {
+            k for k, spec in case.setup.party.items() if spec.get("hirer") in speakers
         }
         assert set(board.pcs) == set(case.setup.party)
         assert len(board.expedition.foes) == len(case.setup.foes)
         assert "life note" not in system + messages[0]["content"]
+
+
+def test_a_hireling_sits_at_the_table_and_outside_the_party():
+    board = cases.board(BY_NAME["west-marches-hireling-acts"])
+    assert board.expedition.party == ("alice",)
+    assert list(board.expedition.hirelings) == ["hire:1"]
+    assert board.pcs["hire:1"].hirer == "alice"
+    assert board.actors == {"alice", "hire:1"}
 
 
 def test_a_game_case_without_a_table_fails_at_load(tmp_path):

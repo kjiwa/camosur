@@ -41,6 +41,7 @@ class Expedition:
     target: tuple | None = None
     done: bool = False
     hirelings: dict = field(default_factory=dict)
+    departed: dict = field(default_factory=dict)  # kept for `forget` to find the names
 
     def item(self) -> dict:
         data = asdict(self)
@@ -91,9 +92,17 @@ def propose(
     return Expedition(id_, leader, (leader,), goal, target=target)
 
 
+def _taken(name: str, taken) -> bool:
+    return name.casefold() in {n.casefold() for n in taken}
+
+
 def join(exp: Expedition, handle: str, others, name: str | None = None) -> Expedition:
     _require_status(exp, PROPOSED)
     _require_free(handle, (exp, *others), name)
+    hired = {item["name"] for item in exp.hirelings.values()}
+    for own in (name or handle, handle):
+        if _taken(own, hired):
+            raise ExpeditionError(f"the name {own} is taken in expedition {exp.id}")
     return replace(exp, party=exp.party + (handle,))
 
 
@@ -101,12 +110,22 @@ def leave(exp: Expedition, handle: str, now: float) -> Expedition:
     if exp.status == DONE:
         raise ExpeditionError(f"expedition {exp.id} is done")
     _require_member(exp, handle)
+    exp = drop_hirelings(exp, hirelings_of(exp, frozenset((handle,))))
     party = tuple(h for h in exp.party if h != handle)
-    kept = {k: v for k, v in exp.hirelings.items() if v["hirer"] != handle}
     if not party:
-        return replace(exp, party=party, status=DONE, ended=now, hirelings=kept)
+        return replace(exp, party=party, status=DONE, ended=now)
     leader = exp.leader if exp.leader != handle else party[0]
-    return replace(exp, party=party, leader=leader, hirelings=kept)
+    return replace(exp, party=party, leader=leader)
+
+
+def drop_hirelings(exp: Expedition, keys: frozenset[str]) -> Expedition:
+    """The expedition with the hirelings moved to `departed`."""
+    gone = {k: v for k, v in exp.hirelings.items() if k in keys}
+    return replace(
+        exp,
+        hirelings={k: v for k, v in exp.hirelings.items() if k not in keys},
+        departed={**exp.departed, **gone},
+    )
 
 
 def _number(key: str) -> int:
@@ -122,14 +141,25 @@ def hired_by(exp: Expedition, hirer: str) -> list[Character]:
     ]
 
 
+def hirelings_of(exp: Expedition, hirers: frozenset[str]) -> frozenset[str]:
+    return frozenset(k for k, v in exp.hirelings.items() if v["hirer"] in hirers)
+
+
+def with_sheets(exp: Expedition, pcs: Mapping[str, Character]) -> Expedition:
+    """The expedition holding the hirelings' sheets as `pcs` has them."""
+    sheets = {k: c.item() for k, c in pcs.items() if k.startswith(HIRE_PREFIX)}
+    return replace(exp, hirelings={**exp.hirelings, **sheets})
+
+
 def hire(exp: Expedition, sheet: Character, taken: set) -> Expedition:
-    """The proposed expedition with the hireling added; `taken` holds the names in use."""
+    """The proposed expedition with the hireling added; `taken` holds the names and
+    handles in use."""
     _require_status(exp, PROPOSED)
     if len(hired_by(exp, sheet.hirer)) >= MAX_HIRELINGS:
         raise ExpeditionError(f"{sheet.hirer} can hire at most {MAX_HIRELINGS}")
-    if sheet.name.casefold() in {n.casefold() for n in taken}:
+    if _taken(sheet.name, taken):
         raise ExpeditionError(f"the name {sheet.name} is taken")
-    number = max(map(_number, exp.hirelings), default=0) + 1
+    number = max(map(_number, {**exp.departed, **exp.hirelings}), default=0) + 1
     hirelings = {**exp.hirelings, f"{HIRE_PREFIX}{number}": sheet.item()}
     return replace(exp, hirelings=hirelings)
 
@@ -138,9 +168,7 @@ def dismiss(exp: Expedition, hirer: str, name: str) -> Expedition:
     _require_status(exp, PROPOSED)
     for key, item in exp.hirelings.items():
         if item["hirer"] == hirer and item["name"].casefold() == name.casefold():
-            return replace(
-                exp, hirelings={k: v for k, v in exp.hirelings.items() if k != key}
-            )
+            return drop_hirelings(exp, frozenset((key,)))
     raise ExpeditionError(f"{hirer} has no hireling named {name}")
 
 
@@ -178,14 +206,17 @@ def add_log(exp: Expedition, line: str) -> Expedition:
 
 
 def returned(srd: Srd, exp: Expedition, pcs: Mapping) -> dict:
-    """The party back in town; the expedition's xp splits evenly among the living."""
+    """The party back in town; the expedition's xp splits by shares among the living.
+    A hireling's share is not paid out."""
     _require_status(exp, DONE)
-    living = sum(c.status != characters.DEAD for c in pcs.values())
-    share = exp.xp // living if living else 0
+    whole = sum(
+        characters.shares(c) for c in pcs.values() if c.status != characters.DEAD
+    )
+    share = exp.xp * characters.PLAYER_SHARES // whole if whole else 0
     back = {}
     for handle, character in pcs.items():
         character = replace(character, expedition=None)
-        if character.status != characters.DEAD:
+        if character.status != characters.DEAD and character.hirer is None:
             character = rules.gain_xp(srd, character, share)
         back[handle] = character
     return back

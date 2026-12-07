@@ -192,7 +192,8 @@ def _leave_active(ctx: Context, campaign: str, exp: Expedition) -> None:
     home = {ctx.sender: replace(character(ctx, campaign), expedition=None)}
     with ctx.store.transaction():
         if exp.party == (ctx.sender,):
-            empty = replace(exp, party=(), leader="", hirelings={})
+            mine = expedition.hirelings_of(exp, frozenset((ctx.sender,)))
+            empty = replace(expedition.drop_hirelings(exp, mine), party=(), leader="")
             saved = gs.save_expedition(campaign, empty, home)
             if saved:
                 table.bring_home(ctx.store, campaign, empty, now, author=_bot_nick(ctx))

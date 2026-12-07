@@ -42,3 +42,30 @@ def test_share_with_nobody_alive_pays_nothing():
     split = loot.share(pcs, 500)
     assert (split.each, split.heirs) == (0, 0)
     assert split.pcs == pcs
+
+
+def with_hireling(*names, **changes):
+    pcs = party(*names, **changes)
+    pcs["hire:1"] = replace(party("Bram", **changes)["Bram"], hirer=names[0])
+    return pcs
+
+
+def test_a_hireling_takes_half_a_players_share():
+    assert (characters.PLAYER_SHARES, characters.HIRELING_SHARES) == (2, 1)
+    pcs = with_hireling("ada", "bob", money=0)
+    split = loot.share(pcs, 500)
+    assert [c.money for c in split.pcs.values()] == [200, 200, 100]
+    assert (split.each, split.heirs, split.half, split.hired) == (200, 2, 100, 1)
+
+
+def test_odd_coins_of_a_weighted_split_go_to_the_first_living_character():
+    split = loot.share(with_hireling("ada", "bob", money=0), 503)
+    assert [c.money for c in split.pcs.values()] == [202, 201, 100]
+
+
+def test_a_hireling_outliving_every_player_takes_the_whole_haul():
+    pcs = with_hireling("ada", money=0)
+    pcs["ada"] = replace(pcs["ada"], status=characters.DEAD)
+    split = loot.share(pcs, 301)
+    assert split.pcs["hire:1"].money == 301
+    assert (split.each, split.heirs, split.half, split.hired) == (0, 0, 301, 1)

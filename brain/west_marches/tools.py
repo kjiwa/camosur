@@ -155,12 +155,10 @@ def _member(
 
 
 def _actor(table: Table, args: dict, states=(ALIVE,)) -> tuple[str, Character]:
-    """The speaker's own character: acting for another player's is refused."""
+    """A speaker's own character or hireling: acting for anyone else's is refused."""
     handle, character = _member(table, _text(args, "pc"), tuple(STATUSES))
     if handle not in table.actors:
-        raise ToolError(
-            f"{character.name} did not speak this turn; act only for the speaker"
-        )
+        raise ToolError(f"{character.name} is not the speaker's character or hireling")
     if character.status not in states:
         raise ToolError(f"{character.name} is {character.status}")
     return handle, character
@@ -298,9 +296,9 @@ def _check_line(character: Character, label: str, result: rules.Check, dc: int) 
 @tool(
     "check",
     "A character's ability check, skill check or saving throw against a DC you set: 10 easy, 15 "
-    "moderate, 20 hard. The speaker rolls their own checks; a save such as 'dex save' may be "
-    "rolled for any living party member. A trap or hazard asks for a save from each character "
-    "it threatens before any damage.",
+    "moderate, 20 hard. Only the speaker's character or hireling rolls a check; a save such as "
+    "'dex save' may be rolled for any living party member. A trap or hazard asks for a save "
+    "from each character it threatens before any damage.",
     {
         "pc": PC,
         "test": _prop(
@@ -358,7 +356,8 @@ def _foe_ac(foe: dict) -> int:
 
 @tool(
     "attack",
-    "A weapon attack by the speaker's character on a foe: rolls to hit and, on a hit, damage.",
+    "A weapon attack by the speaker's character or hireling on a foe: rolls to hit and, on a "
+    "hit, damage.",
     {
         "pc": PC,
         "weapon": _prop("string", "a weapon the character carries"),
@@ -423,7 +422,7 @@ def _spell_damage(table: Table, spell: dict, result: rules.Cast, foes: list[dict
 
 @tool(
     "cast",
-    "The speaker's character casts a spell they know: attack and save spells name foes, "
+    "The speaker's character or hireling casts a spell they know: attack and save spells name foes, "
     "healing spells name a target.",
     {
         "pc": PC,
@@ -471,8 +470,8 @@ def _cast(table: Table, args: dict) -> tuple[Table, str]:
 
 @tool(
     "use",
-    "The speaker's character uses a feature (Second Wind, Action Surge, Preserve Life) or "
-    f"drinks a {POTION}.",
+    "The speaker's character or hireling uses a feature (Second Wind, Action Surge, Preserve "
+    f"Life) or drinks a {POTION}.",
     {
         "pc": PC,
         "what": _prop(
@@ -605,7 +604,7 @@ def _damage(table: Table, args: dict) -> tuple[Table, str]:
 
 @tool(
     "death_save",
-    "A dying character's death saving throw, rolled when that player acts.",
+    "The death saving throw of the speaker's character or hireling when it is dying.",
     {"pc": PC},
     ["pc"],
 )
@@ -626,6 +625,12 @@ def _today(table: Table) -> str:
     return datetime.fromtimestamp(table.now, UTC).date().isoformat()
 
 
+def _movers(table: Table) -> set[str]:
+    """The living players; their hirelings lead only when none is left standing."""
+    living = {k for k, c in table.pcs.items() if c.status == ALIVE}
+    return {k for k in living if table.pcs[k].hirer is None} or living
+
+
 @tool(
     "move",
     "The party travels one hex in a compass direction: e, ne, nw, w, sw or se. Foes left "
@@ -640,10 +645,7 @@ def _today(table: Table) -> str:
 def _move(table: Table, args: dict) -> tuple[Table, str]:
     if table.moved:
         raise ToolError("party already moved this turn")
-    if not any(
-        (pc := table.pcs.get(h)) is not None and pc.status == ALIVE
-        for h in table.actors
-    ):
+    if not table.actors & _movers(table):
         raise ToolError("no living speaker to move the party")
     heading = _named(_text(args, "direction"), hexmap.DIRECTIONS, "direction")
     q, r = hexmap.neighbours(*table.expedition.hex)[heading]
@@ -722,12 +724,14 @@ def _pay_loot(table: Table) -> tuple[Table, str]:
     tier = hexmap.max_cr(hexmap.distance(table.expedition.hex))
     total = loot.roll_cp(tier, table.rng)
     split = loot.share(table.pcs, total)
-    if not split.heirs:
+    if not (split.heirs or split.hired):
         raise ToolError("no one is alive to share the loot")
-    return (
-        replace(table, pcs=split.pcs),
-        f"loot {total} cp, {split.each} cp each to {split.heirs}",
-    )
+    paid = [f"loot {total} cp"]
+    if split.heirs:
+        paid.append(f"{split.each} cp each to {split.heirs}")
+    if split.hired:
+        paid.append(f"{split.half} cp each to {split.hired} hired")
+    return replace(table, pcs=split.pcs), ", ".join(paid)
 
 
 def _approach(table: Table, handle: str, character: Character, severity: int):
@@ -782,13 +786,16 @@ def _advance(table: Table, stage: int) -> Table:
     "explore",
     "Investigate, enter or search the site at the party's hex, one stage at a time: the "
     "approach (a check, with a hazard on a failure), the guardians, then the sanctum and "
-    "its loot. Costs the speaker's action. Refused while foes stand or where there is no site. "
+    "its loot. Costs the action of the speaker's character or hireling. Refused while foes "
+    "stand or where there is no site. "
     "Guardians return to a site the party walked away from.",
     {"pc": PC},
     ["pc"],
 )
 def _explore(table: Table, args: dict) -> tuple[Table, str]:
     handle, character = _actor(table, args)
+    if all(c.status == DEAD for c in table.pcs.values() if c.hirer is None):
+        raise ToolError("no player character is left alive; a hireling cannot explore")
     _no_foes(table, "exploring")
     here = table.expedition.hex
     found = sites.site(table.seed, *here) if here in table.hexes else None
@@ -809,7 +816,8 @@ def _explore(table: Table, args: dict) -> tuple[Table, str]:
 
 @tool(
     "rest",
-    "A short rest for the speaker's character, spending hit dice to heal. Refused while foes stand.",
+    "A short rest for the speaker's character or hireling, spending hit dice to heal. Refused "
+    "while foes stand.",
     {"pc": PC, "hit_dice": _prop("integer", "hit dice to spend, 0 or more")},
     ["pc"],
 )

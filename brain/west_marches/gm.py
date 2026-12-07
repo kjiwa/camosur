@@ -357,7 +357,7 @@ def _settle(session: Session, played: Played) -> str:
         table.bring_home(
             session.store,
             played.table.campaign,
-            played.table.expedition,
+            expedition.with_sheets(played.table.expedition, played.table.pcs),
             session.now,
             author=session.nick,
         )

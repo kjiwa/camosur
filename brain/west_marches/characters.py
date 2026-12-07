@@ -7,6 +7,9 @@ from brain.west_marches.srd import Srd
 
 STANDARD_ARRAY = (15, 14, 13, 12, 10, 8)
 START_MONEY_CP = 1000
+# Operator decision: a hireling takes half a player's share of xp and coin.
+PLAYER_SHARES = 2
+HIRELING_SHARES = 1
 ALIVE = "alive"
 DYING = "dying"
 STABLE = "stable"
@@ -55,6 +58,10 @@ class Character:
         data = deepcopy(item)
         data["class_"] = data.pop("class")
         return cls(**data)
+
+
+def shares(character: Character) -> int:
+    return PLAYER_SHARES if character.hirer is None else HIRELING_SHARES
 
 
 def features(srd: Srd, class_: str, level: int) -> list[dict]:

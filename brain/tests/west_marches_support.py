@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from brain.west_marches import expedition
+from brain.west_marches import expedition, town
 from brain.west_marches.characters import build
 from brain.west_marches.srd import SRD_DIR, Srd
 from brain.west_marches.store import HEX_PREFIX, campaign_store
@@ -55,6 +55,16 @@ def away(store, started, party=("ada", "bob"), classes=None, xp=300):
     exp, pcs = expedition.start(exp, pcs, started)
     exp = replace(exp, xp=xp)
     assert gs.save_expedition(CAMPAIGN, exp, pcs)
+    return exp
+
+
+def hire(store, exp, name="Bram", hirer="ada", key="hire:1", **changes):
+    """The expedition with a hired fighter stored under `key`."""
+    gs = campaign_store(store)
+    employer = replace(build(SRD, hirer, "Human", "Fighter"), money=town.HIRELING_CP)
+    sheet = replace(town.hire(SRD, employer, hirer, name, "Fighter")[1], **changes)
+    exp = replace(exp, hirelings={**exp.hirelings, key: sheet.item()})
+    assert gs.save_expedition(CAMPAIGN, exp, {})
     return exp
 
 

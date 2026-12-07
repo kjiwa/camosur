@@ -1,3 +1,5 @@
+import re
+import uuid
 from dataclasses import replace
 
 import pytest
@@ -534,7 +536,19 @@ def holders(db, handle):
     rows = db.conn.execute(
         "SELECT pk, sk, body FROM items WHERE pk LIKE 'CAMPAIGN#%'"
     ).fetchall()
-    return [(r[0], r[1]) for r in rows if handle in f"{r[1]} {r[2]}"]
+    # A journal key ends in random hex, which can spell a handle.
+    return [
+        (pk, sk)
+        for pk, sk, body in rows
+        if handle in f"{re.sub('#[0-9a-f]{8}$', '', sk)} {body}"
+    ]
+
+
+def test_holders_ignores_the_random_end_of_a_journal_key(store, db, monkeypatch):
+    monkeypatch.setattr(uuid, "uuid4", lambda: uuid.UUID("0ada0000" + "0" * 24))
+    open_campaign(store)
+    campaign_store(store).add_journal(CAMPAIGN, 0.0, {"text": "quiet"})
+    assert holders(db, "ada") == []
 
 
 def seed_world(store, db):
@@ -961,3 +975,75 @@ def test_town_help_lines_stay_under_400_bytes_with_hire_and_dismiss(store):
     assert any("town hire" in line for line in lines)
     assert any("town dismiss" in line for line in lines)
     assert all(len(line.encode()) < 400 for line in lines)
+
+
+def test_town_hire_refuses_a_party_handle_as_a_name(store):
+    roster(store, "bob")
+    assert as_(store, "cy", "character new Dane Fighter Human")
+    as_(store, "bob", "expedition propose find the tower")
+    as_(store, "cy", "expedition join 1")
+    assert as_(store, "bob", "town hire CY Fighter") == ["the name CY is taken"]
+    assert hirelings(store) == {}
+
+
+@pytest.mark.parametrize(
+    "handle,name,taken",
+    [
+        ("cy", "bRAM", "bRAM"),  # character name equals a hireling's
+        ("bram", "Dane", "bram"),  # handle equals a hireling's
+        ("cy", "ADA", None),  # two players may share a character name
+        ("bob2", "Dane", None),
+    ],
+)
+def test_join_refuses_a_name_or_handle_a_hireling_holds(store, handle, name, taken):
+    party(store, "ada", "bob")
+    as_(store, "ada", "town hire Bram Fighter")
+    as_(store, handle, f"character new {name} Fighter Human")
+
+    (line,) = as_(store, handle, "expedition join 1")
+
+    seated = campaign_store(store).expedition(CAMPAIGN, "0001").party
+    if taken is None:
+        assert handle in seated
+    else:
+        assert line == f"the name {taken} is taken in expedition 0001"
+        assert seated == ("ada", "bob")
+
+
+@pytest.mark.parametrize(
+    "members,verbs",
+    [
+        (("ada", "bob"), ("town dismiss Zorin",)),
+        (("ada", "bob"), ("expedition leave",)),
+        (("ada", "bob"), ("start", "expedition leave")),
+        (("ada",), ("start", "expedition leave")),
+    ],
+)
+def test_forget_removes_a_hireling_name_after_the_hireling_is_gone(
+    store, db, members, verbs
+):
+    party(store, *members)
+    ask(store, "person add ada *!~ada@198.51.100.9")
+    as_(store, "ada", "town hire Zorin Fighter")
+    for verb in verbs:
+        if verb == "start":
+            assert run_dnd(store, CONFIG, LOCAL, "expedition start").lines
+            gs = campaign_store(store)
+            logged = expedition.add_log(gs.expedition(CAMPAIGN, "0001"), "Zorin hits")
+            assert gs.save_expedition(CAMPAIGN, logged, {})
+        else:
+            as_(store, "ada", verb)
+    discover_hex(
+        campaign_store(store),
+        CAMPAIGN,
+        1,
+        0,
+        {"terrain": "F", "notes": ["Zorin dug a well"]},
+    )
+    campaign_store(store).add_journal(
+        CAMPAIGN, 0.0, {"author": "Bob", "text": "Zorin sang"}
+    )
+
+    ask(store, "person rm ada")
+
+    assert holders(db, "Zorin") == []

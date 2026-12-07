@@ -143,10 +143,11 @@ def _proposed(ctx: Context, campaign: str) -> Expedition:
 
 
 def _names_in_use(ctx: Context, campaign: str, exp: Expedition) -> set[str]:
+    """Every name and handle that picks out a member of the expedition."""
     gs = campaign_store(ctx.store)
-    party = {gs.pc(campaign, h)["name"] for h in exp.party}
+    names = {gs.pc(campaign, h)["name"] for h in exp.party}
     hired = {item["name"] for item in exp.hirelings.values()}
-    return party | hired
+    return set(exp.party) | names | hired
 
 
 def _save_hiring(ctx: Context, campaign: str, exp: Expedition, paid: Character) -> None:

@@ -59,6 +59,21 @@ def test_the_message_holds_the_party_the_place_and_the_lines(persona):
     assert text.endswith("Lines to answer:\n<ada> I open the door")
 
 
+def test_a_hireling_is_marked_with_its_hirers_name_and_a_player_is_not(persona):
+    party = {"ada": pc(name="Ada"), "hire:1": pc(name="Bram", hirer="ada")}
+    board = make(pcs=party)
+    opening = context.build_opening(persona, board, "Oakby", [])
+    for _, (message,) in (build(board, persona), opening):
+        text = message["content"]
+        assert "- Bram, hireling of Ada, Human Fighter level 1, hp 12/12" in text
+        assert "- Ada, Human Fighter level 1, hp 12/12" in text
+
+
+def test_the_rules_have_the_gm_play_the_speakers_hirelings():
+    assert "for their hirelings, whom you play" in context.RULES
+    assert "Never decide what a player's character does." in context.RULES
+
+
 def test_a_hex_the_party_has_entered_shows_its_terrain_feature_and_notes(persona):
     item = {**hexmap.hex_item(7, 1, 0, "2026-11-23", "0001"), "stage": 1}
     item = {**item, "terrain": "F", "feature": "ruins", "notes": ["a cold spring"]}

@@ -1,12 +1,24 @@
 from dataclasses import replace
+from random import Random
 
 import pytest
 
-from brain.west_marches import characters, expedition, rules, town
-from brain.west_marches.characters import CharacterError, build
+from brain.tests.west_marches_support import CAMPAIGN, away, hire, open_campaign
+from brain.west_marches import (
+    characters,
+    encounters,
+    expedition,
+    rules,
+    table,
+    tools,
+    town,
+)
+from brain.west_marches.characters import Character, CharacterError, build
 from brain.west_marches.srd import SRD_DIR, Srd
+from brain.west_marches.store import campaign_store
 
 srd = Srd.load(SRD_DIR)
+NOW = 1_800_000_000.0
 
 
 def hirer(**changes):
@@ -135,3 +147,101 @@ def test_items_without_hirelings_or_hirer_still_load():
     sheet = build(srd, "Ada", "Human", "Fighter").item()
     del sheet["hirer"]
     assert characters.Character.from_item(sheet).hirer is None
+
+
+def hired_away(store, party=("ada",), **changes):
+    open_campaign(store)
+    return hire(store, away(store, NOW, party=party, xp=300), **changes)
+
+
+def at_table(store, exp, *speakers):
+    return table.load(store, CAMPAIGN, exp, Random(1), NOW, frozenset(speakers))
+
+
+def stored_hireling(store, exp):
+    saved = campaign_store(store).expedition(CAMPAIGN, exp.id)
+    return Character.from_item(saved.hirelings["hire:1"])
+
+
+def kill(store, handle):
+    gs = campaign_store(store)
+    dead = replace(Character.from_item(gs.pc(CAMPAIGN, handle)), status="dead")
+    gs.put_pc(CAMPAIGN, handle, dead.item())
+
+
+def test_load_seats_the_hireling_after_the_players(store):
+    exp = hired_away(store, party=("ada", "bob"))
+    assert list(at_table(store, exp).pcs) == ["ada", "bob", "hire:1"]
+
+
+def test_a_hireling_acts_only_when_its_hirer_speaks(store):
+    exp = hired_away(store, party=("ada", "bob"))
+    assert at_table(store, exp, "ada").actors == {"ada", "hire:1"}
+    assert at_table(store, exp, "bob").actors == {"bob"}
+
+
+def test_save_writes_the_hireling_into_the_expedition_and_not_as_a_pc(store):
+    t = at_table(store, hired_away(store), "ada")
+    hurt = replace(t.pcs["hire:1"], hp=1)
+    assert table.save(store, replace(t, pcs={**t.pcs, "hire:1": hurt}))
+    assert stored_hireling(store, t.expedition).hp == 1
+    assert list(campaign_store(store).campaign_pcs(CAMPAIGN)) == ["ada"]
+    assert campaign_store(store).expedition(CAMPAIGN, t.expedition.id).party == ("ada",)
+
+
+def test_bring_home_pays_a_hireling_half_a_share_of_coin_and_no_xp(store):
+    exp = hired_away(store)
+    exp = replace(exp, target=(1, 0), done=True, xp=100)
+    gs = campaign_store(store)
+    assert gs.save_expedition(CAMPAIGN, exp, {})
+    before = Character.from_item(gs.pc(CAMPAIGN, "ada"))
+
+    assert table.bring_home(store, CAMPAIGN, exp, NOW)
+
+    after = Character.from_item(gs.pc(CAMPAIGN, "ada"))
+    assert after.xp - before.xp == (100 + 200) * 2 // 3
+    assert after.money - before.money == 700 * 2 // 3 + 1
+    hireling = stored_hireling(store, exp)
+    assert (hireling.money, hireling.xp, hireling.level) == (700 // 3, 0, 1)
+    assert list(gs.campaign_pcs(CAMPAIGN)) == ["ada"]
+    assert gs.expedition(CAMPAIGN, exp.id).party == ("ada",)
+
+
+def test_a_hireling_alone_completes_no_contract(store):
+    exp = replace(hired_away(store), target=(1, 0), done=True, xp=100)
+    gs = campaign_store(store)
+    assert gs.save_expedition(CAMPAIGN, exp, {})
+    kill(store, "ada")
+
+    assert table.bring_home(store, CAMPAIGN, exp, NOW)
+
+    saved = gs.expedition(CAMPAIGN, exp.id)
+    assert (saved.done, saved.xp) == (False, 100)
+    assert stored_hireling(store, exp).money == 0
+
+
+def test_encounters_are_budgeted_for_living_hirelings_too(store, monkeypatch):
+    sizes = []
+
+    def fielded(srd_, ring, living, rng, kind=None):
+        sizes.append(living)
+        return "Goblin", 1
+
+    monkeypatch.setattr(encounters, "foes", fielded)
+    exp = replace(hired_away(store), hex=(1, 0))
+    tools.run(at_table(store, exp, "ada"), "encounter", {})
+    assert sizes == [2]
+
+
+def test_hireling_keys_are_not_reused_after_every_hireling_is_gone():
+    exp = expedition.hire(proposed("ada"), hired("Bram"), set())
+    exp = expedition.dismiss(exp, "ada", "Bram")
+    exp = expedition.hire(exp, hired("Cora"), set())
+    assert list(exp.hirelings) == ["hire:2"]
+    assert [v["name"] for v in exp.departed.values()] == ["Bram"]
+
+
+def test_items_without_departed_hirelings_still_load():
+    item = proposed("ada").item()
+    del item["departed"]
+    assert expedition.Expedition.from_item(item).departed == {}

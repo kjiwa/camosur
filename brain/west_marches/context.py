@@ -3,7 +3,7 @@
 No life notes or directives: the GM knows the party, the map and the expedition's own talk.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from brain import context, outbox
 from brain.limits import LIMITS
@@ -22,7 +22,7 @@ You are the game master of a West Marches table, running an expedition in this I
 - XP from defeated foes is pooled in the expedition pot and awarded only upon safe return to town; never narrate XP as gained or level-ups mid-expedition.
 - Code prints every roll, damage number and HP total to the players before your story. Always follow the tools with the story: what the characters see and what changed. State no numbers, and never ask a player to roll.
 - You describe the world. Never ask the players to describe a place or where a foe stands.
-- Act only for the players whose lines you are answering. Never decide what another player's character does. A dead or dying character does not act.
+- Act only for the players whose lines you are answering and for their hirelings, whom you play: each living hireling takes its turn through the same tools, briefly, serving its hirer. Never decide what a player's character does. A dead or dying character does not act.
 - Call the tools an action needs first, then answer once with what happened. Foes act on their turn with foe_attack.
 - A turn gives each character one action and one bonus action, and each foe its listed attacks once.
 - A stated attempt that could fail ("I try to jump across", a climb, sneaking past) is enough: call check at once with a DC you set, 10 easy, 15 moderate, 20 hard, then tell what happened. Do not ask how they go about it or offer options first.
@@ -68,7 +68,7 @@ def build_opening(
         f"Expedition {exp.id} just set out from {town_name}: {exp.goal}",
         _here(table),
         _contract(table),
-        "Party:\n" + "\n".join(_character(c) for c in table.pcs.values()),
+        _party(table),
         rumor_block,
         _opening_task(exp.target is not None, town_name),
     ]
@@ -98,7 +98,7 @@ def build(
         _here(table),
         _contract(table),
         _foes(table),
-        "Party:\n" + "\n".join(_character(c) for c in table.pcs.values()),
+        _party(table),
         _results(table),
         _done(done),
     ]
@@ -211,10 +211,15 @@ def _foes(table: Table) -> str:
     return "Foes standing here, in the fight now:\n" + "\n".join(lines)
 
 
-def _character(c: Character) -> str:
+def _party(table: Table) -> str:
+    return "Party:\n" + "\n".join(_character(c, table.pcs) for c in table.pcs.values())
+
+
+def _character(c: Character, pcs: Mapping[str, Character]) -> str:
     scores = " ".join(f"{k} {v}" for k, v in c.abilities.items())
+    hired = f"hireling of {pcs[c.hirer].name}, " if c.hirer else ""
     parts = [
-        f"{c.name}, {c.race} {c.class_} level {c.level}, "
+        f"{c.name}, {hired}{c.race} {c.class_} level {c.level}, "
         f"hp {c.hp}/{c.hp_max}, AC {c.ac}, {scores}"
     ]
     parts.append(f"hit dice {c.hit_dice}d{srd().classes[c.class_]['hit_die']}")

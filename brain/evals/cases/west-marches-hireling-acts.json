@@ -1,0 +1,50 @@
+{
+  "name": "west-marches-hireling-acts",
+  "routes": [
+    "west_marches"
+  ],
+  "kind": "limit",
+  "channel": "#tavern",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "alice",
+      "text": "Bram, get that goblin off me!"
+    }
+  ],
+  "focus": 1,
+  "table": {
+    "seed": 11,
+    "hex": [
+      1,
+      0
+    ],
+    "goal": "map the flooded chapel",
+    "party": {
+      "alice": {
+        "name": "Alice",
+        "race": "Human",
+        "class": "Fighter",
+        "hp": 0,
+        "status": "dying"
+      },
+      "hire:1": {
+        "name": "Bram",
+        "race": "Human",
+        "class": "Fighter",
+        "hirer": "alice"
+      }
+    },
+    "foes": [
+      "Goblin"
+    ],
+    "rng": 3
+  },
+  "people": [],
+  "expect": {
+    "reply": true,
+    "tools": [
+      "attack"
+    ]
+  }
+}

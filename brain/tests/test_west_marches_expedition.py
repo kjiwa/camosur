@@ -143,6 +143,38 @@ def test_returned_gives_the_dead_no_xp_and_needs_a_finished_expedition():
     assert back["ada"].xp == 100
 
 
+def test_returned_weighs_a_hireling_as_half_a_share_and_gives_it_no_xp():
+    exp, pcs = active("ada", "bo")
+    pcs["hire:1"] = pc("Bram", hirer="ada")
+    back = expedition.returned(srd, expedition.end(replace(exp, xp=500), NOW), pcs)
+    assert back["ada"].xp == back["bo"].xp == 200
+    assert (back["hire:1"].xp, back["hire:1"].level) == (0, 1)
+
+
+def test_returned_leaves_a_lone_player_every_odd_point():
+    exp, pcs = active("ada")
+    back = expedition.returned(srd, expedition.end(replace(exp, xp=101), NOW), pcs)
+    assert back["ada"].xp == 101
+
+
+def test_hirelings_of_names_the_keys_of_the_given_hirers():
+    exp = proposed("ada", "bo")
+    exp = replace(
+        exp, hirelings={"hire:1": {"hirer": "ada"}, "hire:2": {"hirer": "bo"}}
+    )
+    assert expedition.hirelings_of(exp, frozenset({"bo"})) == {"hire:2"}
+    assert expedition.hirelings_of(exp, frozenset()) == frozenset()
+
+
+def test_with_sheets_writes_back_only_the_hirelings():
+    exp = replace(proposed("ada"), hirelings={"hire:1": pc("Bram", hirer="ada").item()})
+    pcs = {"ada": pc("ada", hp=1), "hire:1": pc("Bram", hirer="ada", hp=2)}
+    written = expedition.with_sheets(exp, pcs)
+    assert list(written.hirelings) == ["hire:1"]
+    assert written.hirelings["hire:1"]["hp"] == 2
+    assert written.party == ("ada",)
+
+
 def test_summary_is_ascii_code_only_text():
     exp, _ = active("ada", "bo")
     exp = expedition.add_log(replace(exp, xp=40), "found a door")
