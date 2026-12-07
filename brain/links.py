@@ -13,10 +13,14 @@ PAGE_UNAVAILABLE = (
 )
 
 
-def issue(key: bytes, now: float, ttl_seconds: int) -> str:
-    """The sign-in token the status page checks: "<expiry>.<hex HMAC-SHA256 of the expiry>"."""
+def issue(key: bytes, now: float, ttl_seconds: int, scope: str = "") -> str:
+    """The token the status page checks: "<expiry>.<hex HMAC-SHA256 of the message>".
+
+    The message is "<scope>\\n<expiry>", or just "<expiry>" with an empty scope.
+    """
     expiry = str(int(now) + ttl_seconds)
-    return f"{expiry}.{hmac.new(key, expiry.encode(), 'sha256').hexdigest()}"
+    message = f"{scope}\n{expiry}" if scope else expiry
+    return f"{expiry}.{hmac.new(key, message.encode(), 'sha256').hexdigest()}"
 
 
 class Links:
@@ -27,13 +31,30 @@ class Links:
         """The sign-in link, `PAGE_UNAVAILABLE` if the key cannot be read, None without a page."""
         if self.page is None:
             return None
+        key = self._key()
+        if key is None:
+            return PAGE_UNAVAILABLE
+        token = issue(key, time.time(), TOKEN_TTL_SECONDS)
+        return f"page: {self.page.url}/signin#token={token}"
+
+    def review_page(self, run: str, ttl_seconds: int) -> str | None:
+        """The link to a review run's page, `PAGE_UNAVAILABLE` or None as `status_page`."""
+        if self.page is None:
+            return None
+        key = self._key()
+        if key is None:
+            return PAGE_UNAVAILABLE
+        token = issue(key, time.time(), ttl_seconds, scope=f"review/{run}")
+        return f"{self.page.url}/review/{run}?t={token}"
+
+    def _key(self) -> bytes | None:
+        """The signing key, None if it cannot be read."""
         from botocore.exceptions import BotoCoreError, ClientError
 
         try:
-            parameter = aws.client("ssm").get_parameter(
+            value = aws.client("ssm").get_parameter(
                 Name=self.page.parameter, WithDecryption=True
             )["Parameter"]["Value"]
         except (BotoCoreError, ClientError):
-            return PAGE_UNAVAILABLE
-        token = issue(parameter.strip().encode(), time.time(), TOKEN_TTL_SECONDS)
-        return f"page: {self.page.url}/signin#token={token}"
+            return None
+        return value.strip().encode()
