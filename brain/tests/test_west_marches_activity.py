@@ -297,7 +297,7 @@ def test_tick_in_hard_spend_posts_one_camp_line_a_day_and_marks_answered(
     west_marches_app.store.release_lock(PK, "test")
     feed.line(PK, BOB, "!dnd and I look around")
     WEST_MARCHES.tick(held(west_marches_app))
-    assert [i["text"] for i in outbox(db)] == [west_marches_app.persona.camp[0]]
+    assert [i["text"] for i in outbox(db)].count(west_marches_app.persona.camp[0]) == 1
     assert west_marches_app.store.pk_state(PK)["answered"] > last["sk"]
 
 
@@ -560,3 +560,32 @@ def test_the_timeout_notice_is_queued_without_the_attendance_delay(
     assert item["text"].startswith("Expedition 0001 timed out")
     assert item["text"].endswith("; !dnd status shows how it went.")
     assert outbox_epoch(item["sk"]) - opened.now == pytest.approx(0, abs=1e-3)
+
+
+@pytest.mark.parametrize(
+    ("line", "pipeline"),
+    [
+        ("!dnd go e", True),
+        ("!dnd flee", True),
+        ("!dnd explore", True),
+        ("!dnd attack goblin-9", True),
+        ("!dnd short rest", True),
+        ("!dnd rest", True),
+        ("!dnd death save", True),
+        ("!dnd status", False),
+        ("!dnd expedition list", False),
+        ("!dnd help", False),
+    ],
+)
+def test_a_play_line_from_the_party_routes_by_registry_section(
+    west_marches_app, feed, clock, monkeypatch, line, pipeline
+):
+    start(west_marches_app, clock)
+    seen = []
+    monkeypatch.setattr(
+        gm, "turn", lambda session, heard, step=0: seen.extend(heard) or step
+    )
+
+    deliver(west_marches_app, feed.line(PK, ALICE, line))
+
+    assert bool(seen) is pipeline

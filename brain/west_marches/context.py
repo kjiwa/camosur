@@ -91,7 +91,7 @@ def build(
     done: Sequence[str] = (),
 ) -> tuple[str, list[dict]]:
     """`heard` are the lines being answered, `talk` the expedition's own recent lines,
-    `done` the result lines code printed this turn before the GM plays."""
+    `done` the result lines of what code did this turn, with their asides."""
     system = _system(persona, self_nick)
     exp = table.expedition
     head = [

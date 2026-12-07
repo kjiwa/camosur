@@ -1,9 +1,10 @@
-"""Turns played by command: a player's action, then the round it closes.
+"""Turns in a fight: a player's action, then the round it closes.
 
 A round ends once every living player has had a turn, or when one takes a second turn
 before then. Each hireling then attacks the first standing foe with its weapon, and each
-foe makes its attacks on a living member of the party picked at random. A death save is
-the turn of whoever rolls it. A command that cannot be played changes nothing.
+foe makes its attacks on a living member of the party picked at random. A command is a
+turn, and so is free text the GM plays. A death save is the turn of whoever rolls it,
+and saving again ends the round. A command that cannot be played changes nothing.
 """
 
 from dataclasses import replace
@@ -40,18 +41,37 @@ def had_turn(board: Table) -> frozenset[str]:
 
 def turn_saves(board: Table) -> Played:
     """The death saves still due this round; while foes stand each is its roller's turn."""
-    after, calls = death_saves(replace(board, death_saved=had_turn(board)))
+    rolled = board.death_saved | had_turn(board)
+    after, calls = death_saves(replace(board, death_saved=rolled))
     if after.expedition.foes:
         after = _marked(after, tuple(f"{TURN}{c.args['pc']}" for c in calls))
     return after, calls
 
 
+def _for(board: Table, handles: frozenset[str]) -> Table:
+    """The table with `handles` and their hirelings as its actors."""
+    hired = {k for k, c in board.pcs.items() if c.hirer in handles}
+    return replace(board, actors=handles | hired)
+
+
+def _unspent(board: Table, handles: frozenset[str]) -> Table:
+    acted = {k: v for k, v in board.acted.items() if k[0] not in handles}
+    return replace(board, acted=acted)
+
+
 def take_turn(board: Table, handle: str, act: Act) -> Played:
     """The player's turn by command. Outside a fight it is the action alone."""
-    standing = board.pcs[handle].status == ALIVE
-    again = standing and handle in had_turn(board)
-    saving = board.pcs[handle].status == DYING and handle not in had_turn(board)
-    if not saving:
+    mine = frozenset((handle,))
+    after, calls = _turn(_for(_unspent(board, mine), mine), handle, act)
+    return replace(after, actors=board.actors), calls
+
+
+def _turn(board: Table, handle: str, act: Act) -> Played:
+    status = board.pcs[handle].status
+    taken = handle in had_turn(board)
+    saving = status == DYING and act.tool == "death_save"
+    again = taken and (status == ALIVE or saving)
+    if not (saving or (status == DYING and not taken)):
         refused = _refusal(board, handle, act, again)
         if refused:
             return board, refused
@@ -60,12 +80,49 @@ def take_turn(board: Table, handle: str, act: Act) -> Played:
         board, calls = _end_round(board)
     fighting = bool(board.expedition.foes)
     board, saved = turn_saves(board)
-    board, acted = _perform(_bonus_spent(board, handle), handle, act)
+    acted: list[Call] = []
+    if not (saving and any(c.args["pc"] == handle for c in saved)):
+        board, acted = _perform(_bonus_spent(board, handle), handle, act)
     calls += saved + acted
     if not fighting:
         return board, calls
-    board, ended = _close_turn(board, handle)
+    board, ended = _close_turn(board, _used(board, handle))
     return board, calls + ended
+
+
+def begin_free(board: Table, speakers: frozenset[str]) -> Played:
+    """Before the GM plays the speakers' free text: a living one's second turn closes
+    the round first, and the dying save."""
+    board = _for(board, speakers)
+    calls: list[Call] = []
+    if any(board.pcs[k].status == ALIVE for k in speakers & had_turn(board)):
+        board, calls = _end_round(board)
+    board, saved = turn_saves(board)
+    board = _unspent(board, speakers)
+    for handle in speakers:
+        board = _bonus_spent(board, handle)
+    return board, calls + saved
+
+
+def end_free(board: Table, speakers: frozenset[str], fighting: bool) -> Played:
+    """After the GM's turn: in a fight it was each living speaker's."""
+    if not fighting or board.ending:
+        return board, []
+    marks = tuple(
+        mark
+        for handle in sorted(speakers)
+        if board.pcs[handle].status == ALIVE
+        for mark in (f"{TURN}{handle}", *_used(board, handle))
+    )
+    return _close_turn(board, marks)
+
+
+def pass_by(board: Table, speakers: frozenset[str]) -> Played:
+    """Free text that no GM plays: the dying still save, and the round goes on when no
+    player is left standing."""
+    after, saved = turn_saves(_for(board, speakers))
+    after, ended = carry_on(after)
+    return replace(after, actors=board.actors), saved + ended
 
 
 def _bonus_spent(board: Table, handle: str) -> Table:
@@ -105,9 +162,13 @@ def _unmarked(board: Table) -> Table:
     return replace(board, expedition=replace(board.expedition, spent=spent))
 
 
-def _close_turn(board: Table, handle: str) -> Played:
+def _used(board: Table, handle: str) -> tuple[str, ...]:
+    """The round's marks for what the character has spent."""
     used = ((TURN, tools.ACTION), (BONUSED, tools.BONUS))
-    marks = tuple(f"{m}{handle}" for m, kind in used if board.acted.get((handle, kind)))
+    return tuple(f"{m}{handle}" for m, kind in used if board.acted.get((handle, kind)))
+
+
+def _close_turn(board: Table, marks: tuple[str, ...]) -> Played:
     board = _marked(board, marks)
     if not board.expedition.foes:
         return _unmarked(board), []
@@ -117,9 +178,9 @@ def _close_turn(board: Table, handle: str) -> Played:
 
 
 def _end_round(board: Table) -> Played:
-    board = replace(board, acted={})
-    board, hired = _hirelings_attack(board)
-    board, foes = _foes_attack(board)
+    board = replace(board, acted={}, death_saved=frozenset())
+    board, hired = _hirelings_attack(replace(board, hirelings_turn=True))
+    board, foes = _foes_attack(replace(board, hirelings_turn=False))
     return _unmarked(replace(board, acted={})), hired + foes
 
 

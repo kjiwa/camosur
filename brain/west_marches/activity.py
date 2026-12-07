@@ -5,13 +5,13 @@ from collections.abc import Callable
 
 from brain import LOG, identity
 from brain.activity import CommandSpec
-from brain.commands.registry import CommandError, CommandRegistry
+from brain.commands.registry import CommandRegistry
 from brain.lines import HUMAN_KINDS, sk_of
 from brain.store import Store
 from brain.turn.marks import mark_answered
 from brain.turn.people import resolve
 from brain.turn.session import Heard, Session
-from brain.west_marches import expedition, gm, guide, post, table, typed
+from brain.west_marches import expedition, gm, guide, post, table
 from brain.west_marches.commands import (
     DND_PREFIX,
     DND_REGISTRY,
@@ -39,28 +39,16 @@ def _is_dnd_command(session: Session, heard: Heard, body: str) -> bool:
         return True
     register_channel_commands()
     head = body.split(None, 1)[0].lower()
-    in_play = DND_REGISTRY.sections.get(head) == PLAY
-    if in_play and not session.app.config.offline:
-        return not _for_the_gm(session, heard, body)
+    if DND_REGISTRY.sections.get(head) == PLAY:
+        return not _in_the_party(session, heard)
     return head == "help" or DND_REGISTRY.has_noun(head)
 
 
-def _for_the_gm(session: Session, heard: Heard, body: str) -> bool:
-    """True when a party member's line opens like a play command but is free text."""
+def _in_the_party(session: Session, heard: Heard) -> bool:
+    """True when the sender is on the active expedition, whose turn plays the line."""
     campaign = campaign_store(session.store).campaign_at(session.pk)
     exp = gm.active(session.store, campaign) if campaign else None
-    sender = _sender_handle(session, heard)
-    if exp is None or sender not in exp.party:
-        return False
-    actors = frozenset((sender,))
-    board = table.load(
-        session.store, campaign, exp, session.app.rng, session.now, actors
-    )
-    try:
-        typed.parse(board, sender, body)
-    except (CommandError, typed.WordsError):
-        return True
-    return False
+    return exp is not None and _sender_handle(session, heard) in exp.party
 
 
 def _sender_handle(session: Session, heard: Heard) -> str | None:

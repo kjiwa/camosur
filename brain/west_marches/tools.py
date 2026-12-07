@@ -181,6 +181,12 @@ def _actor(table: Table, args: dict, states=(ALIVE,)) -> tuple[str, Character]:
     return handle, character
 
 
+def _not_yet(table: Table, character: Character) -> None:
+    """In a fight a hireling acts when the round ends, which code plays."""
+    if character.hirer and table.expedition.foes and not table.hirelings_turn:
+        raise ToolError(f"{character.name} fights when the round ends")
+
+
 def _foe(table: Table, foe_id: str) -> dict:
     foes = table.expedition.foes
     for foe in foes:
@@ -397,6 +403,7 @@ def _foe_ac(foe: dict) -> int:
 )
 def _attack(table: Table, args: dict) -> tuple[Table, str]:
     handle, character = _actor(table, args)
+    _not_yet(table, character)
     foe = _foe(table, _text(args, "foe"))
     weapon = _named(_text(args, "weapon"), srd().equipment["weapons"], "weapon")
     table = _take_attack(table, handle, character)
@@ -466,6 +473,7 @@ def _spell_damage(table: Table, spell: dict, result: rules.Cast, foes: list[dict
 )
 def _cast(table: Table, args: dict) -> tuple[Table, str]:
     handle, character = _actor(table, args)
+    _not_yet(table, character)
     name = _named(_text(args, "spell"), character.spells, "spell")
     spell = srd().spells[name]
     if "pool" in spell:
