@@ -81,14 +81,3 @@ def test_invoke_access_denied_is_a_proxy_error_not_denied():
         llm.converse(ROUTE, "s", [{"role": "user", "content": "x"}])
     assert not isinstance(raised.value, llm.Denied)
     assert raised.value.response["Error"]["Code"] == "ProxyError"
-
-
-def test_invoke_model_sends_the_action_and_decodes_the_body():
-    fake = FakeLambda({"body": "eyJpbWFnZXMiOlsiWVdKaiJdfQ==", "contentType": "a/b"})
-    got = ProxyClient(fake, "fn").invoke_model(modelId="m1", body="{}")
-    assert got == {"body": b'{"images":["YWJj"]}', "contentType": "a/b"}
-    assert json.loads(fake.calls[0]["Payload"]) == {
-        "action": "invoke_model",
-        "modelId": "m1",
-        "body": "{}",
-    }

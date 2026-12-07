@@ -11,6 +11,7 @@ from brain.app import EXAMPLE_PERSONA
 from brain.rhythm import PRIOR
 from brain.store import Store
 from brain.tests.test_config import RAW
+from camosur import irc
 from relay.config import Config, NetworkConfig, Timing
 from relay.store import Store as RelayStore
 from relay.supervisor import Relay, Seams
@@ -323,6 +324,17 @@ def test_an_s3_out_publishes_the_status_document_as_json(out, key, monkeypatch):
     assert call["ContentType"] == "application/json"
 
 
+def test_a_directory_out_gets_the_status_document(tmp_path, monkeypatch):
+    config = aws_config()
+    config.out = str(tmp_path)
+    seen, _, _ = load_with(monkeypatch, config)
+    document = {"as_of": "x", "sections": {}}
+
+    seen["publish_status"](document)
+
+    assert json.loads((tmp_path / "status" / "sections.json").read_text()) == document
+
+
 def test_the_relay_ships_its_logs_and_sends_site_up(tmp_path, monkeypatch):
     recorder = Recorder()
     shipped = []
@@ -510,6 +522,37 @@ def test_check_without_a_config_resolves_the_defaults(tmp_path, monkeypatch, cap
     assert runner.main(["check"]) == 0
 
     out = capsys.readouterr().out
-    assert "out = camosur" in out
+    assert "out = camosur-out" in out
     assert "url = http://127.0.0.1:8000" in out
     assert "review = -" in out
+
+
+@pytest.mark.parametrize(("tls", "port"), [("true", 6697), ("false", 6667)])
+def test_check_prints_the_port_the_relay_dials(
+    tls, port, tmp_path, monkeypatch, capsys
+):
+    dialled = []
+
+    async def opened(host, family, fingerprint=None, port=irc.PORT):
+        dialled.append(port)
+
+    async def opened_plain(host, family, port=irc.PLAIN_PORT):
+        dialled.append(port)
+
+    monkeypatch.setattr("camosur.irc.open_tls", opened)
+    monkeypatch.setattr("camosur.irc.open_plain", opened_plain)
+    monkeypatch.setenv("COLUMNS", "140")
+    path = tmp_path / "camosur.toml"
+    path.write_text(
+        '[routes]\nbanter = "anthropic:claude-haiku-4-5"\n'
+        "[networks.efnet]\n"
+        f'servers = [{{ host = "irc.example.org", tls = {tls} }}]\n'
+    )
+    spec = runner.load(path)
+    relay, _ = runner.load_relay(spec, Db(), asyncio.Event())
+
+    asyncio.run(relay.open_pinned(spec.relay.networks["efnet"], "irc.example.org"))
+    assert runner.main(["check", "--config", str(path)]) == 0
+
+    assert dialled == [port]
+    assert f"irc.example.org:{port} " in capsys.readouterr().out

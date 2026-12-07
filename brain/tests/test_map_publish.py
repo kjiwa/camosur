@@ -24,7 +24,7 @@ def test_filesystem_publisher_writes_atomically_and_blocks_traversal(tmp_path):
         "efnet/west",
         {
             "map.html": (b"<h1>ok</h1>", "text/html"),
-            "tiles/P.webp": (b"img", "image/webp"),
+            "art/P.webp": (b"img", "image/webp"),
         },
     )
 
@@ -32,12 +32,12 @@ def test_filesystem_publisher_writes_atomically_and_blocks_traversal(tmp_path):
         tmp_path / "map" / "efnet" / "west" / "map.html"
     ).read_bytes() == b"<h1>ok</h1>"
     assert (
-        tmp_path / "map" / "efnet" / "west" / "tiles" / "P.webp"
+        tmp_path / "map" / "efnet" / "west" / "art" / "P.webp"
     ).read_bytes() == b"img"
 
-    with pytest.raises(ValueError, match="invalid map path"):
+    with pytest.raises(ValueError, match="invalid store path"):
         pub("../escape", {"map.html": (b"x", "text/html")})
-    with pytest.raises(ValueError, match="invalid map path"):
+    with pytest.raises(ValueError, match="invalid store path"):
         pub("efnet/west", {"../evil.html": (b"x", "text/html")})
 
 
@@ -48,16 +48,15 @@ def test_filesystem_publisher_writes_atomically_and_blocks_traversal(tmp_path):
         ("s3://maps-bucket/custom/", "custom/map/efnet/west/map.html"),
     ],
 )
-def test_s3_publisher_puts_under_the_map_prefix_of_out(out, key):
+def test_s3_publisher_puts_under_the_map_prefix_of_out(out, key, monkeypatch):
     calls = []
 
     class FakeS3:
         def put_object(self, **kwargs):
             calls.append(kwargs)
 
-    pub = map_publisher(
-        _base_config(out), client_factory=lambda service, **kwargs: FakeS3()
-    )
+    monkeypatch.setattr("shared.aws.client", lambda service, **kwargs: FakeS3())
+    pub = map_publisher(_base_config(out))
     pub("efnet/west", {"map.html": (b"<html>", "text/html; charset=utf-8")})
 
     assert calls == [
@@ -71,17 +70,15 @@ def test_s3_publisher_puts_under_the_map_prefix_of_out(out, key):
     ]
 
 
-def test_s3_publisher_caches_only_non_html_objects():
+def test_s3_publisher_caches_only_non_html_objects(monkeypatch):
     calls = []
 
     class FakeS3:
         def put_object(self, **kwargs):
             calls.append(kwargs)
 
-    pub = map_publisher(
-        _base_config("s3://b"),
-        client_factory=lambda service, **kwargs: FakeS3(),
-    )
+    monkeypatch.setattr("shared.aws.client", lambda service, **kwargs: FakeS3())
+    pub = map_publisher(_base_config("s3://b"))
     pub(
         "efnet/west",
         {

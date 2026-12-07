@@ -8,13 +8,16 @@ One config schema. A `.toml` or `.json` file is read the same way everywhere, ev
 - Breaking: `camosur run --relay` and `--brain`, and the `relay.json`/`brain.json` fallback, are removed. Pass `--config camosur.json`.
 - Breaking: `[routes]` entries are `"provider:model"` or `{ model, input_usd_per_mtok, output_usd_per_mtok, max_context_tokens }`. `model_id` is renamed `model`; `speaks` and `max_output_tokens` are removed and follow the route name (`review`: 600 output tokens). Only `banter`, `guard`, `reflection`, `west_marches` and `review` are accepted; the middle three use `banter` unless set. `--model` sets `banter` only.
 - Breaking: `status.url` is `[pages] url`; `status.parameter` is `[pages] key = "ssm:<name>"`; `status.bucket`, `review.bucket` and `map.bucket`/`map.prefix`/`map.directory` are the one `out`, a directory or `s3://bucket/prefix`, holding `status/`, `map/` and `review/`.
-- Breaking: `[map]` is removed (`url`, `style`, `directory`, `bucket`, `prefix`, `endpoint_url`, `region`, `image_model`, `usd_per_image`), and with it generated map tiles. For an S3-compatible store set `AWS_ENDPOINT_URL_S3`. Maps are always published under `out`, by default the `camosur` directory beside the database.
+- Breaking: `[map]` is removed (`url`, `style`, `directory`, `bucket`, `prefix`, `endpoint_url`, `region`, `image_model`, `usd_per_image`), and with it generated map tiles. For an S3-compatible store set `AWS_ENDPOINT_URL_S3`. Maps are always published under `out`, by default `<database name>-out` beside the database (`camosur.db` gives `camosur-out`).
 - Breaking: `bedrock_region` is `[aws] region` (default `AWS_REGION`, `AWS_DEFAULT_REGION`, then the AWS profile), `bedrock_function` is `[aws] converse_function`, `weather_function` and `log_group` move under `[aws]`.
 - Breaking: `owner_handle` is `[owner] handle`; `[owner] accounts` is new.
 - Breaking: `reflection.enabled` is removed; reflection always runs.
 - Breaking: a `version` key is no longer read.
 - `family` is also a top-level key, the default of every network.
-- Breaking for code that imports camosur: `Config.load` (relay and brain), `runner.config.load_toml` (use `load`), `brain.config.StatusPage` and `MapConfig`, `brain.detect.routes_for_model`, `brain.guard.MAX_OUTPUT_TOKENS` and `brain.west_marches.tiles` are removed.
+- Breaking for code that imports camosur: `Config.load` (relay and brain), `runner.config.load_toml` (use `load`), `brain.config.StatusPage` and `MapConfig`, `brain.detect.routes_for_model`, `brain.guard.MAX_OUTPUT_TOKENS` and `brain.west_marches.tiles` are removed, as are `brain.budget.call_fixed`, `ProxyClient.invoke_model`, `brain.review.artifact.write` and the `tiles` argument of `brain.west_marches.mapsvg.render`.
+- A directory `out` holds what an `s3://` one does: `status/sections.json`, `map/` and `review/`. The brain imports review runs from it, publishes the review page there and takes answers from `review/answers/`.
+- Breaking: `camosur review --out` takes the same value as `out` and writes `review/<run>/artifact.json` under it. Drop a trailing `/review` from it.
+- A `tls = false` server without a port is dialled on 6667, not 6697.
 
 ## 0.12.1
 

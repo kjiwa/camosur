@@ -4,7 +4,6 @@ import json
 import random
 import time
 from collections import Counter
-from pathlib import Path
 from typing import NamedTuple
 
 from brain.context import MAX_EVENTS
@@ -200,13 +199,10 @@ def run_date(run: str) -> str:
     return run[:10]
 
 
+def object_key(run: str) -> str:
+    """Where the run's artifact sits under `out`."""
+    return f"{PREFIX}{run}/{OBJECT}"
+
+
 def report_key(run: str) -> str:
     return f"{PREFIX}{run}/{REPORT}"
-
-
-def write(out: str, document: dict) -> Path:
-    """Writes `document` to <out>/<run>/artifact.json and returns that path."""
-    path = Path(out) / document["run"] / OBJECT
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render(document))
-    return path

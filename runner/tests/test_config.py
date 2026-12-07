@@ -2,6 +2,7 @@ import json
 import re
 import socket
 import tomllib
+from pathlib import Path
 
 import pytest
 
@@ -304,7 +305,7 @@ def test_the_example_config_shows_the_defaults():
     }
     assert Review(**review) == Review()
     assert raw["pages"]["listen"] == Pages.listen
-    assert raw["out"] == runner_config.DEFAULT_OUT
+    assert raw["out"] == runner_config.default_out(runner_config.DEFAULT_DB)
     assert raw["db"] == runner_config.DEFAULT_DB
     assert raw["disclosure_note"] == runner_config.DEFAULT_DISCLOSURE_NOTE
     assert tuple(raw["ignore_prefixes"]) == DEFAULT_IGNORE_PREFIXES
@@ -398,7 +399,7 @@ def test_out_defaults_beside_the_database_and_pages_follow(tmp_path):
         None,
         OFFLINE._replace(db=str(tmp_path / "state" / "c.db")),
     )
-    assert spec.brain.out == str(tmp_path / "state" / "camosur")
+    assert spec.brain.out == str(tmp_path / "state" / "c-out")
     assert spec.brain.pages.url == "http://127.0.0.1:8000"
 
 
@@ -449,3 +450,13 @@ def test_owner_and_top_level_family_reach_a_single_network(tmp_path):
         ("ada",),
     )
     assert spec.relay.networks["efnet"].family == socket.AF_INET6
+
+
+@pytest.mark.parametrize(
+    ("db", "out"),
+    [("camosur.db", "camosur-out"), ("state/wren.sqlite3", "state/wren-out")],
+)
+def test_the_default_out_is_never_a_package_of_a_clone(db, out):
+    spec = runner_config.load(None, OFFLINE._replace(db=db))
+    assert spec.brain.out == out
+    assert not (Path(__file__).parents[2] / spec.brain.out / "__init__.py").exists()

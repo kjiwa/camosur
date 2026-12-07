@@ -24,6 +24,10 @@ def default_sasl_password_env(network: str) -> str:
     return f"CAMOSUR_SASL_PASSWORD_{network.upper().replace('-', '_')}"
 
 
+def default_port(tls: bool) -> int:
+    return irc.PORT if tls else irc.PLAIN_PORT
+
+
 def normalize_fingerprint(value: str) -> str:
     normalized = value.replace(":", "").lower()
     if not FINGERPRINT.fullmatch(normalized):
@@ -76,6 +80,12 @@ class NetworkConfig:
     botlist_commands: tuple[str, ...] | None = None
     sasl_username: str = ""
     sasl_password_env: str = ""
+
+    def uses_tls(self, host: str) -> bool:
+        return self.tls.get(host, True)
+
+    def port(self, host: str) -> int:
+        return self.ports.get(host, default_port(self.uses_tls(host)))
 
     def sasl_credentials(
         self, env: Mapping[str, str] | None = None

@@ -32,14 +32,12 @@ FEATURE_GLYPHS = {
 
 @dataclass(frozen=True)
 class Hex:
-    index: int
     coord: tuple[int, int]
     fill: str
     badge: str
     label: str
     feature: str | None = None
     cleared: bool = False
-    tile_href: str | None = None
     is_town: bool = False
 
 
@@ -79,29 +77,10 @@ def _use(target: str, x: float, y: float) -> str:
     return _fill("map-use.svg", id=target, x=f"{x:.1f}", y=f"{y:.1f}")
 
 
-def _tile(href: str, clip_id: str, points: str, cx: float, cy: float) -> str:
-    half_w = sqrt(3) / 2.0 * HEX_RADIUS
-    return _fill(
-        "map-tile.svg",
-        href=escape(href),
-        x=f"{cx - half_w:.1f}",
-        y=f"{cy - HEX_RADIUS:.1f}",
-        width=f"{half_w * 2:.1f}",
-        height=f"{HEX_RADIUS * 2:.1f}",
-        clip=clip_id,
-        points=points,
-    )
-
-
-def _art(cell: Hex, points: str, cx: float, cy: float) -> tuple[str, str]:
-    """What fills the hex, as the clip path it needs and the markup."""
-    if cell.tile_href:
-        clip_id = f"hex-clip-{cell.index}"
-        clip = _fill("map-clip.svg", id=clip_id, points=points)
-        return clip, _tile(cell.tile_href, clip_id, points, cx, cy)
+def _art(cell: Hex, cx: float, cy: float) -> str:
     if cell.is_town:
-        return "", _use("map-town-house", cx, cy)
-    return "", _use(f"map-terrain-{cell.badge}", cx, cy)
+        return _use("map-town-house", cx, cy)
+    return _use(f"map-terrain-{cell.badge}", cx, cy)
 
 
 def _badge(badge: str, cx: float, cy: float) -> str:
@@ -141,22 +120,20 @@ def _label(label: str, cx: float, cy: float) -> str:
     )
 
 
-def _render_hex(cell: Hex) -> tuple[str, str]:
+def _render_hex(cell: Hex) -> str:
     q, r = cell.coord
     cx, cy = _hex_center(q, r)
     points = _points_attr(_hex_points(cx, cy))
-    clip, art = _art(cell, points, cx, cy)
-    markup = _fill(
+    return _fill(
         "map-hex.svg",
         coord=f"{q},{r}",
         points=points,
         fill=cell.fill,
-        art=art,
+        art=_art(cell, cx, cy),
         badge=_badge(cell.badge, cx, cy),
         tag=_tag(cell.feature, cell.cleared, cx, cy) if cell.feature else "",
         label=_label(cell.label, cx, cy),
     )
-    return clip, markup
 
 
 def _render_party(q: int, r: int) -> str:
@@ -182,7 +159,6 @@ def render(
     hexes: dict[tuple[int, int], dict],
     party: tuple[int, int] | None,
     town: str,
-    tiles: dict[str, str] | None = None,
 ) -> str:
     """Render explored hexes, town at (0,0), and optional party marker as standalone SVG."""
     coords: set[tuple[int, int]] = {TOWN_HEX, *hexes.keys()}
@@ -202,47 +178,32 @@ def render(
     width = max(xs) - min(xs) + VIEWBOX_PAD * 2
     height = max(ys) - min(ys) + VIEWBOX_PAD * 2
 
-    tile_map = tiles or {}
-
     # Always draw town at (0,0)
-    cells = [
-        Hex(
-            0,
-            TOWN_HEX,
-            fill="--sp-town",
-            badge="T",
-            label=town[:10],
-            tile_href=tile_map.get("town"),
-            is_town=True,
-        )
-    ]
+    cells = [Hex(TOWN_HEX, fill="--sp-town", badge="T", label=town[:10], is_town=True)]
 
-    for idx, coord in enumerate(sorted(hexes), start=1):
+    for coord in sorted(hexes):
         if coord == TOWN_HEX:
             continue
         item = hexes[coord]
         code, feature = drawn_hex(item)
         cells.append(
             Hex(
-                idx,
                 coord,
                 fill=f"--sp-terrain-{code}",
                 badge=code,
                 label=f"{coord[0]},{coord[1]}",
                 feature=feature,
                 cleared=sites.cleared(item),
-                tile_href=tile_map.get(code),
             )
         )
 
-    clips, markup = zip(*(_render_hex(cell) for cell in cells), strict=True)
     glyphs = _fill("map-defs.svg", party_radius=PARTY_R, party_stroke=PARTY_STROKE)
     return _fill(
         "map.svg",
         viewbox=f"{min_x:.1f} {min_y:.1f} {width:.1f} {height:.1f}",
         town=escape(town),
         style=_svg_style(),
-        defs="\n".join((glyphs, *filter(None, clips))),
-        hexes="\n".join(markup),
+        defs=glyphs,
+        hexes="\n".join(_render_hex(cell) for cell in cells),
         party="" if party is None else _render_party(*party),
     )

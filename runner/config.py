@@ -20,10 +20,9 @@ from brain.config import Config as BrainConfig
 from brain.config import Route
 from brain.llm import split_model
 from brain.persona import Persona
-from camosur import irc
 from camosur.irc import casefold
 from relay.config import Config as RelayConfig
-from relay.config import address_family, normalize_fingerprint
+from relay.config import address_family, default_port, normalize_fingerprint
 from runner import schema
 from shared.config import ConfigError
 from shared.keys import SCHEDULE_KEY, chan_pk, check_network
@@ -32,7 +31,6 @@ from shared.sqlite import Db
 EXAMPLE_CONFIG = Path(__file__).parent / "camosur.example.toml"
 DEFAULT_CONFIG = "camosur.toml"
 DEFAULT_DB = "camosur.db"
-DEFAULT_OUT = "camosur"
 DEFAULT_DISCLOSURE = "on"
 DEFAULT_DISCLOSURE_NOTE = "AI bot - https://camosur.com"
 DEFAULT_FAMILY = "any"
@@ -160,6 +158,12 @@ def local_timezone() -> str:
     return "UTC"
 
 
+def default_out(db_path: str) -> str:
+    """`<db stem>-out` beside the database, a name no package of a clone has."""
+    db = Path(db_path)
+    return str(db.with_name(f"{db.stem}-out"))
+
+
 def resolve_persona_path(explicit: str | Path | None, base_dir: Path) -> Path:
     if explicit is not None:
         return Path(explicit)
@@ -188,7 +192,7 @@ def parse_irc_url(url: str) -> ParsedUrl:
     if not parts.hostname:
         raise ValueError(f"missing IRC host in {url!r}")
     use_tls = parts.scheme == "ircs"
-    port = parts.port or (irc.PORT if use_tls else irc.PLAIN_PORT)
+    port = parts.port or default_port(use_tls)
     raw_query = parts.query
     raw_chan = parts.fragment
     if "?" in raw_chan and not raw_query:
@@ -305,7 +309,7 @@ def _parse_server(entry: str | dict) -> dict:
         host, sep, raw_port = entry.rpartition(":")
         if sep and raw_port.isdigit():
             server = {"host": host, "port": int(raw_port)}
-    if not 0 < server.get("port", irc.PORT) < 65536:
+    if "port" in server and not 0 < server["port"] < 65536:
         raise ValueError(f"server {server['host']}: port must be 1-65535")
     return server
 
@@ -371,7 +375,7 @@ def _brain_settings(raw: Mapping, db_path: str, options: Options) -> dict:
         **_present(raw, BRAIN_KEYS),
         "routes": _routes(raw.get("routes", {}), options.model, options.probes),
         "aws": aws,
-        "out": raw.get("out") or str(Path(db_path).parent / DEFAULT_OUT),
+        "out": raw.get("out") or default_out(db_path),
     }
 
 

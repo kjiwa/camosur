@@ -25,7 +25,6 @@ from shared.keys import (
 EXPEDITION_PREFIX = "EXP#"
 HEX_PREFIX = "HEX#"
 JOURNAL_PREFIX = "JOURNAL#"
-TILES_TRIED = "TILES_TRIED"
 
 
 def _channel_meta_pk(channel: str) -> str:
@@ -267,26 +266,6 @@ class CampaignStore(Base):
             ]
             if notes != item.get("notes", []):
                 self.put_hex(campaign, q, r, {**item, "notes": notes})
-
-    def tile(self, campaign: str, name: str) -> dict | None:
-        return self.db.get(campaign_pk(campaign), f"TILE#{name}")
-
-    def tile_tried(self, campaign: str) -> float:
-        """When a tile was last attempted, 0 for never."""
-        item = self.db.get(campaign_pk(campaign), TILES_TRIED)
-        return float(item["at"]) if item else 0.0
-
-    def put_tile_tried(self, campaign: str, at: float) -> None:
-        self.db.put(campaign_pk(campaign), TILES_TRIED, {"at": at})
-
-    def put_tile(
-        self, campaign: str, name: str, data_b64: str, content_type: str
-    ) -> None:
-        self.db.put(
-            campaign_pk(campaign),
-            f"TILE#{name}",
-            {"data": data_b64, "content_type": content_type},
-        )
 
 
 def campaign_store(store: Store) -> CampaignStore:

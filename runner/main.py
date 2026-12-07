@@ -49,8 +49,9 @@ from runner.review import (
     review_source,
 )
 from runner.review import write as write_review
+from runner.store import open_store
 from shared import aws
-from shared.config import ConfigError, s3_target
+from shared.config import ConfigError
 from shared.sqlite import Db
 
 SIDES = ("relay", "brain")
@@ -79,7 +80,9 @@ def parse(argv: list[str]) -> argparse.Namespace:
     )
     review_parser.add_argument("--db", required=True, help="restored camosur.db")
     review_parser.add_argument(
-        "--out", required=True, help="directory for the run, or s3://bucket/prefix"
+        "--out",
+        required=True,
+        help="the config's out: a directory or s3://bucket/prefix",
     )
     review_parser.add_argument(
         "--since", default="24h", help="window: 30m, 24h or 7d (default 24h)"
@@ -201,19 +204,12 @@ def metric(config: BrainConfig, name: str) -> Callable[..., None]:
 
 
 def status_publisher(config: BrainConfig) -> Callable[[dict], None]:
-    target = s3_target(config.out)
-    if target is None:
+    if not config.out:
         return ignore
-    bucket, prefix = target
-    client = aws_client(config, "s3")
+    store = open_store(config.out, config.aws.region)
 
     def publish(document: dict) -> None:
-        client.put_object(
-            Bucket=bucket,
-            Key=f"{prefix}{STATUS_OBJECT}",
-            Body=json.dumps(document).encode(),
-            ContentType="application/json",
-        )
+        store.put(STATUS_OBJECT, json.dumps(document).encode(), "application/json")
 
     return publish
 

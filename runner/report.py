@@ -4,7 +4,6 @@ import textwrap
 from collections.abc import Iterator
 
 from brain.config import CHATTINESS_NAMES, ROUTE_SHAPES, Route
-from camosur import irc
 from relay.config import FAMILIES, NetworkConfig
 from runner.config import RunSpec
 
@@ -44,9 +43,7 @@ def _route(route: Route | None) -> str:
 
 
 def _server(net: NetworkConfig, host: str) -> str:
-    # The defaults `relay.supervisor` connects with.
-    tls = net.tls.get(host, True)
-    text = f"{host}:{net.ports.get(host, irc.PORT)} {'tls' if tls else 'plain'}"
+    text = f"{host}:{net.port(host)} {'tls' if net.uses_tls(host) else 'plain'}"
     pinned = net.fingerprints.get(host)
     return f"{text} pinned {pinned}" if pinned else text
 

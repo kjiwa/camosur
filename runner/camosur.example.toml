@@ -6,9 +6,9 @@
 # Persona file, relative to this one. Default: persona.toml beside it, else the built-in.
 #persona = "persona.toml"
 #db = "camosur.db"
-# Published status, map and review files: a directory (default: camosur beside db) or
-# s3://bucket/prefix.
-#out = "camosur"
+# Published status, map and review files: a directory (default: <db name>-out beside db)
+# or s3://bucket/prefix.
+#out = "camosur-out"
 # Default: the machine's zone.
 #timezone = "UTC"
 # "on" appends disclosure_note to the realname; "auto" only for a model vendor whose terms

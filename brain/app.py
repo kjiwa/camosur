@@ -18,17 +18,17 @@ EXAMPLE_PERSONA = Path(__file__).parent / "persona.example.toml"
 
 
 def no_reviews(after: str) -> list[dict]:
-    """The source of a deployment whose `out` holds no runs to import."""
+    """The source of a deployment without an `out`."""
     return []
 
 
 def no_history() -> list[dict]:
-    """The history of a deployment whose `out` holds no runs to import."""
+    """The history of a deployment without an `out`."""
     return []
 
 
 def no_answers() -> list[tuple[str, object]]:
-    """The answers of a deployment whose `out` holds no runs to import."""
+    """The answers of a deployment without an `out`."""
     return []
 
 

@@ -93,16 +93,6 @@ def test_every_use_target_is_defined_inside_the_map():
     assert set(_targets(svg)) <= set(_by_id(svg))
 
 
-def test_render_with_tiles_embeds_clip_paths_and_images():
-    hexes = {(1, 0): {"q": 1, "r": 0, "terrain": "F", "feature": None, "stage": 0}}
-    tiles = {"F": "tiles/F.webp", "town": "tiles/town.webp"}
-    svg = mapsvg.render(hexes, None, "Ashford", tiles=tiles)
-    ET.fromstring(svg)
-    assert "<clipPath" in svg
-    assert 'href="tiles/F.webp"' in svg
-    assert 'href="tiles/town.webp"' in svg
-
-
 def test_the_party_marker_covers_neither_the_terrain_badge_nor_the_feature_tag():
     reach = mapsvg.PARTY_R + mapsvg.PARTY_STROKE / 2
     top = mapsvg.PARTY_DY - reach
@@ -112,7 +102,6 @@ def test_the_party_marker_covers_neither_the_terrain_badge_nor_the_feature_tag()
 
 
 def test_attribute_values_with_quotes_stay_well_formed():
-    town, href = """The "Gilded" Wren's Rest""", 'tiles/a"b.webp'
-    root = ET.fromstring(mapsvg.render({}, None, town, tiles={"town": href}))
+    town = """The "Gilded" Wren's Rest"""
+    root = ET.fromstring(mapsvg.render({}, None, town))
     assert root.get("aria-label") == f"Hex map of {town}"
-    assert root.find(".//{http://www.w3.org/2000/svg}image").get("href") == href
