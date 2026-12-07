@@ -8,6 +8,7 @@ import pytest
 
 from brain.tests.commands_support import CONFIG
 from brain.tests.west_marches_support import discover_hex
+from brain.web import assets as web
 from brain.west_marches import (
     assets,
     emblems,
@@ -325,15 +326,17 @@ def test_page_is_self_contained(combat):
     html = page.render_page(combat)
     assert not re.search(r"""(src|href)=["']https?:""", html)
     assert "<link" not in html
+    assert web.text("base.css") in html
     assert assets.text("page.css") in html
     assert assets.text("page.js") in html
     assert "http-equiv" not in html
 
 
 def test_assets_hold_no_python_templating():
-    for path in assets.ASSETS.iterdir():
-        assert "{{" not in assets.text(path.name), path.name
-        assert "{%" not in assets.text(path.name), path.name
+    for module in (assets, web):
+        for path in module.ASSETS.iterdir():
+            assert "{{" not in module.text(path.name), path.name
+            assert "{%" not in module.text(path.name), path.name
 
 
 def test_wheel_ships_the_assets():
@@ -429,7 +432,7 @@ def _contrast(c1: str, c2: str) -> float:
 
 
 THEMES = {
-    theme: {name: pair[index] for name, pair in assets.palette().items()}
+    theme: {name: pair[index] for name, pair in web.palette().items()}
     for index, theme in enumerate(("light", "dark"))
 }
 TEXT = (

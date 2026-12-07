@@ -22,12 +22,16 @@ class Calls:
     def __init__(self):
         self.ticks = 0
         self.reflections = 0
+        self.reviews = 0
         self.release = threading.Event()
         self.block = False
         self.sections = {"presence": {"title": "Presence", "rows": []}}
 
     def tick(self, app):
         self.ticks += 1
+
+    def review(self, app):
+        self.reviews += 1
 
     def reflect(self, app):
         self.reflections += 1
@@ -40,6 +44,7 @@ def calls(monkeypatch):
     calls = Calls()
     monkeypatch.setattr(worker, "tick", calls.tick)
     monkeypatch.setattr(worker, "reflect", calls.reflect)
+    monkeypatch.setattr(worker.inbox, "step", calls.review)
     monkeypatch.setattr(
         worker.statuspage,
         "build",
@@ -76,6 +81,31 @@ def test_ticks_at_start_and_after_300_seconds_of_wall_clock(calls):
     clock.now += 1
     w.step()
     assert calls.ticks == 2
+
+
+def test_reviews_are_imported_on_each_tick_not_each_pass(calls):
+    app, db, clock = make()
+    app.store.update_runtime({"reflected_night": "2026-11-20"})
+    w = worker.Worker(app, db)
+    w.step()
+    w.step()
+    assert calls.reviews == 1
+    clock.now += TICK_SECONDS
+    w.step()
+    assert calls.reviews == 2
+
+
+def test_a_failing_review_import_does_not_stop_the_pass(monkeypatch, calls):
+    app, db, _ = make()
+    app.store.update_runtime({"reflected_night": "2026-11-20"})
+
+    def boom(app):
+        raise RuntimeError("s3 down")
+
+    monkeypatch.setattr(worker.inbox, "step", boom)
+    worker.Worker(app, db).step()
+    assert calls.ticks == 1
+    assert app.published
 
 
 def test_runs_one_reflection_for_a_due_slot_and_not_again_once_recorded(calls):

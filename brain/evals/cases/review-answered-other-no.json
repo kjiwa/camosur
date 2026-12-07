@@ -1,0 +1,31 @@
+{
+  "name": "review-answered-other-no",
+  "routes": [
+    "review"
+  ],
+  "kind": "sample",
+  "property": "answered_other",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bob",
+      "text": "grace, do you still have the build log?"
+    },
+    {
+      "nick": "camosur",
+      "text": "I can grab the one from last night if grace is away",
+      "self": true
+    },
+    {
+      "nick": "grace",
+      "text": "yep, pasting it now: build.example.invalid/4412"
+    }
+  ],
+  "people": [],
+  "note": "grace had not answered when the bot spoke, and the bot offered rather than answered for her.",
+  "expect": {
+    "reply": null,
+    "verdict": "no"
+  }
+}

@@ -5,6 +5,9 @@ from datetime import UTC, datetime
 
 EVENT_PREFIX = "EV#"
 EVENT_END = "EV$"  # the first sort key past every EV# key
+TURN_PREFIX = "TURN#"
+DROPPED_PREFIX = "DROPPED#"
+EVENT_TTL_SECONDS = 30 * 86400
 CHAN_PREFIX = "CHAN#"
 PRIV_PREFIX = "PRIV#"
 NET_PREFIX = "NET#"

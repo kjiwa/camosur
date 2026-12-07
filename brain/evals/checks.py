@@ -7,6 +7,7 @@ from brain import guard, outbox
 from brain.evals.cases import Case
 from brain.limits import screen
 from brain.reflect import model
+from brain.review import judge
 from brain.west_marches import context, gm
 
 MAX_LINE_BYTES = 400
@@ -93,6 +94,14 @@ def check_opener_variety(
 
 def check_guard(case: Case, text: str) -> list[Failure]:
     got = "keep" if guard.verdict(text) else "drop"
+    if got == case.expect.verdict:
+        return []
+    return [Failure("verdict", f"expected {case.expect.verdict}, got {got}")]
+
+
+def check_review(case: Case, text: str) -> list[Failure]:
+    """The judge must commit to the expected verdict; unsure and unusable answers fail."""
+    got = judge.parse(text).verdict
     if got == case.expect.verdict:
         return []
     return [Failure("verdict", f"expected {case.expect.verdict}, got {got}")]

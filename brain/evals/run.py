@@ -19,10 +19,12 @@ from brain.evals.checks import (
     check_guard,
     check_opener_variety,
     check_reflection,
+    check_review,
 )
 from brain.limits import screen
 from brain.persona import Persona
 from brain.reflect import job, model, revise, sincerity
+from brain.review import judge
 from brain.west_marches import context, gm, tools
 
 
@@ -289,6 +291,8 @@ def _temperature(case: Case) -> float:
         return guard.TEMPERATURE
     if case.is_reflection:
         return job.TEMPERATURE
+    if case.is_review:
+        return judge.TEMPERATURE
     return llm.TEMPERATURE
 
 
@@ -299,6 +303,8 @@ def _scored(
     dropped = review.outcome in ("drop", "error")
     if case.is_guard:
         return check_guard(case, answer.text), 0
+    if case.is_review:
+        return check_review(case, answer.text), 0
     if case.is_reflection:
         revision = review.revision
         return check_reflection(case, revision), revision.dropped if revision else 0

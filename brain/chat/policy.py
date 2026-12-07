@@ -12,7 +12,7 @@ from brain.chat.attendance import (
     landed,
     summon,
 )
-from brain.chat.log import Turn, log_turn
+from brain.chat.log import Turn, record_turn
 from brain.chat.marks import CAUGHT_UP, done
 from brain.chat.reply import answer
 from brain.chat.rules import Decision, Situation, decide
@@ -49,7 +49,19 @@ def respond(session: Session, heard: list[Heard]) -> None:
     situation = situate(session, heard)
     turn = act(session, heard, decide(situation))
     kind = "dm" if session.is_dm else "channel"
-    log_turn(kind, len(heard), situation.addressed, turn, situation.others)
+    record_turn(
+        session,
+        kind,
+        len(heard),
+        situation.addressed,
+        turn,
+        situation.others,
+        newest_sk(heard),
+    )
+
+
+def newest_sk(heard: list[Heard]) -> str:
+    return sk_of(heard[-1].event) if heard else ""
 
 
 def situate(session: Session, heard: list[Heard]) -> Situation:

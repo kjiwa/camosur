@@ -162,3 +162,48 @@ def test_channel_calendars_and_timezone_commands(store):
     assert ask(store, "channel timezone #den Mars/Olympus", config=cfg)[0].startswith(
         'unknown timezone "Mars/Olympus"'
     )
+
+
+def levels(store):
+    return {i["name"]: i for i in store.channel_items()}
+
+
+def test_channel_set_pins_the_channel_and_keeps_an_owner_move(store):
+    store.put_channel("efnet", "#den", {"joined": True, "chattiness": 3})
+
+    ask(store, "channel set #den 4")
+
+    assert levels(store)["#den"]["pinned"] is True
+    (move,) = store.knobs()
+    assert (move["source"], move["old"], move["new"]) == ("owner", 3, 4)
+    assert move["channel"] == "#den"
+
+
+def test_channel_set_to_the_level_it_has_keeps_no_move_but_still_pins(store):
+    store.put_channel("efnet", "#den", {"joined": True, "chattiness": 3})
+
+    ask(store, "channel set #den normal")
+
+    assert store.knobs() == []
+    assert levels(store)["#den"]["pinned"] is True
+
+
+def test_channel_set_auto_unpins_and_leaves_the_level(store):
+    store.put_channel(
+        "efnet", "#den", {"joined": True, "chattiness": 4, "pinned": True}
+    )
+
+    got = ask(store, "channel set #den auto")
+
+    assert got == ["#den unpinned; the review may tune it again (chattiness 4 chatty)"]
+    assert "pinned" not in levels(store)["#den"]
+    assert levels(store)["#den"]["chattiness"] == 4
+    assert store.knobs() == []
+
+
+def test_channel_list_shows_a_pinned_channel(store):
+    store.put_channel(
+        "efnet", "#den", {"joined": True, "chattiness": 4, "pinned": True}
+    )
+
+    assert "pinned" in ask(store, "channel list")[0]

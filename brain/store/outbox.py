@@ -2,7 +2,7 @@
 
 from brain.store.base import Base
 from brain.transport import fold as casefold
-from shared.keys import OUTBOX, SELF, iso
+from shared.keys import DROPPED_PREFIX, OUTBOX, SELF, iso
 
 DROPPED_TTL_SECONDS = 7 * 86400
 
@@ -28,10 +28,12 @@ class Outbox(Base):
         now = self.clock()
         self.db.put(
             SELF,
-            f"DROPPED#{iso(now)}#{drop_id}",
+            f"{DROPPED_PREFIX}{iso(now)}#{drop_id}",
             {"text": "\n".join(lines), "expires": int(now) + DROPPED_TTL_SECONDS},
         )
 
     def dropped_count(self, since_iso: str) -> int:
         """How many dropped drafts were kept at or after `since_iso`."""
-        return len(self.db.between(SELF, f"DROPPED#{since_iso}", "DROPPED#~"))
+        return len(
+            self.db.between(SELF, f"{DROPPED_PREFIX}{since_iso}", f"{DROPPED_PREFIX}~")
+        )

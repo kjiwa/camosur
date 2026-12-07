@@ -2,6 +2,7 @@
 
 Usage:
   camosur init [--dir .] [--force]
+  camosur review --db PATH --out DIR|s3://BUCKET/PREFIX [--since 24h] [--samples 3] [--config camosur.toml]
   camosur run [url ...] [--config camosur.toml] [--persona PATH] [--model PROVIDER:MODEL] [--nick NICK] [--fingerprint SHA256] [--only relay|brain] [--db camosur.db] [--relay relay.json] [--brain brain.json]
 Logs carry counts and states, never message text or masks.
 """
@@ -10,14 +11,19 @@ import argparse
 import asyncio
 import json
 import logging
+import random
 import signal
+import sqlite3
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 from brain import activities, identity, llm, worker
 from brain.app import App, build, ignore
 from brain.config import Config as BrainConfig
+from brain.review import artifact, judge
+from brain.review.load import open_db, parse_since, read
 from brain.store import Store as BrainStore
 from relay.config import Config as RelayConfig
 from relay.store import Store as RelayStore
@@ -32,6 +38,8 @@ from runner.config import (
     seed_startup,
 )
 from runner.maps import map_publisher
+from runner.review import review_source, write_report
+from runner.review import write as write_review
 from shared import aws
 from shared.sqlite import Db
 
@@ -53,6 +61,25 @@ def parse(argv: list[str]) -> argparse.Namespace:
     init_parser.add_argument("--dir", default=".", help="target directory (default .)")
     init_parser.add_argument(
         "--force", action="store_true", help="overwrite existing files"
+    )
+
+    review_parser = commands.add_parser(
+        "review", help="measure a restored database and write the review artifact"
+    )
+    review_parser.add_argument("--db", required=True, help="restored camosur.db")
+    review_parser.add_argument(
+        "--out", required=True, help="directory for the run, or s3://bucket/prefix"
+    )
+    review_parser.add_argument(
+        "--since", default="24h", help="window: 30m, 24h or 7d (default 24h)"
+    )
+    review_parser.add_argument(
+        "--samples", type=int, default=3, help="random bot turns per channel"
+    )
+    review_parser.add_argument(
+        "--config",
+        default=None,
+        help="camosur.toml whose [routes.review] names the judge (default: no judge)",
     )
 
     run_parser = commands.add_parser("run", help="run the relay, the brain or both")
@@ -191,6 +218,7 @@ def load_app(
         publish_status=status_publisher(config),
         persona_path=persona_path,
         publish_map=map_publisher(config),
+        fetch_reviews=review_source(config),
         weather_proxy=weather_proxy(config),
     )
     return app, shipper
@@ -317,8 +345,61 @@ async def serve(options: argparse.Namespace) -> int:
             shipper.close()
 
 
+def review(options: argparse.Namespace) -> int:
+    until = time.time()
+    try:
+        since = until - parse_since(options.since).total_seconds()
+        db = open_db(options.db)
+        windows, drops = read(db, since, until)
+    except (ValueError, OSError, sqlite3.Error) as err:
+        print(f"error: {err}; restore a copy with litestream first", file=sys.stderr)
+        return 1
+    document = artifact.build(
+        windows,
+        drops,
+        run=artifact.run_id(until),
+        since=since,
+        until=until,
+        rng=random.Random(),
+        samples=options.samples,
+    )
+    try:
+        brain = load_toml(options.config).brain if options.config else None
+    except (ValueError, OSError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+    if brain and judge.ROUTE in brain.routes:
+        document = judged(document, brain, BrainStore(db).answers())
+    print(write_review(options.out, document))
+    print(write_report(options.out, document))
+    return 0
+
+
+def judged(document: dict, config: BrainConfig, answers: list[dict]) -> dict:
+    """`document` with the review route's ruling on its findings, calibrated against the
+    owner's past `answers`."""
+    llm.use(chat_model(config))
+    route = config.routes[judge.ROUTE]
+    verdicts = judge.rule_all(
+        route,
+        document["findings"],
+        max_calls=config.review.max_calls,
+        per_minute=config.review.requests_per_minute,
+    )
+    return artifact.judged(
+        document,
+        verdicts,
+        model_id=route.model_id,
+        answers=answers,
+        trust=config.review.trust,
+        checks_per_day=config.review.checks_per_day,
+    )
+
+
 def main(argv: list[str]) -> int:
     options = parse(argv)
+    if options.command == "review":
+        return review(options)
     if options.command == "init":
         try:
             cfg, persona = init_dir(Path(options.dir), force=options.force)

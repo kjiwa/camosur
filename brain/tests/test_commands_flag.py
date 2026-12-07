@@ -35,7 +35,7 @@ def test_flag_bookmarks_newest_line_and_lists_and_removes(store):
         "flagged #tavern at 19:05 as 1: too terse"
     ]
     assert ask(store, "flag list", at(19, 6)) == [
-        "1: #tavern 2026-11-24 19:05 -- too terse"
+        "1: #tavern 2026-11-24 19:05 [owner] -- too terse"
     ]
     saved = store.flag(1)
     assert saved["anchor_sk"] == sk2

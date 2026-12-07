@@ -42,6 +42,17 @@ DEFAULT_IGNORE_PREFIXES: tuple[str, ...] = ("!", ".")
 DEFAULT_LINK_TITLES = True
 SLAP_KEYS = frozenset({"trout_chance", "cooldown_seconds"})
 REFLECTION_KEYS = frozenset({"enabled", "at", "lookback_hours", "max_events"})
+REVIEW_KEYS = frozenset(
+    {
+        "checks_per_day",
+        "trust",
+        "max_calls",
+        "requests_per_minute",
+        "bucket",
+        "chattiness_floor",
+        "chattiness_ceiling",
+    }
+)
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
@@ -182,6 +193,80 @@ def _load_reflection(raw: dict) -> Reflection:
         lookback_hours=float(lookback),
         max_events=max_events,
     )
+
+
+@dataclass(frozen=True)
+class Review:
+    """Operator knobs of the review job, set in tfvars."""
+
+    # Owner answers asked for per day.
+    checks_per_day: int = 3
+    # Agreement with the owner at which a property's yes verdicts save themselves.
+    trust: float = 0.9
+    # Judge calls per run, a cost cap.
+    max_calls: int = 30
+    # Sonnet 4.6's quota on this account (RPM).
+    requests_per_minute: int = 10
+    # The private bucket whose `review/` prefix holds the runs; empty turns the import off.
+    bucket: str = ""
+    # The lowest level the review may tune a channel to.
+    chattiness_floor: int = _CHATTINESS_BY_NAME["quiet"]
+    # The highest level the review may tune a channel to.
+    chattiness_ceiling: int = _CHATTINESS_BY_NAME["lively"]
+
+
+def _positive_int(section: dict, key: str, default: int) -> int:
+    value = section.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"review.{key} must be a positive integer")
+    return value
+
+
+def _load_review(raw: dict) -> Review:
+    section = raw.get("review")
+    if section is None:
+        return Review()
+    if not isinstance(section, dict):
+        raise ValueError("review must be an object")
+    unknown = sorted(set(section) - REVIEW_KEYS)
+    if unknown:
+        raise ValueError(f"review has unknown keys: {', '.join(unknown)}")
+    checks = section.get("checks_per_day", Review.checks_per_day)
+    if isinstance(checks, bool) or not isinstance(checks, int) or checks < 0:
+        raise ValueError("review.checks_per_day must be a non-negative integer")
+    trust = section.get("trust", Review.trust)
+    if (
+        isinstance(trust, bool)
+        or not isinstance(trust, int | float)
+        or not 0.0 < float(trust) <= 1.0
+    ):
+        raise ValueError("review.trust must be a number above 0.0 and at most 1.0")
+    bucket = section.get("bucket", Review.bucket)
+    if not isinstance(bucket, str):
+        raise ValueError("review.bucket must be a string")
+    floor = _review_level(section, "chattiness_floor", Review.chattiness_floor)
+    ceiling = _review_level(section, "chattiness_ceiling", Review.chattiness_ceiling)
+    if floor > ceiling:
+        raise ValueError("review.chattiness_floor must not exceed chattiness_ceiling")
+    return Review(
+        checks_per_day=checks,
+        trust=float(trust),
+        max_calls=_positive_int(section, "max_calls", Review.max_calls),
+        requests_per_minute=_positive_int(
+            section, "requests_per_minute", Review.requests_per_minute
+        ),
+        bucket=bucket,
+        chattiness_floor=floor,
+        chattiness_ceiling=ceiling,
+    )
+
+
+def _review_level(section: dict, key: str, default: int) -> int:
+    try:
+        return parse_chattiness(section.get(key, default))
+    except ValueError:
+        names = ", ".join(CHATTINESS_NAMES)
+        raise ValueError(f"review.{key} must be one of {names}") from None
 
 
 def _load_chattiness(raw: dict, label: str) -> int | None:
@@ -344,6 +429,7 @@ class Config:
     ignore_prefixes: tuple[str, ...] = DEFAULT_IGNORE_PREFIXES
     slap: Slap = field(default_factory=Slap)
     reflection: Reflection = field(default_factory=Reflection)
+    review: Review = field(default_factory=Review)
     default_chattiness: int = DEFAULT_CHATTINESS
     link_titles: bool = DEFAULT_LINK_TITLES
     calendars: tuple[str, ...] = ()
@@ -438,6 +524,7 @@ class Config:
             ),
             slap=_load_slap(raw),
             reflection=reflection,
+            review=_load_review(raw),
             default_chattiness=(
                 DEFAULT_CHATTINESS if default_chattiness is None else default_chattiness
             ),

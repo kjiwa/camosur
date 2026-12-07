@@ -2,7 +2,7 @@
 
 from brain import LOG, context
 from brain.chat import chattiness
-from brain.chat.log import Turn, log_turn
+from brain.chat.log import Turn, record_turn
 from brain.chat.marks import CAUGHT_UP, mark_session
 from brain.chat.policy import missed, room_question
 from brain.chat.reply import PENDING_LINES, converse
@@ -23,7 +23,14 @@ def catch_up(session: Session) -> None:
     focus = burst(lines, index)
     level = chattiness.level(session.chattiness)
     base = level.question if room_question(session, focus[-1]) else level.chime
-    log_turn("catchup", len(focus), 0, _roll(session, focus, base * value))
+    record_turn(
+        session,
+        "catchup",
+        len(focus),
+        0,
+        _roll(session, focus, base * value),
+        anchor_sk=focus[-1]["sk"],
+    )
 
 
 def score(age: float, lines_after: int, halves: CatchUp) -> float:

@@ -56,7 +56,7 @@ def _draft(
     return _screen_lines(drafted)
 
 
-def _same_text(text: str) -> str:
+def same_text(text: str) -> str:
     return " ".join(text.casefold().split())
 
 
@@ -68,10 +68,10 @@ def _unsaid(
     if not output.fresh:
         return lines
     shown = scene.transcript[-context.MAX_EVENTS :]
-    said = {_same_text(e["text"]) for e in shown if e.get("self")}
+    said = {same_text(e["text"]) for e in shown if e.get("self")}
     kept: list[outbox.Line] = []
     for line in lines:
-        if _same_text(line.text) in said:
+        if same_text(line.text) in said:
             LOG.info("screen drop reason=repeat")
         else:
             kept.append(line)

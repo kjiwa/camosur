@@ -1,8 +1,17 @@
 """The campaign page: one self-contained HTML file built from a public snapshot."""
 
 from dataclasses import dataclass
-from html import escape
 
+from brain.web import assets as web
+from brain.web.components import card as _card
+from brain.web.components import code as _code
+from brain.web.components import empty as _empty
+from brain.web.components import entries as _entries
+from brain.web.components import esc as _e
+from brain.web.components import fill as _web_fill
+from brain.web.components import stat as _stat
+from brain.web.components import stats as _stats
+from brain.web.components import theme_toggle
 from brain.west_marches import assets, mapsvg, sites
 from brain.west_marches.emblems import emblem
 from brain.west_marches.hexmap import TERRAIN, TERRAIN_NAMES
@@ -91,49 +100,6 @@ class Snapshot:
 
 def _fill(name: str, /, **values: object) -> str:
     return assets.template(name).substitute(values)
-
-
-def _e(text: object) -> str:
-    return escape(str(text))
-
-
-def _code(command: str) -> str:
-    return _fill("code.html", command=_e(command))
-
-
-def _empty(sentence: str) -> str:
-    return _fill("empty.html", sentence=_e(sentence))
-
-
-def _stat(label: str, value: str, wide: bool = False) -> str:
-    name = "stat-wide.html" if wide else "stat.html"
-    return _fill(name, label=_e(label), value=value)
-
-
-def _stats(*items: str) -> str:
-    return _fill("stats.html", items="".join(items))
-
-
-def _entry(item: str) -> str:
-    return _fill("entry.html", item=item)
-
-
-def _entries(items: list[str]) -> str:
-    return _fill("entries.html", rows="".join(_entry(item) for item in items))
-
-
-def _card(title: str, body: str, classes: str = "") -> str:
-    return _fill(
-        "card.html",
-        classes=classes,
-        slug=_e(_slug(title)),
-        title=_e(title),
-        body=body,
-    )
-
-
-def _slug(title: str) -> str:
-    return "card-" + title.lower().replace(" ", "-")
 
 
 def _hp(hp: int, hp_max: int) -> str:
@@ -326,6 +292,7 @@ def _head(snapshot: Snapshot) -> str:
         noun="hex" if snapshot.explored == 1 else "hexes",
         status=_code("!dnd status"),
         board=_code("!dnd board"),
+        toggle=theme_toggle(),
     )
 
 
@@ -341,16 +308,17 @@ def render_page(snapshot: Snapshot) -> str:
             _past(snapshot.past),
         )
     )
-    theme_light, theme_dark = assets.palette()["surface"]
-    page = _fill(
+    theme_light, theme_dark = web.palette()["surface"]
+    page = _web_fill(
         "page.html",
         theme_light=theme_light,
         theme_dark=theme_dark,
         title=_e(f"{snapshot.campaign}: {snapshot.town}"),
-        style=assets.text("tokens.css") + assets.text("page.css"),
+        style=web.text("tokens.css") + web.text("base.css") + assets.text("page.css"),
         sprite=assets.text("emblems.svg"),
         head=_head(snapshot),
         cards=cards,
-        script=assets.text("page.js"),
+        foot="",
+        script=web.text("theme.js") + assets.text("page.js"),
     )
     return f"{page}\n"

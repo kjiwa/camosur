@@ -1,0 +1,86 @@
+.spark {
+  display: block;
+  width: 100%;
+  height: var(--sp-spark-h);
+  overflow: visible;
+}
+.spark polyline {
+  fill: none;
+  stroke: var(--sp-secondary);
+  stroke-width: var(--sp-spark-stroke);
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.spark line {
+  stroke: var(--sp-border);
+  stroke-width: var(--sp-rule);
+  vector-effect: non-scaling-stroke;
+}
+.band {
+  display: block;
+  width: 100%;
+  height: var(--sp-band-h);
+  overflow: visible;
+}
+.band-track {
+  stroke: var(--sp-border);
+  stroke-width: var(--sp-rule);
+  vector-effect: non-scaling-stroke;
+}
+.band-range {
+  fill: none;
+  stroke: var(--sp-muted);
+  stroke-width: var(--sp-rule);
+  vector-effect: non-scaling-stroke;
+}
+.band-mark {
+  fill: var(--sp-secondary);
+}
+.excerpt {
+  display: grid;
+  gap: var(--sp-space-1);
+  margin: 0;
+  padding: var(--sp-space-3);
+  border-radius: var(--sp-radius-sm);
+  background: var(--sp-code-bg);
+  font-size: var(--sp-text-sm);
+  list-style: none;
+}
+.excerpt .flagged {
+  font-weight: var(--sp-weight-strong);
+}
+.flag-note {
+  color: var(--sp-muted);
+}
+.data summary {
+  min-height: var(--sp-touch-min);
+  padding: var(--sp-space-3) 0;
+  font-size: var(--sp-text-sm);
+  font-weight: var(--sp-weight-strong);
+  cursor: pointer;
+}
+.table-wrap {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--sp-text-sm);
+}
+caption {
+  padding-bottom: var(--sp-space-2);
+  color: var(--sp-muted);
+  text-align: left;
+}
+th, td {
+  padding: var(--sp-space-1) var(--sp-space-2);
+  border-bottom: var(--sp-rule) solid var(--sp-border);
+  text-align: left;
+}
+footer {
+  margin-top: var(--sp-space-4);
+}
+.caption + .entries {
+  margin-top: var(--sp-space-3);
+}

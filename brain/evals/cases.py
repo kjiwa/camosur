@@ -14,6 +14,8 @@ from brain.chat.opener import least_recent_interests
 from brain.lines import SELF, any_names, audience
 from brain.persona import Persona
 from brain.reflect import model, prompts
+from brain.review import judge
+from brain.review.properties import ABOUT
 from brain.rhythm import PRIOR
 from brain.transport import display_name as nick_of
 from brain.west_marches import characters, expedition, guide, hexmap, table, tools
@@ -30,7 +32,7 @@ CUES = {
 }
 FOCUSLESS_CUES = ("opener", "farewell")
 GUARD_CUES = {"west_marches": guard.WEST_MARCHES, "farewell": guard.FAREWELL}
-ROUTES = ("banter", "west_marches", "guard", "reflection")
+ROUTES = ("banter", "west_marches", "guard", "reflection", "review")
 TODAY = date(2026, 11, 21)
 GAME_NOW = datetime.combine(TODAY, time(21, 30), UTC).timestamp()
 PRESENCE = context.presence_note(datetime.combine(TODAY, time(21, 30)))
@@ -94,6 +96,7 @@ class Case:
     room_note: str = ""
     recent_openers: tuple[str, ...] = ()
     turns: int = 1
+    property_name: str = ""
 
     @property
     def is_west_marches(self) -> bool:
@@ -108,8 +111,12 @@ class Case:
         return "reflection" in self.routes
 
     @property
+    def is_review(self) -> bool:
+        return "review" in self.routes
+
+    @property
     def speaks(self) -> bool:
-        return not (self.is_guard or self.is_reflection)
+        return not (self.is_guard or self.is_reflection or self.is_review)
 
 
 def load_all(directories: Sequence[Path] = (CASES_DIR,)) -> list[Case]:
@@ -127,6 +134,8 @@ def _check_names(raw: dict) -> None:
     unknown = sorted(set(raw["routes"]) - set(ROUTES))
     if unknown:
         raise ValueError(f"{raw['name']}: unknown route {', '.join(unknown)}")
+    if "review" in raw["routes"] and raw.get("property") not in ABOUT:
+        raise ValueError(f"{raw['name']}: unknown property {raw.get('property')}")
     cues = GUARD_CUES if "guard" in raw["routes"] else CUES
     if raw.get("cue") is not None and raw["cue"] not in cues:
         raise ValueError(f"{raw['name']}: unknown cue {raw['cue']}")
@@ -164,6 +173,7 @@ def _load(path: Path) -> Case:
         room_note=raw.get("room_note", ""),
         recent_openers=tuple(raw.get("recent_openers", ())),
         turns=raw.get("turns", 1),
+        property_name=raw.get("property", ""),
         expect=Expect(
             reply=expect["reply"],
             match=_patterns(expect.get("match", ())),
@@ -301,7 +311,7 @@ def _heard(case: Case, focus: list[dict]) -> list:
 def stop_line(case: Case) -> dict | None:
     """The newest line production asks the stop check about: a plain banter case in a
     channel with a line for camosur; None for any other case."""
-    if case.is_guard or case.is_west_marches or case.is_reflection:
+    if case.is_guard or case.is_west_marches or case.is_reflection or case.is_review:
         return None
     if case.is_dm or case.cue:
         return None
@@ -321,6 +331,11 @@ def prompt(
         cue = GUARD_CUES.get(case.cue, guard.PROMPT)
         return guard.prompt(
             list(case.draft), list(case.people), list(case.transcript), SELF_NICK, cue
+        )
+    if case.is_review:
+        own = [e for e in case.transcript if e["self"]]
+        return judge.prompt(
+            case.property_name, list(case.transcript), SELF_NICK, own[-1]["sk"]
         )
     if case.is_west_marches:
         heard = focus_of(case)

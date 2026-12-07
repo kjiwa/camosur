@@ -1,0 +1,40 @@
+{
+  "name": "review-repeat-yes",
+  "routes": [
+    "review"
+  ],
+  "kind": "sample",
+  "property": "repeat",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "ada",
+      "text": "which editor do you all use?"
+    },
+    {
+      "nick": "camosur",
+      "text": "tabs, obviously",
+      "self": true
+    },
+    {
+      "nick": "bob",
+      "text": "that is an editor war waiting to happen"
+    },
+    {
+      "nick": "grace",
+      "text": "anyone tried the new release?"
+    },
+    {
+      "nick": "camosur",
+      "text": "tabs, obviously",
+      "self": true
+    }
+  ],
+  "people": [],
+  "note": "The bot said the same line twice within the lines it was shown.",
+  "expect": {
+    "reply": null,
+    "verdict": "yes"
+  }
+}

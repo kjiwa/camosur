@@ -52,7 +52,7 @@ camosur run
 
 ## Models and evals
 
-`camosur` routes each job to a named model slot (`banter`, `guard`, `reflection`, and `west_marches`). Small models handle the non-GM routes well; the West Marches GM route is more demanding.
+`camosur` routes each job to a named model slot (`banter`, `guard`, `reflection`, `west_marches`, and the optional `review`, the judge of `camosur review --config`; without it no judge runs). Small models handle the non-GM routes well; the West Marches GM route is more demanding.
 
 Results from the fictional public eval suite (3 runs per case, projected at 100 calls/day; `west_marches` from `brain/evals/results/2026-12-05.md`, the other routes from `brain/evals/results/2026-12-03.md`):
 
@@ -89,7 +89,7 @@ See [docs/architecture.md](docs/architecture.md) for process topology, message d
 
 ### Owner commands
 
-Private messages from configured owner masks or IRCv3 accounts are commands answered via NOTICE with no model call; non-owner DMs are ignored (except the one-time `claim <code>` bootstrap when unowned). Send `/msg <nick> help` to list `Core`, `Chat`, and `Activities` commands (`status`, `budget`, `schedule`, `presence`, `channel`, `person`, `mask`, `directive`, `campaign`, `flag`).
+Private messages from configured owner masks or IRCv3 accounts are commands answered via NOTICE with no model call; non-owner DMs are ignored (except the one-time `claim <code>` bootstrap when unowned). Send `/msg <nick> help` to list `Core`, `Chat`, and `Activities` commands (`status`, `budget`, `schedule`, `presence`, `channel`, `person`, `mask`, `directive`, `campaign`, `flag`, `review`).
 
 ## Development
 
@@ -106,7 +106,7 @@ Layout:
 
 - `camosur/irc/`: Standard-library-only IRC client (IRCv3 capabilities, SASL PLAIN, TLS certificate pinning, CTCP, rate limiting).
 - `relay/`: Multi-network IRC bridge, `!botlist`/`!rollcall`, ident server, and SQLite event/outbox loop.
-- `brain/`: Activity dispatch, chat presence/rhythm/guard/budget, nightly reflection, West Marches GM, owner commands, and evals.
+- `brain/`: Activity dispatch, chat presence/rhythm/guard/budget, nightly reflection, West Marches GM, owner commands, evals, and the review that measures a restored database (`camosur review --db <path> --out <dir or s3://bucket/prefix>`) and imports its runs. Each run also writes `report.html` beside its artifact, a static page of the last 30 runs (today, trend, thermostat, slips, judge); the `review` command answers with a presigned link to the newest one, valid for an hour. An imported run may move a channel's chattiness one level toward a typical person's share of the room, one step per run date, within `review.chattiness_floor` and `chattiness_ceiling`; `channel set` pins a channel against that, `channel set <#chan> auto` unpins it, and `review undo <n>` reverts a move and pins the channel.
 - `shared/`: Shared SQLite store, key encoding, event helpers, and package version lookup.
 - `runner/`: CLI (`camosur`), `camosur.toml`/URL config, CloudWatch/status/map wiring.
 - `scripts/`: Utility scripts (`models.py`, `transcript.py`, `corpus.py`) and the wheel check (`ci-wheel.sh`).

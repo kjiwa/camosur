@@ -351,6 +351,52 @@ def test_reflection_config_defaults_disabled_and_validation():
             Config.from_dict({**RAW, "reflection": bad})
 
 
+def test_review_config_defaults_and_validation():
+    cfg = Config.from_dict(RAW)
+    assert (cfg.review.checks_per_day, cfg.review.trust) == (3, 0.9)
+    assert (cfg.review.max_calls, cfg.review.requests_per_minute) == (30, 10)
+    assert "review" not in cfg.routes
+    assert cfg.review.bucket == ""
+    assert (cfg.review.chattiness_floor, cfg.review.chattiness_ceiling) == (2, 5)
+
+    custom = Config.from_dict(
+        {
+            **RAW,
+            "routes": {**RAW["routes"], "review": RAW["routes"]["guard"]},
+            "review": {
+                "checks_per_day": 5,
+                "trust": 1,
+                "max_calls": 8,
+                "requests_per_minute": 4,
+                "bucket": "data-bucket",
+                "chattiness_floor": "shy",
+                "chattiness_ceiling": 4,
+            },
+        }
+    )
+    assert (custom.review.chattiness_floor, custom.review.chattiness_ceiling) == (1, 4)
+    assert custom.review.bucket == "data-bucket"
+    assert custom.review.trust == 1.0
+    assert (custom.review.checks_per_day, custom.review.max_calls) == (5, 8)
+    assert "review" in custom.routes
+
+    for bad in (
+        {"checks_per_day": -1},
+        {"checks_per_day": True},
+        {"trust": 1.5},
+        {"trust": 0},
+        {"max_calls": 0},
+        {"requests_per_minute": 0},
+        {"bucket": 3},
+        {"chattiness_floor": "loud"},
+        {"chattiness_ceiling": 9},
+        {"chattiness_floor": "lively", "chattiness_ceiling": "quiet"},
+        {"unknown": 1},
+    ):
+        with pytest.raises(ValueError, match="review"):
+            Config.from_dict({**RAW, "review": bad})
+
+
 def test_default_chattiness_global_override_and_validation():
     cfg = Config.from_dict(RAW)
     assert cfg.default_chattiness == 3

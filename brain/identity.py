@@ -115,10 +115,17 @@ def owner_notice(
     handle: str, prefix: str, members: dict[str, str], owner: Owner
 ) -> dict | None:
     """The NOTICE asking the owner to confirm a link, or None while the owner is offline."""
+    target = online_nick(members, owner)
+    if target is None:
+        return None
+    return {"target": target, "text": suggest_mask(handle, prefix), "kind": NOTICE}
+
+
+def online_nick(members: dict[str, str], owner: Owner) -> str | None:
+    """The nick of the owner among a channel's `members`, or None while they are offline."""
     for userhost in members.values():
         if is_owner(userhost, owner):
-            text = suggest_mask(handle, prefix)
-            return {"target": nick_of(userhost), "text": text, "kind": NOTICE}
+            return nick_of(userhost)
     return None
 
 

@@ -7,22 +7,25 @@ Views, options and output format are in the README.
 
 import argparse
 import json
-import re
 import shutil
 import sqlite3
 import sys
 import textwrap
 import time
-from datetime import UTC, datetime, timedelta, tzinfo
-from pathlib import Path
+from collections.abc import Sequence
+from datetime import UTC, datetime, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from brain.review.case import build_case
+from brain.review.load import open_db, parse_since
 from camosur.irc import casefold, nick_of
 from shared.events import ACT, SAY
 from shared.keys import (
     CTCP_PREFIX,
+    DROPPED_PREFIX,
     EVENT_PREFIX,
     SELF,
+    TURN_PREFIX,
     chan_pk,
     iso,
     net_pk,
@@ -33,26 +36,10 @@ from shared.sqlite import Db
 DB_PATH = "camosur.db"
 NETWORK = "efnet"
 DEFAULT_SINCE = "24h"
-DROPPED_PREFIX = "DROPPED#"
 FLAG_PREFIX = "FLAG#"
 MEMBERSHIP_ACTIONS = {"JOIN": "joined", "PART": "left", "QUIT": "quit"}
 MIN_WIDTH = 20
 STAMP_WIDTH = 6
-DURATION = re.compile(r"([1-9]\d{0,3})([mhd])")
-DURATION_UNITS = {
-    "m": timedelta(minutes=1),
-    "h": timedelta(hours=1),
-    "d": timedelta(days=1),
-}
-
-
-def parse_since(text: str) -> timedelta:
-    found = DURATION.fullmatch(text)
-    if not found:
-        raise ValueError(
-            f"--since {text!r}: use a number and m, h or d, like 30m, 24h or 7d"
-        )
-    return int(found[1]) * DURATION_UNITS[found[2]]
 
 
 def view_key(network: str, name: str) -> tuple[str, str]:
@@ -69,13 +56,6 @@ def view_key(network: str, name: str) -> tuple[str, str]:
 def fetch(db: Db, pk: str, prefix: str, since_iso: str) -> list[dict]:
     """Every item of `pk` from `since_iso` on, oldest first."""
     return db.between(pk, f"{prefix}{since_iso}", f"{prefix}~")
-
-
-def open_db(path: str) -> Db:
-    """Opens an existing database; a missing file is an error, not a new empty one."""
-    if not Path(path).is_file():
-        raise FileNotFoundError(path)
-    return Db(path)
 
 
 def ascii_safe(text: str) -> str:
@@ -146,8 +126,18 @@ def wrap(stamp: str, text: str, width: int) -> list[str]:
     return lines
 
 
-def render(items: list[dict], zone: tzinfo | None, width: int) -> list[str]:
-    """The transcript lines, with a day line before the first entry and at each local date change."""
+def replies_by_anchor(turns: Sequence[dict]) -> dict[str, dict]:
+    """The turns that spoke, by the sort key of the newest line each one heard."""
+    return {t["anchor_sk"]: t for t in turns if t.get("said") and t.get("anchor_sk")}
+
+
+def render(
+    items: list[dict], zone: tzinfo | None, width: int, turns: Sequence[dict] = ()
+) -> list[str]:
+    """The transcript lines, with a day line before the first entry and at each local date change.
+    Each self line carries the action of the turn that said it."""
+    anchored = replies_by_anchor(turns)
+    action, left = "", 0
     lines: list[str] = []
     day = None
     for item in items:
@@ -155,7 +145,13 @@ def render(items: list[dict], zone: tzinfo | None, width: int) -> list[str]:
         if local.date() != day:
             day = local.date()
             lines.append(f"--- {local:%Y-%m-%d %a}")
-        lines += wrap(f"{local:%H:%M} ", entry_text(item), width)
+        text = entry_text(item)
+        if item.get("self") and left:
+            text += f" -- action={action}"
+            left -= 1
+        elif turn := anchored.get(item["sk"]):
+            action, left = turn["action"], turn["said"]
+        lines += wrap(f"{local:%H:%M} ", text, width)
     return lines
 
 
@@ -176,66 +172,6 @@ def render_flags(db: Db) -> list[str]:
         )
         for item in items
     ]
-
-
-def through_anchor(events: list[dict], anchor_sk: str) -> list[dict]:
-    """`events` up to the one keyed `anchor_sk`; all of them when none is."""
-    if anchor_sk:
-        for i, ev in enumerate(events):
-            if ev.get("sk") == anchor_sk:
-                return events[: i + 1]
-    return events
-
-
-def split_own_tail(events: list[dict]) -> tuple[list[dict], list[str]]:
-    """`events` less camosur's own closing lines, and the text of those lines."""
-    end = len(events)
-    while end and events[end - 1].get("self"):
-        end -= 1
-    return events[:end], [ev["text"] for ev in events[end:]]
-
-
-def unanswered_count(events: list[dict]) -> int:
-    count = 0
-    for ev in reversed(events):
-        if ev.get("self"):
-            break
-        count += 1
-    return count
-
-
-def case_line(event: dict) -> dict:
-    entry: dict = {
-        "nick": nick_of(event.get("source", "")),
-        "text": event.get("text", ""),
-    }
-    if event.get("kind") and event["kind"] != SAY:
-        entry["kind"] = event["kind"]
-    if event.get("self"):
-        entry["self"] = True
-    return entry
-
-
-def build_case(item: dict, slug: str) -> dict:
-    """Converts a saved flag item into an eval case dict."""
-    flagged = through_anchor(list(item.get("events", ())), item.get("anchor_sk", ""))
-    events, was = split_own_tail(flagged)
-    case: dict = {
-        "name": slug,
-        "routes": ["banter"],
-        "kind": "sample",
-        "channel": item.get("channel", ""),
-        "is_dm": False,
-        "transcript": [case_line(ev) for ev in events],
-        "focus": max(unanswered_count(events), 1),
-        "people": [],
-        "note": item.get("note", ""),
-        "want": "",
-        "expect": {"reply": True},
-    }
-    if was:
-        case["was"] = was
-    return case
 
 
 def parser() -> argparse.ArgumentParser:
@@ -311,12 +247,15 @@ def main(argv: list[str], now: float | None = None) -> int:
         )
     pk, prefix = view_key(args.network, args.view)
     try:
-        items = fetch(open_db(args.db), pk, prefix, iso(epoch - since.total_seconds()))
+        db = open_db(args.db)
+        start = iso(epoch - since.total_seconds())
+        items = fetch(db, pk, prefix, start)
+        turns = fetch(db, pk, TURN_PREFIX, start)
     except (OSError, sqlite3.Error) as error:
         return fail(explain(error, args.db))
     width = shutil.get_terminal_size().columns
     try:
-        for line in render(items, zone, width):
+        for line in render(items, zone, width, turns):
             print(line)
     except BrokenPipeError:
         pass
