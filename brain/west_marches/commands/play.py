@@ -68,14 +68,6 @@ def character(ctx: Context, campaign: str) -> Character:
     return Character.from_item(item)
 
 
-def names_in_use(ctx: Context, campaign: str, exp: Expedition) -> set[str]:
-    """Every name and handle that picks out a member of the expedition."""
-    gs = campaign_store(ctx.store)
-    names = {gs.pc(campaign, h)["name"] for h in exp.party}
-    hired = {item["name"] for item in exp.hirelings.values()}
-    return set(exp.party) | names | hired
-
-
 def my_expedition(ctx: Context, campaign: str) -> Expedition | None:
     """The sender's proposed or active expedition."""
     return campaign_store(ctx.store).open_expedition(campaign, ctx.sender)

@@ -991,12 +991,11 @@ def test_town_hire_refuses_a_party_handle_as_a_name(store):
     [
         ("cy", "bRAM", "bRAM"),  # character name equals a hireling's
         ("bram", "Dane", "bram"),  # handle equals a hireling's
-        ("cy", "ADA", "ADA"),  # character name equals a member's
-        ("cy", "Bob", "Bob"),
+        ("cy", "ADA", None),  # two players may share a character name
         ("bob2", "Dane", None),
     ],
 )
-def test_join_refuses_a_name_or_handle_already_in_the_party(store, handle, name, taken):
+def test_join_refuses_a_name_or_handle_a_hireling_holds(store, handle, name, taken):
     party(store, "ada", "bob")
     as_(store, "ada", "town hire Bram Fighter")
     as_(store, handle, f"character new {name} Fighter Human")

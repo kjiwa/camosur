@@ -96,14 +96,12 @@ def _taken(name: str, taken) -> bool:
     return name.casefold() in {n.casefold() for n in taken}
 
 
-def join(
-    exp: Expedition, handle: str, others, name: str | None = None, taken=()
-) -> Expedition:
-    """`taken` holds the names and handles already in the party."""
+def join(exp: Expedition, handle: str, others, name: str | None = None) -> Expedition:
     _require_status(exp, PROPOSED)
     _require_free(handle, (exp, *others), name)
+    hired = {item["name"] for item in exp.hirelings.values()}
     for own in (name or handle, handle):
-        if _taken(own, taken):
+        if _taken(own, hired):
             raise ExpeditionError(f"the name {own} is taken in expedition {exp.id}")
     return replace(exp, party=exp.party + (handle,))
 

@@ -5,7 +5,7 @@
 - Hirelings play. `!dnd town hire <name> <class>` (200 cp) and `!dnd town dismiss <name>` have been available since 0.10.0 without being announced, and a hired fighter never joined the table. Now the GM plays a hireling through the same tools when its hirer speaks, and it counts in the encounter budget.
 - A hireling takes half a player's share of coin and XP. Its XP share is not paid out, it gains no levels, and it leaves when the party returns. A contract pays only when a player comes home alive.
 - Hirelings move the party only when no player character is standing, and cannot explore once every player character is dead.
-- A name or handle picks out one member of a party: `expedition join` and `town hire` refuse one already in it.
+- `town hire` refuses a name or handle already in the party, and `expedition join` refuses a character whose name or handle a hireling holds.
 - Forgetting a player also removes the names of hirelings they had dismissed or left behind.
 
 ## 0.11.1

@@ -19,7 +19,6 @@ from brain.west_marches.commands.play import (
     campaign_of,
     character,
     my_expedition,
-    names_in_use,
     refusing,
 )
 from brain.west_marches.expedition import (
@@ -149,9 +148,8 @@ def join(ctx: Context, n: int) -> list[str]:
     if exp is None:
         raise CommandError(f'no expedition {n}; "!dnd expedition list" shows them')
     others = [e for e in gs.expeditions(campaign).values() if e.id != exp.id]
-    taken = names_in_use(ctx, campaign, exp)
     with refusing(ExpeditionError):
-        joined = expedition.join(exp, ctx.sender, others, name, taken)
+        joined = expedition.join(exp, ctx.sender, others, name)
     if not gs.save_expedition(campaign, joined, {}):
         raise CommandError(CHANGED)
     return [f"{name} joined expedition {exp.id}"]

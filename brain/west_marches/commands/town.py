@@ -12,7 +12,6 @@ from brain.west_marches.commands.play import (
     canonical,
     character,
     my_expedition,
-    names_in_use,
     refusing,
     require_name,
 )
@@ -143,6 +142,14 @@ def _proposed(ctx: Context, campaign: str) -> Expedition:
     return exp
 
 
+def _names_in_use(ctx: Context, campaign: str, exp: Expedition) -> set[str]:
+    """Every name and handle that picks out a member of the expedition."""
+    gs = campaign_store(ctx.store)
+    names = {gs.pc(campaign, h)["name"] for h in exp.party}
+    hired = {item["name"] for item in exp.hirelings.values()}
+    return set(exp.party) | names | hired
+
+
 def _save_hiring(ctx: Context, campaign: str, exp: Expedition, paid: Character) -> None:
     saved = campaign_store(ctx.store).save_expedition(campaign, exp, {ctx.sender: paid})
     if not saved:
@@ -167,7 +174,7 @@ def hire(ctx: Context, name: str, class_: str) -> list[str]:
         paid, hireling = town.hire(
             sheet, found, ctx.sender, name, canonical(sheet.classes, class_)
         )
-    taken = names_in_use(ctx, campaign, exp)
+    taken = _names_in_use(ctx, campaign, exp)
     with refusing(ExpeditionError):
         hired = expedition.hire(exp, hireling, taken)
     _save_hiring(ctx, campaign, hired, paid)
