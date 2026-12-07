@@ -2,6 +2,7 @@
 
 Usage:
   camosur init [--dir .] [--force]
+  camosur review --db PATH --out DIR [--since 24h] [--samples 3]
   camosur run [url ...] [--config camosur.toml] [--persona PATH] [--model PROVIDER:MODEL] [--nick NICK] [--fingerprint SHA256] [--only relay|brain] [--db camosur.db] [--relay relay.json] [--brain brain.json]
 Logs carry counts and states, never message text or masks.
 """
@@ -10,14 +11,19 @@ import argparse
 import asyncio
 import json
 import logging
+import random
 import signal
+import sqlite3
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 from brain import activities, identity, llm, worker
 from brain.app import App, build, ignore
 from brain.config import Config as BrainConfig
+from brain.review import artifact
+from brain.review.load import open_db, parse_since, read
 from brain.store import Store as BrainStore
 from relay.config import Config as RelayConfig
 from relay.store import Store as RelayStore
@@ -33,6 +39,7 @@ from runner.config import (
 )
 from runner.maps import map_publisher
 from shared import aws
+from shared.keys import iso
 from shared.sqlite import Db
 
 SIDES = ("relay", "brain")
@@ -53,6 +60,18 @@ def parse(argv: list[str]) -> argparse.Namespace:
     init_parser.add_argument("--dir", default=".", help="target directory (default .)")
     init_parser.add_argument(
         "--force", action="store_true", help="overwrite existing files"
+    )
+
+    review_parser = commands.add_parser(
+        "review", help="measure a restored database and write the review artifact"
+    )
+    review_parser.add_argument("--db", required=True, help="restored camosur.db")
+    review_parser.add_argument("--out", required=True, help="directory for the run")
+    review_parser.add_argument(
+        "--since", default="24h", help="window: 30m, 24h or 7d (default 24h)"
+    )
+    review_parser.add_argument(
+        "--samples", type=int, default=3, help="random bot turns per channel"
     )
 
     run_parser = commands.add_parser("run", help="run the relay, the brain or both")
@@ -317,8 +336,31 @@ async def serve(options: argparse.Namespace) -> int:
             shipper.close()
 
 
+def review(options: argparse.Namespace) -> int:
+    until = time.time()
+    try:
+        since = until - parse_since(options.since).total_seconds()
+        windows, drops = read(open_db(options.db), since, until)
+    except (ValueError, OSError, sqlite3.Error) as err:
+        print(f"error: {err}; restore a copy with litestream first", file=sys.stderr)
+        return 1
+    document = artifact.build(
+        windows,
+        drops,
+        run=iso(until)[:10],
+        since=since,
+        until=until,
+        rng=random.Random(),
+        samples=options.samples,
+    )
+    print(artifact.write(options.out, document))
+    return 0
+
+
 def main(argv: list[str]) -> int:
     options = parse(argv)
+    if options.command == "review":
+        return review(options)
     if options.command == "init":
         try:
             cfg, persona = init_dir(Path(options.dir), force=options.force)

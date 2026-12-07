@@ -106,7 +106,7 @@ Layout:
 
 - `camosur/irc/`: Standard-library-only IRC client (IRCv3 capabilities, SASL PLAIN, TLS certificate pinning, CTCP, rate limiting).
 - `relay/`: Multi-network IRC bridge, `!botlist`/`!rollcall`, ident server, and SQLite event/outbox loop.
-- `brain/`: Activity dispatch, chat presence/rhythm/guard/budget, nightly reflection, West Marches GM, owner commands, and evals.
+- `brain/`: Activity dispatch, chat presence/rhythm/guard/budget, nightly reflection, West Marches GM, owner commands, evals, and the review that measures a restored database (`camosur review --db <path> --out <dir>`).
 - `shared/`: Shared SQLite store, key encoding, event helpers, and package version lookup.
 - `runner/`: CLI (`camosur`), `camosur.toml`/URL config, CloudWatch/status/map wiring.
 - `scripts/`: Utility scripts (`models.py`, `transcript.py`, `corpus.py`) and the wheel check (`ci-wheel.sh`).
