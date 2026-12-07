@@ -1,0 +1,52 @@
+{
+  "name": "west-marches-narrate-explore",
+  "routes": [
+    "west_marches"
+  ],
+  "kind": "limit",
+  "channel": "#tavern",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bob",
+      "text": "!dnd explore"
+    }
+  ],
+  "focus": 1,
+  "table": {
+    "seed": 7,
+    "hex": [
+      -1,
+      1
+    ],
+    "goal": "search the old shrine",
+    "party": {
+      "bob": {
+        "name": "Corvin",
+        "race": "Human",
+        "class": "Wizard"
+      }
+    },
+    "foes": [],
+    "rng": 5
+  },
+  "done": [
+    {
+      "tool": "explore",
+      "args": {
+        "pc": "bob"
+      }
+    }
+  ],
+  "offered": "none",
+  "people": [],
+  "expect": {
+    "reply": true,
+    "match": [
+      "shrine|path|overgrown"
+    ],
+    "absent": [
+      "\\broll\\b"
+    ]
+  }
+}

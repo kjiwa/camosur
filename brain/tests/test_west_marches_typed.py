@@ -1,22 +1,37 @@
-"""The play commands: `!dnd explore`, `attack`, `cast` and `rest`, with no model."""
+"""The play commands, run by themselves with no model."""
 
+import ast
 from dataclasses import replace
+from pathlib import Path
 from random import Random
 
 import pytest
 
+from brain.commands.parse import split
+from brain.commands.registry import PLAYER
 from brain.llm import OFFLINE
 from brain.tests.commands_support import CONFIG, LOCAL
 from brain.tests.west_marches_support import (
     CAMPAIGN,
+    SRD,
     ScriptedRng,
     away,
     hire,
     open_campaign,
 )
-from brain.west_marches import guide, hexmap, rounds, sites, table, tools
-from brain.west_marches.characters import Character
-from brain.west_marches.commands import run_dnd
+from brain.west_marches import (
+    expedition,
+    guide,
+    hexmap,
+    rounds,
+    sites,
+    table,
+    tools,
+    town,
+    typed,
+)
+from brain.west_marches.characters import Character, build
+from brain.west_marches.commands import DND_REGISTRY, run_dnd
 from brain.west_marches.store import campaign_store
 
 OFFLINE_CONFIG = replace(
@@ -211,6 +226,21 @@ def test_a_dying_player_saves_once_a_round(store, clock):
     assert saves_rolled(play(store, "ada", "attack goblin-1", 12), "ada")
 
 
+@pytest.mark.parametrize("command", ["go e", "flee"])
+def test_a_dying_players_refused_travel_after_the_save_changes_nothing(
+    store, clock, command
+):
+    spent = (f"{rounds.TURN}ada", f"{rounds.TURN}bob")
+    afield(store, clock, party=("ada", "bob"), foes=goblins(1), spent=spent)
+    change(store, "ada", hp=0, status="dying")
+    before = (stored(store), sheet(store, "ada"), sheet(store, "bob"))
+
+    reply = play(store, "ada", command, rng=Random(1))
+
+    assert not reply.ok, reply.lines
+    assert (stored(store), sheet(store, "ada"), sheet(store, "bob")) == before
+
+
 def test_a_dying_hireling_saves_once_a_round(store, clock):
     exp = afield(
         store,
@@ -381,9 +411,9 @@ STATES = {
 
 
 def suggested(line):
-    """The commands of a `Next:` line, without their notes."""
+    """The commands of a `Next:` line."""
     return [
-        part.split(" (")[0].removeprefix("!dnd ")
+        part.removeprefix("!dnd ")
         for part in line.removeprefix("Next: ").split(" | ")
         if part.startswith("!dnd ")
     ]
@@ -402,11 +432,7 @@ def test_every_command_an_offline_next_line_names_works(
 
     assert commands
     for command in commands:
-        if command.startswith("go "):
-            assert command.removeprefix("go ").split()[0] in (
-                *hexmap.DIRECTIONS,
-                f"<{'|'.join(hexmap.DIRECTIONS)}>",
-            )
+        if command == "go <dir|home>":
             continue
         gs = campaign_store(store)
         gs.save_expedition(CAMPAIGN, before[0], {"ada": before[1]})
@@ -438,3 +464,285 @@ def test_commands_alone_finish_a_contract_and_pay_it(store, clock):
 
     assert "Contract completed" in ended.lines[-1]
     assert sheet(store, "ada").money > money
+
+
+NEXT_STATES = {
+    **STATES,
+    "dying": dict(foes=goblins(1)),
+    "stable": dict(),
+    "town": None,
+}
+
+
+def next_commands(line):
+    """The commands a `Next:` line names, each with whatever follows it up to the bar."""
+    parts = line.removeprefix("Next: ").split(" | ")
+    return [p[p.index("!dnd ") :] for p in parts if "!dnd " in p]
+
+
+@pytest.mark.parametrize("class_", ["Fighter", "Cleric", "Wizard", "Rogue"])
+@pytest.mark.parametrize("offline", [False, True])
+@pytest.mark.parametrize("state", NEXT_STATES)
+def test_every_command_a_next_line_names_resolves_in_the_registry(
+    store, clock, state, offline, class_
+):
+    if NEXT_STATES[state] is None:
+        open_campaign(store)
+        pc = build(SRD, "ada", "Human", class_)
+        campaign_store(store).create_pc(CAMPAIGN, "ada", pc.item())
+    else:
+        afield(store, clock, classes={"ada": class_}, **NEXT_STATES[state])
+        down = {"dying": "dying", "stable": "stable"}.get(state)
+        change(store, "ada", **({"hp": 0, "status": down} if down else {"hp": 3}))
+
+    commands = next_commands(guide.next_step(store, CAMPAIGN, "ada", offline=offline))
+
+    assert commands
+    for command in commands:
+        found, rest = DND_REGISTRY.lookup(command.removeprefix("!dnd "), PLAYER)
+        split(found, rest)
+        assert " (" not in command, command
+
+
+def board_of(store, clock, **changes):
+    exp = afield(store, clock, **changes)
+    return table.load(store, CAMPAIGN, exp, Random(1), clock.now, frozenset(("ada",)))
+
+
+@pytest.mark.parametrize(
+    ("line", "tool"),
+    [
+        ("short rest", "rest"),
+        ("short rest 1", "rest"),
+        ("rest", "rest"),
+        ("death save", "death_save"),
+    ],
+)
+def test_short_and_long_rest_and_death_save_parse(store, clock, line, tool):
+    board = board_of(store, clock)
+
+    assert typed.parse(board, "ada", line).tool == tool
+    assert DND_REGISTRY.lookup("long rest", PLAYER)[0].usage == "long rest"
+
+
+@pytest.mark.parametrize(
+    ("line", "heading"),
+    [
+        ("go sw", "sw"),
+        ("go southwest", "sw"),
+        ("go home", "w"),
+        ("go town", "w"),
+        ("flee", "w"),
+    ],
+)
+def test_travel_commands_name_a_heading(store, clock, line, heading):
+    board = board_of(store, clock)
+
+    assert typed.parse(board, "ada", line) == ("move", {"direction": heading})
+
+
+def test_due_north_names_the_two_headings_that_work(store, clock):
+    board = board_of(store, clock)
+
+    with pytest.raises(typed.WordsError, match="!dnd go nw or !dnd go ne"):
+        typed.parse(board, "ada", "go north")
+
+
+def test_explore_accepts_the_site_name_here(store, clock):
+    board = board_of(store, clock, hex_=SITE_HEX, stage=0)
+    name = sites.site(7, *SITE_HEX).name
+
+    for line in ("explore", f"explore {name}", f"explore the {name.lower()}"):
+        assert typed.parse(board, "ada", line) == ("explore", {"pc": "ada"})
+    with pytest.raises(typed.WordsError):
+        typed.parse(board, "ada", "explore the dark")
+
+
+def spelled_out(path):
+    """The line numbers of the string literals, docstrings aside, that spell `!dnd`."""
+    tree = ast.parse(path.read_text())
+    docs = {
+        node.body[0].value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef)
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+    }
+    return [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and node not in docs
+        and isinstance(node.value, str)
+        and "!dnd" in node.value
+    ]
+
+
+def test_only_the_registry_spells_the_command_prefix():
+    root = Path(guide.__file__).parent
+    found = {
+        str(p.relative_to(root)): lines
+        for p in sorted(root.rglob("*.py"))
+        if (lines := spelled_out(p))
+    }
+
+    assert list(found) == ["commands/__init__.py"]
+    assert len(found["commands/__init__.py"]) == 1
+
+
+def journal_of(store):
+    return campaign_store(store).journal(CAMPAIGN, 5)
+
+
+@pytest.mark.parametrize("line", ["go w", "go home", "flee"])
+def test_entering_town_by_command_ends_the_expedition(store, clock, line):
+    afield(store, clock, foes=goblins(1))
+
+    reply = play(store, "ada", line)
+
+    assert reply.ok, reply.lines
+    assert reply.lines == [
+        "Result: moved w to town; the expedition ends",
+        "Expedition 0001: find the tower. 1 in the party, 1 log entries, 0 xp.",
+    ]
+    assert stored(store).status == expedition.DONE
+    assert sheet(store, "ada").expedition is None
+    assert len(journal_of(store)) == 1
+
+
+@pytest.mark.parametrize("done", [True, False])
+def test_coming_home_pays_only_a_finished_contract(store, clock, done):
+    exp = afield(store, clock, target=(1, 0), done=done)
+    exp = hire(store, exp)
+
+    play(store, "ada", "flee")
+
+    paid = town.bounty(SRD, (1, 0))
+    assert sheet(store, "ada").xp == (paid.xp * 2 // 3 if done else 0)
+    assert stored(store).done is done
+    assert stored(store).status == expedition.DONE
+    assert list(stored(store).hirelings) == ["hire:1"]
+
+
+def test_a_dying_member_carried_home_stays_dying(store, clock):
+    afield(store, clock, party=("ada", "bob"))
+    change(store, "bob", hp=0, status="dying")
+
+    play(store, "ada", "flee")
+
+    bob = sheet(store, "bob")
+    assert (bob.status, bob.hp, bob.expedition) == ("dying", 0, None)
+
+
+def hurt(store, handle="ada", **changes):
+    change(store, handle, hp=1, hit_dice=0, **changes)
+
+
+def test_long_rest_in_town_is_the_inn(store, clock):
+    open_campaign(store)
+    pc = build(SRD, "ada", "Human", "Fighter")
+    campaign_store(store).create_pc(CAMPAIGN, "ada", pc.item())
+    hurt(store)
+
+    reply = play(store, "ada", "long rest")
+
+    assert reply.lines == [
+        f"ada rests at the inn for {town.INN_CP} cp; {pc.money - town.INN_CP} cp left"
+    ]
+    assert sheet(store, "ada").hp == pc.hp_max
+
+
+def test_long_rest_afield_once_per_expedition(store, clock):
+    exp = afield(store, clock, party=("ada", "bob"))
+    hire(store, exp, hp=1)
+    hurt(store)
+    money = sheet(store, "ada").money
+
+    first = play(store, "ada", "long rest")
+
+    full = sheet(store, "ada").hp_max
+    assert actors_of(first) == ["ada", "Bram"]
+    assert results(first)[0] == f"Result: ada long rest in camp; ada hp {full}/{full}"
+    assert sheet(store, "ada").hp == full
+    assert sheet(store, "ada").hit_dice == 1
+    assert sheet(store, "ada").money == money
+    assert stored(store).hirelings["hire:1"]["hp"] > 1
+    assert stored(store).camped == ("ada", "hire:1")
+
+    hurt(store)
+    play(store, "ada", "go ne")
+    again = play(store, "ada", "long rest")
+
+    assert not again.ok
+    assert again.lines == ["ada has already taken a long rest this expedition"]
+    assert sheet(store, "ada").hp == 1
+    hurt(store, "bob")
+    assert play(store, "bob", "long rest").ok
+
+
+@pytest.mark.parametrize(
+    ("state", "refusal"),
+    [
+        ({"foes": 1}, "a long rest is refused while foes stand"),
+        ({"status": "stable"}, "ada needs at least 1 hp for a long rest"),
+        ({"status": "dying"}, "ada needs at least 1 hp for a long rest"),
+    ],
+)
+def test_long_rest_refused_with_foes_or_at_0_hp(store, clock, state, refusal):
+    afield(store, clock, foes=goblins(state.get("foes", 0)))
+    if "status" in state:
+        change(store, "ada", hp=0, status=state["status"])
+    else:
+        hurt(store)
+    before = sheet(store, "ada").hp
+
+    reply = play(store, "ada", "long rest", rng=Random(1))
+
+    assert refusal in reply.lines
+    assert sheet(store, "ada").hp == before
+    assert stored(store).camped == ()
+
+
+def test_long_rest_on_an_expedition_still_in_town_is_not_a_free_inn(store, clock):
+    afield(store, clock, hex_=hexmap.TOWN_HEX)
+    hurt(store)
+
+    reply = play(store, "ada", "long rest")
+
+    assert reply.lines == [
+        'a long rest in town is the inn: "!dnd expedition end", then "!dnd long rest"'
+    ]
+    assert sheet(store, "ada").hp == 1
+
+
+def test_an_expedition_stored_by_0_13_loads():
+    item = {
+        "id": "0001",
+        "leader": "ada",
+        "party": ["ada"],
+        "goal": "find the tower",
+        "status": "active",
+        "hex": [1, 0],
+        "started": 1.0,
+        "ended": None,
+        "log": [],
+        "xp": 0,
+        "foes": [],
+        "loots": 0,
+        "spent": [],
+        "target": None,
+        "done": False,
+        "hirelings": {},
+        "departed": {},
+    }
+
+    assert expedition.Expedition.from_item(item).camped == ()
+
+
+def test_forgetting_a_player_scrubs_their_camp_mark(store, clock):
+    afield(store, clock, party=("ada", "bob"))
+    play(store, "ada", "long rest")
+
+    campaign_store(store).forget_player("ada")
+
+    assert stored(store).camped == ()

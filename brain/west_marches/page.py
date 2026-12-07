@@ -13,6 +13,7 @@ from brain.web.components import stat as _stat
 from brain.web.components import stats as _stats
 from brain.web.components import theme_toggle
 from brain.west_marches import assets, mapsvg, sites
+from brain.west_marches.commands import typed_as
 from brain.west_marches.emblems import emblem
 from brain.west_marches.hexmap import TERRAIN, TERRAIN_NAMES
 
@@ -205,7 +206,7 @@ def _offer(n: int, offer: Offer) -> str:
     stats = _stats(
         _stat("Where", _e(offer.bearing)),
         _stat("Bounty", f"{offer.xp} xp and {offer.cp} cp"),
-        _stat("To take it", _code(f"!dnd expedition accept {n}"), wide=True),
+        _stat("To take it", _code(typed_as("expedition", "accept", n)), wide=True),
     )
     return _fill("offer.html", site=_e(offer.site), stats=stats)
 
@@ -292,8 +293,8 @@ def _head(snapshot: Snapshot) -> str:
         town=_e(snapshot.town),
         explored=snapshot.explored,
         noun="hex" if snapshot.explored == 1 else "hexes",
-        status=_code("!dnd status"),
-        board=_code("!dnd board"),
+        status=_code(typed_as("status")),
+        board=_code(typed_as("board")),
         toggle=theme_toggle(),
     )
 

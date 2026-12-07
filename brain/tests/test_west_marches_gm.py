@@ -1,4 +1,5 @@
 from dataclasses import replace
+from random import Random
 from types import SimpleNamespace
 
 import pytest
@@ -74,6 +75,27 @@ def test_tool_results_reach_the_next_call_and_change_the_table():
         "status": "success",
     }
     assert "toolConfig" in second
+
+
+def test_a_refusal_after_calls_that_worked_does_not_make_the_result_an_error():
+    bedrock = ScriptedBedrock(calls(("nope", {})), says("Hm."))
+    llm.use(bedrock)
+
+    def run(board, name, args):
+        board, rolled = tools.call(board, "roll", {"dice": "1d20"})
+        board, refused = tools.call(board, name, args)
+        return board, [rolled, refused]
+
+    def ask(system, messages):
+        return llm.converse(ROUTE, system, messages, 0.8, tools.SPECS)
+
+    board = replace(make(), rng=Random(1))
+
+    gm.play(board, "sys", START, ask, run=run)
+
+    result = bedrock.requests[1]["messages"][2]["content"][0]["toolResult"]
+    assert result["status"] == "success"
+    assert "error: no tool" in result["content"][0]["text"]
 
 
 def test_a_rejected_call_is_reported_to_the_model_as_an_error():
@@ -154,6 +176,21 @@ def test_a_dying_hireling_saves_only_when_its_hirer_speaks(store, speaker, saves
     board = table.load(store, CAMPAIGN, exp, ScriptedRng(12), 0.0, frozenset({speaker}))
     _, made = rounds.death_saves(board)
     assert [c.args["pc"] for c in made] == saves
+
+
+def test_a_turn_mark_left_when_the_fight_ends_closes_no_round(store):
+    open_campaign(store)
+    exp = away(store, 0.0)
+    exp = replace(exp, spent=(f"{rounds.TURN}ada",))
+    exp = hire(store, exp, class_="Cleric")
+    board = table.load(store, CAMPAIGN, exp, Random(1), 0.0, frozenset({"ada"}))
+    fallen = replace(board.pcs["bob"], hp=0, status="dying")
+    board = replace(board, pcs={**board.pcs, "bob": fallen})
+    args = {"pc": "ada", "test": "str", "dc": 10}
+
+    _, made = rounds.free_call(board, "check", args, frozenset({"ada"}))
+
+    assert [c.name for c in made] == ["check"]
 
 
 def test_the_turn_that_ends_the_expedition_keeps_what_happened_to_the_hireling(store):

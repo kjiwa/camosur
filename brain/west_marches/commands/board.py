@@ -2,7 +2,7 @@
 
 from brain.commands.registry import PLAYER, Context
 from brain.west_marches import table, town
-from brain.west_marches.commands import DND_REGISTRY
+from brain.west_marches.commands import DND_REGISTRY, typed_as
 from brain.west_marches.commands.play import campaign_of
 from brain.west_marches.table import srd
 
@@ -11,7 +11,7 @@ def _contract_line(n: int, contract: town.Contract) -> str:
     paid = town.bounty(srd(), contract.hex)
     return (
         f"{n}. {contract.site} {contract.bearing}: {town.bounty_text(paid)}; "
-        f"!dnd expedition accept {n}"
+        f"{typed_as('expedition', 'accept', n)}"
     )
 
 

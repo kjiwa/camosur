@@ -1,7 +1,6 @@
 """The West Marches activity: in-channel `!dnd` commands, GM turns, and upkeep."""
 
 import dataclasses
-import re
 from collections.abc import Callable
 
 from brain import LOG, identity
@@ -12,19 +11,21 @@ from brain.store import Store
 from brain.turn.marks import mark_answered
 from brain.turn.people import resolve
 from brain.turn.session import Heard, Session
-from brain.west_marches import expedition, gm, guide, post, table, typed
+from brain.west_marches import expedition, gm, guide, post, table
 from brain.west_marches.commands import (
+    DND_PREFIX,
     DND_REGISTRY,
     GUEST,
+    PLAY,
     register_channel_commands,
     run_dnd,
+    typed_as,
 )
 from brain.west_marches.commands import (
     register_owner_commands as register_campaign_owner_commands,
 )
 from brain.west_marches.store import campaign_store
 
-DND_PREFIX = re.compile(r"^!dnd(?:\s+|$)", re.IGNORECASE)
 OPEN_TO_ANYONE = ("help", "status")
 WORD_MAX = 30
 
@@ -37,29 +38,17 @@ def _is_dnd_command(session: Session, heard: Heard, body: str) -> bool:
     if not body:
         return True
     register_channel_commands()
-    head, _, words = body.partition(" ")
-    head = head.lower()
-    if head in typed.NOUNS and not session.app.config.offline:
-        return not _for_the_gm(session, heard, head, words)
+    head = body.split(None, 1)[0].lower()
+    if DND_REGISTRY.sections.get(head) == PLAY:
+        return not _in_the_party(session, heard)
     return head == "help" or DND_REGISTRY.has_noun(head)
 
 
-def _for_the_gm(session: Session, heard: Heard, noun: str, words: str) -> bool:
-    """True when a party member's line opens like a play command but is free text."""
+def _in_the_party(session: Session, heard: Heard) -> bool:
+    """True when the sender is on the active expedition, whose turn plays the line."""
     campaign = campaign_store(session.store).campaign_at(session.pk)
     exp = gm.active(session.store, campaign) if campaign else None
-    sender = _sender_handle(session, heard)
-    if exp is None or sender not in exp.party:
-        return False
-    actors = frozenset((sender,))
-    board = table.load(
-        session.store, campaign, exp, session.app.rng, session.now, actors
-    )
-    try:
-        typed.parse(board, sender, noun, words)
-    except typed.WordsError:
-        return True
-    return False
+    return exp is not None and _sender_handle(session, heard) in exp.party
 
 
 def _sender_handle(session: Session, heard: Heard) -> str | None:
@@ -128,9 +117,9 @@ register_channel_commands()
 class WestMarches:
     commands: tuple[CommandSpec, ...] = (
         CommandSpec(
-            ("!dnd",),
+            (DND_REGISTRY.prefix,),
             summary="West Marches D&D table",
-            usage="!dnd <command|action>",
+            usage=f"{DND_REGISTRY.prefix} <command|action>",
             registry=DND_REGISTRY,
         ),
     )
@@ -253,7 +242,7 @@ class WestMarches:
                     session.target,
                     [
                         f"Expedition {exp.id} timed out and returned to {town_name}; "
-                        "!dnd status shows how it went."
+                        f"{typed_as('status')} shows how it went."
                     ],
                     0,
                 )

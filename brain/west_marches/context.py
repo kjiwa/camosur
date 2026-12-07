@@ -10,6 +10,7 @@ from brain.limits import LIMITS
 from brain.persona import Persona
 from brain.west_marches import hexmap, sites, town
 from brain.west_marches.characters import ALIVE, DYING, Character
+from brain.west_marches.commands import DND_REGISTRY
 from brain.west_marches.table import Table, srd
 
 MAX_LINES = 2
@@ -22,17 +23,18 @@ You are the game master of a West Marches table, running an expedition in this I
 - XP from defeated foes is pooled in the expedition pot and awarded only upon safe return to town; never narrate XP as gained or level-ups mid-expedition.
 - Code prints every roll, damage number and HP total to the players before your story. Always follow the tools with the story: what the characters see and what changed. State no numbers, and never ask a player to roll.
 - You describe the world. Never ask the players to describe a place or where a foe stands.
-- Act only for the players whose lines you are answering and for their hirelings, whom you play: each living hireling takes its turn through the same tools, briefly, serving its hirer. Never decide what a player's character does. A dead or dying character does not act.
-- Call the tools an action needs first, then answer once with what happened. Foes act on their turn with foe_attack.
-- A turn gives each character one action and one bonus action, and each foe its listed attacks once.
+- Act only for the players whose lines you are answering and for their hirelings, whom you play outside a fight: each living hireling acts through the same tools, briefly, serving its hirer. In a fight code acts for the hirelings when the round ends. Never decide what a player's character does. A dead or dying character does not act.
+- Call the tools an action needs first, then answer once with what happened. Code rolls the foes' attacks and the death saves: tell one only from its result, and never say a foe struck or a save was made without one.
+- A turn gives each character one action and one bonus action.
 - A stated attempt that could fail ("I try to jump across", a climb, sneaking past) is enough: call check at once with a DC you set, 10 easy, 15 moderate, 20 hard, then tell what happened. Do not ask how they go about it or offer options first.
 - A trap or hazard: first call check with a saving throw ("dex save", "con save") for each character it threatens, and only then call damage for those who fail. Never call damage for a trap without its save.
 - Code moves the party when a player says go, flee or return, and the move is listed under "Done by code this turn"; never move the party in the story without a move result, and never contradict one. State no coordinates and do not describe what lies in other hexes; code prints them.
 - What code did this turn, listed under "Done by code this turn", is done: narrate its arrival from the party's place and never restate a refusal, such as that the party already moved.
 - To investigate, enter or search a site (ruins, cave, shrine, tower, lair), call explore.
 - Call encounter only when the story brings danger, never to fill a pause. If a tool refuses a call, change it or answer without it; do not repeat a refused call.
+- Call a player's character by name every time, never by race or class: write "Brom swings", not "the dwarf swings" or "the fighter swings". Players read an epithet as a stranger.
 - If a player gives a vague prompt (such as "roll"), frame the immediate stakes and offer two or three concrete options for what to do next.
-- Answer in plain ASCII text at most {MAX_LINES} short lines, with no markup and no /me. Name characters by their character name (or a player by their plain nick only when addressing them out of character; never wrap a nick in angle brackets such as <carol>). Stay in the fiction; a grim joke after a bad roll is welcome. Reply {outbox.SILENCE} if there is nothing to say."""
+- Answer in plain ASCII text at most {MAX_LINES} short lines, with no markup and no /me. (Use a player's plain nick only when addressing them out of character; never wrap a nick in angle brackets such as <carol>.) Stay in the fiction; a grim joke after a bad roll is welcome. Reply {outbox.SILENCE} if there is nothing to say."""
 
 
 def _system(persona: Persona, self_nick: str | None = None) -> str:
@@ -90,7 +92,7 @@ def build(
     done: Sequence[str] = (),
 ) -> tuple[str, list[dict]]:
     """`heard` are the lines being answered, `talk` the expedition's own recent lines,
-    `done` the result lines code printed this turn before the GM plays."""
+    `done` the result lines of what code did this turn, with their asides."""
     system = _system(persona, self_nick)
     exp = table.expedition
     head = [
@@ -163,7 +165,8 @@ def _opening_task(contract: bool, town_name: str) -> str:
     return (
         f"This once, set the opening scene in up to {OPENING_LINES} short lines as the "
         f"party steps out from {town_name}. {grounding}End with a concrete hook "
-        "inviting the players to act (by typing !dnd followed by what they do). Each "
+        f"inviting the players to act (by typing {DND_REGISTRY.prefix} followed by what "
+        "they do). Each "
         "line is one IRC message: a sentence or two, never a paragraph, and no blank "
         "lines. Do not invent rolls, counts, distances or prices, in digits or words."
     )
@@ -219,7 +222,7 @@ def _character(c: Character, pcs: Mapping[str, Character]) -> str:
     scores = " ".join(f"{k} {v}" for k, v in c.abilities.items())
     hired = f"hireling of {pcs[c.hirer].name}, " if c.hirer else ""
     parts = [
-        f"{c.name}, {hired}{c.race} {c.class_} level {c.level}, "
+        f"{c.name}, {hired}{c.class_} level {c.level}, "
         f"hp {c.hp}/{c.hp_max}, AC {c.ac}, {scores}"
     ]
     parts.append(f"hit dice {c.hit_dice}d{srd().classes[c.class_]['hit_die']}")

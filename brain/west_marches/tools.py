@@ -14,6 +14,7 @@ from brain import LOG, llm
 from brain.memory import contains_identifier
 from brain.west_marches import dice, encounters, expedition, hexmap, loot, rules, sites
 from brain.west_marches.characters import ALIVE, DEAD, DYING, STABLE, Character
+from brain.west_marches.commands import typed_as
 from brain.west_marches.srd import ABILITIES, DAMAGE_TYPES
 from brain.west_marches.table import Table, srd
 
@@ -71,6 +72,8 @@ def run(table: Table, name: str, args: dict) -> tuple[Table, str, bool, str]:
     part of the line the channel may show (empty for a rejected call, which returns the
     table unchanged)."""
     try:
+        if table.ending:
+            raise ToolError("the expedition has ended")
         if name not in EXECUTORS:
             raise ToolError(f"no tool {name!r}")
         if not isinstance(args, dict):
@@ -162,6 +165,14 @@ def _resolve_pc(table: Table, who: str) -> tuple[str, Character]:
     raise ToolError(f"no character {who!r} in the party")
 
 
+def handle_of(table: Table, args: dict) -> str | None:
+    """Whose character a call names, None when it names none."""
+    try:
+        return _resolve_pc(table, _text(args, "pc"))[0]
+    except (ToolError, AttributeError):
+        return None
+
+
 def _member(
     table: Table, who: str, states=(ALIVE, DYING, STABLE)
 ) -> tuple[str, Character]:
@@ -179,6 +190,12 @@ def _actor(table: Table, args: dict, states=(ALIVE,)) -> tuple[str, Character]:
     if character.status not in states:
         raise ToolError(f"{character.name} is {character.status}")
     return handle, character
+
+
+def _not_yet(table: Table, character: Character) -> None:
+    """In a fight a hireling acts when the round ends, which code plays."""
+    if character.hirer and table.expedition.foes and not table.hirelings_turn:
+        raise ToolError(f"{character.name} fights when the round ends")
 
 
 def _foe(table: Table, foe_id: str) -> dict:
@@ -310,6 +327,11 @@ def _check_line(character: Character, label: str, result: rules.Check, dc: int) 
     return f"{character.name} {label}: d20 {roll}{result.bonus:+d}={result.total}{_vs(dc)}{_outcome(result.success)}"
 
 
+def is_save(args: dict) -> bool:
+    """Whether a `check` call asks for a saving throw."""
+    return str(args.get("test", "")).strip().casefold().endswith(" save")
+
+
 @tool(
     "check",
     "A character's ability check, skill check or saving throw against a DC you set: 10 easy, 15 "
@@ -331,7 +353,7 @@ def _check(table: Table, args: dict) -> tuple[Table, str]:
     dc = _int(args, "dc")
     if not 1 <= dc <= 30:
         raise ToolError("dc must be 1 to 30")
-    if test.casefold().endswith(" save"):
+    if is_save(args):
         _, character = _member(table, _text(args, "pc"), (ALIVE,))
         ability = _named(test[:-5].strip(), ABILITIES, "ability")
         result = rules.save(srd(), character, ability, table.rng, _mode(args), dc)
@@ -384,8 +406,8 @@ def _foe_ac(foe: dict) -> int:
 
 @tool(
     "attack",
-    "A weapon attack by the speaker's character or hireling on a foe: rolls to hit and, on a "
-    "hit, damage.",
+    "A weapon attack by the speaker's character on a foe: rolls to hit and, on a hit, damage. "
+    "While foes stand a hireling is refused: code acts for it when the round ends.",
     {
         "pc": PC,
         "weapon": _prop("string", "a weapon the character carries"),
@@ -397,6 +419,7 @@ def _foe_ac(foe: dict) -> int:
 )
 def _attack(table: Table, args: dict) -> tuple[Table, str]:
     handle, character = _actor(table, args)
+    _not_yet(table, character)
     foe = _foe(table, _text(args, "foe"))
     weapon = _named(_text(args, "weapon"), srd().equipment["weapons"], "weapon")
     table = _take_attack(table, handle, character)
@@ -451,7 +474,7 @@ def _spell_damage(table: Table, spell: dict, result: rules.Cast, foes: list[dict
 @tool(
     "cast",
     "The speaker's character or hireling casts a spell they know: attack and save spells name foes, "
-    "healing spells name a target.",
+    "healing spells name a target. While foes stand a hireling is refused.",
     {
         "pc": PC,
         "spell": _prop("string", "a spell the character knows"),
@@ -466,6 +489,7 @@ def _spell_damage(table: Table, spell: dict, result: rules.Cast, foes: list[dict
 )
 def _cast(table: Table, args: dict) -> tuple[Table, str]:
     handle, character = _actor(table, args)
+    _not_yet(table, character)
     name = _named(_text(args, "spell"), character.spells, "spell")
     spell = srd().spells[name]
     if "pool" in spell:
@@ -565,7 +589,7 @@ def _rider_line(character: Character, rider: rules.Rider) -> str:
 
 @tool(
     "foe_attack",
-    "A foe attacks a party member. Use it for every foe on its turn.",
+    "A foe attacks a party member. Code rolls it when the round ends.",
     {
         "foe": FOE,
         "attack": _prop("string", "one of the foe's attacks, as listed in the prompt"),
@@ -632,7 +656,8 @@ def _damage(table: Table, args: dict) -> tuple[Table, str]:
 
 @tool(
     "death_save",
-    "The death saving throw of the speaker's character or hireling when it is dying.",
+    "The death saving throw of the speaker's character or hireling when it is dying. Code "
+    "rolls it.",
     {"pc": PC},
     ["pc"],
 )
@@ -662,7 +687,7 @@ def _movers(table: Table) -> set[str]:
 @tool(
     "move",
     "The party travels one hex in a compass direction: e, ne, nw, w, sw or se. Foes left "
-    "standing are left behind.",
+    "standing are left behind, and entering town ends the expedition.",
     {
         "direction": _prop(
             "string", "e, ne, nw, w, sw or se", enum=list(hexmap.DIRECTIONS)
@@ -682,7 +707,8 @@ def _move(table: Table, args: dict) -> tuple[Table, str]:
         moved=True,
     )
     if (q, r) == hexmap.TOWN_HEX:
-        return table, f"moved {heading} to town"
+        ended = replace(table, ending=True)
+        return ended, f"moved {heading} to town; the expedition ends"
     fresh = (q, r) not in table.hexes
     if fresh:
         item = hexmap.hex_item(table.seed, q, r, _today(table), table.expedition.id)
@@ -858,6 +884,42 @@ def _rest(table: Table, args: dict) -> tuple[Table, str]:
     return (
         _put_expedition(_put_pc(table, handle, rested), spent=spent),
         f"{character.name} short rest, spent {result.spent} dice, healed {result.healed}; {_hp(rested)}",
+    )
+
+
+def _require_camp(table: Table, handle: str, character: Character) -> None:
+    """SRD 5.1, Resting: a long rest needs at least 1 hit point and comes once in 24
+    hours, which an expedition stands in for. Fighting breaks it."""
+    _no_foes(table, "a long rest")
+    if table.expedition.hex == hexmap.TOWN_HEX:
+        raise ToolError(
+            f'a long rest in town is the inn: "{typed_as("expedition", "end")}", '
+            f'then "{typed_as("long", "rest")}"'
+        )
+    if character.hp < 1:
+        raise ToolError(f"{character.name} needs at least 1 hp for a long rest")
+    if handle in table.expedition.camped:
+        raise ToolError(
+            f"{character.name} has already taken a long rest this expedition"
+        )
+
+
+@tool(
+    "long_rest",
+    "A long rest in camp for the speaker's character or hireling: all hit points, spell "
+    "slots and features back. Once per expedition for each. Refused while foes stand, at "
+    "0 hit points or in town.",
+    {"pc": PC},
+    ["pc"],
+)
+def _long_rest(table: Table, args: dict) -> tuple[Table, str]:
+    handle, character = _actor(table, args, (ALIVE, DYING, STABLE))
+    _require_camp(table, handle, character)
+    rested = rules.long_rest(srd(), character)
+    camped = (*table.expedition.camped, handle)
+    return (
+        _put_expedition(_put_pc(table, handle, rested), camped=camped),
+        f"{character.name} long rest in camp; {_hp(rested)}",
     )
 
 

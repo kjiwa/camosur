@@ -7,16 +7,31 @@ from contextlib import contextmanager
 from brain.commands.registry import CommandError, Context
 from brain.memory import contains_identifier
 from brain.west_marches.characters import Character
+from brain.west_marches.commands import typed_as, usage
 from brain.west_marches.expedition import Expedition
 from brain.west_marches.store import campaign_store
 
-NO_CHARACTER = (
-    'you have no character; "!dnd character new <name> <class> <race...>" makes one'
-)
-NOT_IN_ONE = 'you are in no expedition; "!dnd expedition propose <goal...>" makes one'
-CHANGED = 'expeditions changed; "!dnd expedition list" shows them'
 NAME = re.compile(r"[A-Za-z0-9'-]{1,24}")
 NAME_RULE = "a name is 1 to 24 letters, digits, ' or -"
+
+
+def no_character() -> str:
+    return f'you have no character; "{usage("character", "new")}" makes one'
+
+
+def not_in_one() -> str:
+    return f'you are in no expedition; "{usage("expedition", "propose")}" makes one'
+
+
+def not_afield() -> str:
+    return (
+        "you are in no active expedition; "
+        f'"{typed_as("expedition", "list")}" shows them'
+    )
+
+
+def changed() -> str:
+    return f'expeditions changed; "{typed_as("expedition", "list")}" shows them'
 
 
 def require_name(name: str) -> None:
@@ -64,8 +79,13 @@ def character(ctx: Context, campaign: str) -> Character:
     """The sender's character; the commands that act as one ask for it here."""
     item = campaign_store(ctx.store).pc(campaign, ctx.sender)
     if not item:
-        raise CommandError(NO_CHARACTER)
+        raise CommandError(no_character())
     return Character.from_item(item)
+
+
+def bot_nick(ctx: Context) -> str:
+    net = ctx.network or ctx.config.default_network
+    return ctx.store.active_nick(net) or ctx.config.nicks_for(net)[0]
 
 
 def my_expedition(ctx: Context, campaign: str) -> Expedition | None:

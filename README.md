@@ -27,15 +27,18 @@ With no provider found, the bot runs offline: it never chats, and tells each per
 !dnd board
 !dnd expedition accept 1
 !dnd expedition start
-!dnd go <e|ne|nw|w|sw|se>
+!dnd go <e|ne|nw|w|sw|se|home>
+!dnd flee
 !dnd explore
 !dnd attack <foe> [weapon]
 !dnd cast <spell> [target]
-!dnd rest [dice]
+!dnd short rest [dice]
+!dnd long rest
+!dnd death save
 !dnd expedition end
 ```
 
-Replies during an expedition end with a `Next:` line of what works now. Other text is not played.
+Replies during an expedition end with a `Next:` line of what works now. Entering town ends the expedition. Other text is not played.
 
 ### Cloud models
 
@@ -92,16 +95,16 @@ uvx camosur run
 
 `camosur` routes each job to a named model slot (`banter`, `guard`, `reflection`, `west_marches`, and the optional `review`, the judge of `camosur review --config`; without it no judge runs). `guard`, `reflection` and `west_marches` use `banter`'s model unless `[routes]` names their own. Small hosted models handle the non-GM routes well; the West Marches GM route is more demanding. For local CPU models see [Ollama](#ollama).
 
-Results from the fictional public eval suite (3 runs per case, projected at 100 calls/day; `west_marches` from `brain/evals/results/2026-12-05.md`, the other routes from `brain/evals/results/2026-12-03.md`):
+Results from the fictional public eval suite (projected at 100 calls/day; `west_marches` at 15 runs per case from `brain/evals/results/2026-12-07.md`, the other routes at 3 runs from `brain/evals/results/2026-12-03.md`):
 
 | Route | Model | Limit cases (strict) | Limit cases (2/3 runs) | Contract | Est. USD/month |
 |---|---|---|---|---|---:|
 | `guard` | `us.amazon.nova-lite-v1:0` | 10/10 | 10/10 | 30/30 | 0.07 |
 | `banter` | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 9/10 | 10/10 | 36/36 | 2.34 |
 | `reflection` | `us.amazon.nova-pro-v1:0` | 6/6 | 6/6 | 18/18 | 3.12 |
-| `west_marches` | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 8/9 | 8/9 | 27/27 | 26.90 |
+| `west_marches` | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | 5/14 | 13/14 | 195/210 | 26.54 |
 
-Note: on Haiku 4.5 the `west_marches` route fails one case, `west-marches-natural-one`: the GM sometimes asks how a risky jump is made instead of calling the check. Run the suite before choosing a GM model.
+Note: a case counts only if all 15 of its `west_marches` runs pass; 13 of the 14 pass at least two thirds. The common misses are a third line, which the bot trims, and, in `west-marches-name-not-race`, a character called by class. Run the suite before choosing a GM model.
 
 Run the eval suite against any candidate model:
 
@@ -118,7 +121,7 @@ For a self-hosted AWS deployment (single Spot EC2 instance over IPv6, Litestream
 See [docs/architecture.md](docs/architecture.md) for process topology, message dispatch, and deployment diagrams.
 
 - **Chat** (`brain/chat/`): Presence windows, measured channel rhythm, burst holding, thread-aware addressing, catch-up remarks, conversation openers, link title fetching, optional cultural calendar awareness (`US`, `CA`, `GB`, `AU`, `INTL`) and per-channel timezones, outbound safety guard (`KEEP`/`DROP`) and a stop check (`YES`/`NO`) on each line for camosur that hushes the channel when told to stop, daily and monthly spend caps, and nightly reflection (`brain/reflect/`). Turn rules evaluate in order (`offline`, `away`, `hard`, `summon`, `answer`, `hushed`, `quiet`, `held`, `queued`, `ignored`, `other`, `engaged`, `unprompted`), and periodic ticks evaluate `offline`, `backlog`, `catchup`, and `opener`.
-- **West Marches** (`brain/west_marches/`): SRD 5.1 rules core (Fighter, Rogue, Cleric, Wizard to level 5; four races; spells to 3rd level; ~20 monsters), seeded hex map, expeditions, and shared journal. Players interact in-channel via `!dnd`: `!dnd status` recaps the campaign, the sender's character and last expedition and ends with a `Next:` line of what to type; `!dnd board` lists contracts for the nearest uncleared sites with their bounties, and `!dnd expedition accept <n>` takes one. Each feature hex holds a three-stage site: an approach check, a challenge that spawns the site's resident guardians, and a sanctum that pays loot. `!dnd town hire <name> <class>` adds a Human hireling of the hirer's level to a proposed expedition for 200 cp, at most two per player, and `!dnd town dismiss <name>` refunds it before the party sets out. The GM plays a hireling when its hirer speaks. `!dnd explore`, `attack`, `cast` and `rest` play in code with no model call, online too (online, a line that does not name a real foe, spell or target goes to the GM). In a fight by command, a dying character's death save is its turn, once a round, and a refused command changes nothing. A round ends once every living player has had a turn, or when one takes a second: each hireling then attacks the first standing foe, and each foe attacks a living member picked at random. A bonus-action spell leaves the turn open, a spell names one target, and a rest takes the caster's hirelings along. A hireling counts in the encounter budget, takes half a player's share of coin and XP (its XP is not kept), gains no levels and leaves when the party returns. The post made when the party sets out and the campaign page list hirelings. Foes are drawn within the ring's challenge rating and spend the SRD 5.2.1 moderate XP budget for the living party (at most two per character); a spider's bite adds a poison save. Code prints every roll and hit point change as `Result:` lines and closes each GM turn with a `Next:` line; the model writes only the story. Each campaign has a public page, published under `map/` in `out` and linked from `[pages] url` (map, current expedition and foes, party, recent results, board, past expeditions) that shows character names, never handles or goals typed in the channel.
+- **West Marches** (`brain/west_marches/`): SRD 5.1 rules core (Fighter, Rogue, Cleric, Wizard to level 5; four races; spells to 3rd level; ~20 monsters), seeded hex map, expeditions, and shared journal. Players interact in-channel via `!dnd`: `!dnd status` recaps the campaign, the sender's character and last expedition and ends with a `Next:` line of what to type; `!dnd board` lists contracts for the nearest uncleared sites with their bounties, and `!dnd expedition accept <n>` takes one. Each feature hex holds a three-stage site: an approach check, a challenge that spawns the site's resident guardians, and a sanctum that pays loot. `!dnd town hire <name> <class>` adds a Human hireling of the hirer's level to a proposed expedition for 200 cp, at most two per player, and `!dnd town dismiss <name>` refunds it before the party sets out. The GM plays a hireling when its hirer speaks, outside a fight. `!dnd go`, `flee`, `explore`, `attack`, `cast`, `short rest`, `long rest` and `death save` are resolved in code; the GM then tells the story. Online, any other line is the GM's to play, including a command that does not name a real foe, spell or target. Entering town ends the expedition. A long rest in town is the inn; afield it is a camp, with no foes standing and at least 1 hit point, once per expedition for each character. In a fight a command is its sender's turn, as is free text for which the GM plays something the speaker's character chose to do. Damage, saving throws and travel are not turns, and a refused command or a question changes nothing. A dying character's death save is its turn, once a round. A round ends once every living player has had a turn, or when one takes a second: each hireling then heals a fallen member of the party if it has the spell and slot, else attacks the first standing foe, and each foe attacks a living member picked at random. A bonus-action spell by command leaves the turn open, a spell by command names one target, and a rest takes the caster's hirelings along. A hireling counts in the encounter budget, takes half a player's share of coin and XP (its XP is not kept), gains no levels and leaves when the party returns. The post made when the party sets out and the campaign page list hirelings. Foes are drawn within the ring's challenge rating and spend the SRD 5.2.1 moderate XP budget for the living party (at most two per character); a spider's bite adds a poison save. Code prints every roll and hit point change as `Result:` lines and closes each turn with a `Next:` line; the model writes only the story. Each campaign has a public page, published under `map/` in `out` and linked from `[pages] url` (map, current expedition and foes, party, recent results, board, past expeditions) that shows character names, never handles or goals typed in the channel.
 - **Slap** (`brain/slap/`): `!slap <nick>` and `!slap <nick> with <item>` with configurable trout chance and cooldown.
 - **Seen** (`brain/seen/`): `!seen <nick>` reports per-channel last-seen activity (channel-only, never leaking DMs, other channels, hostmasks, or memory notes).
 - **Weather** (`brain/weather/`): `!weather <location>` looks up current conditions via Open-Meteo (with two-tier caching, optional Lambda proxy for IPv6-only hosts, guarded LLM replies, and deterministic fallback).

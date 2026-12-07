@@ -49,7 +49,7 @@ def with_foes(t, *foes):
 
 def test_every_spec_is_json_and_has_an_executor():
     names = [spec.name for spec in tools.SPECS]
-    assert len(names) == len(set(names)) == 15
+    assert len(names) == len(set(names)) == 16
     assert set(names) == set(tools.EXECUTORS)
     for spec in tools.SPECS:
         assert spec.description
@@ -391,7 +391,8 @@ def test_a_move_says_which_way_town_lies():
 def test_moving_home_says_so_and_writes_no_hex():
     t = make(here=(1, 0))
     after, line, ok = run(t, "move", direction="w")
-    assert ok and line == "moved w to town"
+    assert ok and line == "moved w to town; the expedition ends"
+    assert after.ending
     assert after.hexes == {} and after.touched == frozenset()
 
 
@@ -1121,6 +1122,7 @@ VALID = {
     "explore": {"pc": "ada"},
     "loot": {},
     "rest": {"pc": "ada"},
+    "long_rest": {"pc": "ada"},
     "note_hex": {"text": "a cold spring"},
     "end_expedition": {},
 }
@@ -1209,7 +1211,9 @@ def test_explore_is_refused_when_every_player_is_dead():
 
 
 def test_every_speaker_bound_tool_includes_the_hireling():
-    bound = {"attack", "check", "cast", "use", "death_save", "rest", "explore"}
+    # `attack` needs a foe, and a hireling's attack in a fight is code's.
+    bound = {"check", "cast", "use", "death_save", "explore"}
+    bound |= {"rest", "long_rest"}
     phrase = "speaker's character or hireling"
     assert {s.name for s in tools.SPECS if phrase in s.description} == bound
     refused = run(led(bob="alive"), "rest", pc="bob")[1]

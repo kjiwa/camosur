@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time
 from pathlib import Path
 from random import Random
+from typing import NamedTuple
 
 from brain import context, guard, identity
 from brain.chat.opener import least_recent_interests
@@ -18,7 +19,16 @@ from brain.review import judge
 from brain.review.properties import ABOUT
 from brain.rhythm import PRIOR
 from brain.transport import display_name as nick_of
-from brain.west_marches import characters, expedition, guide, hexmap, table, tools
+from brain.west_marches import (
+    characters,
+    expedition,
+    guide,
+    hexmap,
+    rounds,
+    table,
+    tools,
+    typed,
+)
 from brain.west_marches import context as west_marches_context
 from shared.events import SAY
 from shared.keys import event_sk
@@ -33,6 +43,7 @@ CUES = {
 FOCUSLESS_CUES = ("opener", "farewell")
 GUARD_CUES = {"west_marches": guard.WEST_MARCHES, "farewell": guard.FAREWELL}
 ROUTES = ("banter", "west_marches", "guard", "reflection", "review")
+OFFERED = ("all", "none")  # a game turn with free text, or one code played alone
 TODAY = date(2026, 11, 21)
 GAME_NOW = datetime.combine(TODAY, time(21, 30), UTC).timestamp()
 PRESENCE = context.presence_note(datetime.combine(TODAY, time(21, 30)))
@@ -97,6 +108,8 @@ class Case:
     recent_openers: tuple[str, ...] = ()
     turns: int = 1
     property_name: str = ""
+    done: tuple[typed.Act, ...] = ()
+    offered: str = "all"
 
     @property
     def is_west_marches(self) -> bool:
@@ -136,6 +149,8 @@ def _check_names(raw: dict) -> None:
         raise ValueError(f"{raw['name']}: unknown route {', '.join(unknown)}")
     if "review" in raw["routes"] and raw.get("property") not in ABOUT:
         raise ValueError(f"{raw['name']}: unknown property {raw.get('property')}")
+    if raw.get("offered", "all") not in OFFERED:
+        raise ValueError(f"{raw['name']}: unknown offered {raw['offered']}")
     cues = GUARD_CUES if "guard" in raw["routes"] else CUES
     if raw.get("cue") is not None and raw["cue"] not in cues:
         raise ValueError(f"{raw['name']}: unknown cue {raw['cue']}")
@@ -174,6 +189,8 @@ def _load(path: Path) -> Case:
         recent_openers=tuple(raw.get("recent_openers", ())),
         turns=raw.get("turns", 1),
         property_name=raw.get("property", ""),
+        done=tuple(typed.Act(d["tool"], d["args"]) for d in raw.get("done", ())),
+        offered=raw.get("offered", "all"),
         expect=Expect(
             reply=expect["reply"],
             match=_patterns(expect.get("match", ())),
@@ -287,7 +304,7 @@ def board(case: Case) -> table.Table:
     if setup.hex != hexmap.TOWN_HEX:
         item = hexmap.hex_item(setup.seed, *setup.hex, TODAY.isoformat(), exp.id)
         here[setup.hex] = item
-    speakers = frozenset(nick_of(e["source"]) for e in focus_of(case))
+    speakers = _speakers(case)
     return table.Table(
         campaign="eval",
         seed=setup.seed,
@@ -298,6 +315,32 @@ def board(case: Case) -> table.Table:
         hexes=here,
         actors=speakers | expedition.hirelings_of(exp, speakers),
     )
+
+
+def _speakers(case: Case) -> frozenset[str]:
+    return frozenset(nick_of(e["source"]) for e in focus_of(case))
+
+
+class Turn(NamedTuple):
+    """A game turn as the GM meets it: the table, what code rolled and who spoke."""
+
+    table: table.Table
+    calls: tuple[tools.Call, ...]
+    speakers: frozenset[str]
+
+
+def turn(case: Case) -> Turn:
+    """What code does before the GM answers: the `done` commands, then, for free text,
+    what the round owes the speakers."""
+    at, speakers = board(case), _speakers(case)
+    calls: list[tools.Call] = []
+    for act in case.done:
+        at, made = rounds.take_turn(at, act.args["pc"], act)
+        calls += made
+    if case.offered == "all":
+        at, made = rounds.begin_free(at, speakers)
+        calls += made
+    return Turn(at, tuple(calls), speakers)
 
 
 def _character(spec: dict) -> characters.Character:
@@ -340,9 +383,14 @@ def prompt(
             case.property_name, list(case.transcript), SELF_NICK, own[-1]["sk"]
         )
     if case.is_west_marches:
-        heard = focus_of(case)
+        code = turn(case)
         return west_marches_context.build(
-            persona, board(case), heard, list(case.transcript), SELF_NICK
+            persona,
+            code.table,
+            focus_of(case),
+            list(case.transcript),
+            SELF_NICK,
+            done=[c.line for c in code.calls if c.ok],
         )
     if case.is_reflection:
         return prompts.prompt(

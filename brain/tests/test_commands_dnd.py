@@ -20,7 +20,17 @@ from brain.west_marches.store import campaign_store
 
 register_channel_commands()
 
-PLAYER_NOUNS = (
+PLAY_COMMANDS = (
+    "go",
+    "flee",
+    "explore",
+    "attack",
+    "cast",
+    "short rest",
+    "long rest",
+    "death save",
+)
+CAMPAIGN_NOUNS = (
     "status",
     "character",
     "expedition",
@@ -28,11 +38,14 @@ PLAYER_NOUNS = (
     "journal",
     "town",
     "board",
-    "explore",
-    "attack",
-    "cast",
-    "rest",
 )
+PLAYER_NOUNS = (*(c.split()[0] for c in PLAY_COMMANDS), *CAMPAIGN_NOUNS)
+LISTED = [
+    "Play:",
+    *(f"  {c}" for c in PLAY_COMMANDS),
+    "Campaign:",
+    *(f"  {n}" for n in CAMPAIGN_NOUNS),
+]
 
 
 def as_(store, handle, text):
@@ -75,7 +88,7 @@ def started(store, *handles):
 
 def test_a_players_help_lists_only_player_nouns_each_within_one_line(store):
     lines = as_(store, "ada", "help")
-    assert [line.partition(":")[0] for line in lines[:-2]] == list(PLAYER_NOUNS)
+    assert [line.partition(": ")[0] for line in lines[:-2]] == LISTED
     assert lines[-2] == '"!dnd help <noun>" shows its commands'
     assert (
         lines[-1]
@@ -93,6 +106,15 @@ def test_a_players_help_lists_only_player_nouns_each_within_one_line(store):
     ]
 
 
+@pytest.mark.parametrize(
+    "command", ["go", "flee", "death save", "short rest", "long rest"]
+)
+def test_help_lists_each_play_command_by_the_words_a_player_types(store, command):
+    lines = as_(store, "ada", "help")
+    play = lines[lines.index("Play:") : lines.index("Campaign:")]
+    assert any(line.startswith(f"  {command}: ") for line in play)
+
+
 def test_offline_help_ends_with_the_senders_next_step(store):
     offline = replace(
         CONFIG, routes={"banter": replace(CONFIG.routes["banter"], model_id=OFFLINE)}
@@ -105,8 +127,7 @@ def test_offline_help_ends_with_the_senders_next_step(store):
 
 def test_the_owners_help_lists_the_player_nouns(store):
     lines = run_dnd(store, CONFIG, LOCAL, "help").lines
-    shown = [line.partition(":")[0] for line in lines[:-2]]
-    assert shown == list(PLAYER_NOUNS)
+    assert [line.partition(": ")[0] for line in lines[:-2]] == LISTED
     exp_help = run_dnd(store, CONFIG, LOCAL, "help expedition").lines
     assert any(
         line == "!dnd expedition start [id]: start a proposed expedition"

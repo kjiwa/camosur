@@ -1,12 +1,16 @@
-"""The game master's turn: a tool loop over Converse, then the shared reply pipeline."""
+"""The game master's turn: code plays the commands, then a tool loop over Converse
+plays the free text and tells the story, which goes through the shared reply pipeline.
+"""
 
 import re
 from collections.abc import Callable, Sequence
+from functools import partial
 from typing import NamedTuple
 
 from brain import LOG, budget, guard, llm, outbox
+from brain.commands.registry import CommandError
 from brain.limits import screen_reason
-from brain.lines import HUMAN_KINDS, nicks_in, sk_of
+from brain.lines import HUMAN_KINDS, nick_of, nicks_in, sk_of
 from brain.store import LockBusy, Store
 from brain.turn import reply as shared
 from brain.turn import signoff
@@ -29,8 +33,10 @@ from brain.west_marches import (
     table,
     tools,
     town,
+    typed,
 )
-from brain.west_marches.characters import ALIVE, DYING
+from brain.west_marches.characters import ALIVE
+from brain.west_marches.commands import DND_PREFIX
 from brain.west_marches.expedition import Expedition
 from brain.west_marches.store import campaign_store
 from brain.west_marches.table import Table
@@ -39,14 +45,20 @@ from shared.events import SAY
 
 MAX_ROUNDS = 3
 LAST_CALL = "No more tools this turn. Answer the players now with what happened."
+ROUND_ENDS = (
+    "The round ends and code rolled:\n{}\nNo more tools. Tell the whole turn again, "
+    "these included."
+)
+CODE_ROLLED = frozenset({"death_save", "foe_attack"})
 RESULT = "Result:"
 BUSY_LINE = "The GM could not answer just now (the model is busy); send your action again in a minute."
-SAVED_NOTE = "That death save is rolled; the next comes when the round ends."
-DND_PREFIX = re.compile(r"^!dnd(?:\s+|$)", re.IGNORECASE)
+UNPLAYED = "{}: the expedition ended first, so that was not played."
 NUMBER = re.compile(r"\d+")
 PLACE = re.compile(r"(?<![\d,])(?!\d{1,3},\d{3}(?!\d))(-?\d+),(-?\d+)(?![\d,])")
 
 Ask = Callable[[str, list], llm.Reply | None]
+Close = Callable[[Table], tuple[Table, list[Call]]]
+Run = Callable[[Table, str, dict], tuple[Table, list[Call]]]
 
 
 class Facts(NamedTuple):
@@ -73,54 +85,102 @@ class Played(NamedTuple):
     raw_text: str = ""
 
 
-def play(board: Table, system: str, messages: list, ask: Ask) -> Played:
-    """Up to `MAX_ROUNDS` rounds of tool calls, then a last call whose own tool calls are
-    ignored. The table keeps what the tools did even when the budget stops the play."""
+def _call(board: Table, name: str, args: dict) -> tuple[Table, list[Call]]:
+    board, made = tools.call(board, name, args)
+    return board, [made]
+
+
+def play(
+    board: Table,
+    system: str,
+    messages: list,
+    ask: Ask,
+    close: Close | None = None,
+    narrate: bool = False,
+    run: Run = _call,
+) -> Played:
+    """The GM's tool loop; `narrate` asks once and runs no tools. `run` plays one of the
+    model's calls, which it lists last. `close` then ends the speakers' turn, and a round
+    that closes with attacks is told again."""
+    limit = 0 if narrate else MAX_ROUNDS
+    played, messages = _tool_loop(board, system, messages, ask, limit, run)
+    if close is None or (played.stopped and not played.calls):
+        return played
+    board, ended = close(played.table)
+    played = played._replace(table=board, calls=(*played.calls, *ended))
+    if played.stopped or played.filtered or not results(ended):
+        return played
+    return _tell_round(played, system, messages, ended, ask)
+
+
+def _tool_loop(
+    board: Table, system: str, messages: list, ask: Ask, limit: int, run: Run
+) -> tuple[Played, list]:
+    """Up to `limit` rounds of tool calls, then a last call whose own tool calls are
+    ignored, and the messages that led to it. The table keeps what the tools did even
+    when the budget stops the play."""
     calls: list[Call] = []
-    for asked in range(1, MAX_ROUNDS + 2):
+    for asked in range(1, limit + 2):
         reply = ask(system, messages)
         if reply is None:
-            return Played("", board, tuple(calls), asked - 1, True)
-        if reply.filtered:
-            return Played(
-                "",
+            return Played("", board, tuple(calls), asked - 1, True), messages
+        if reply.filtered or not reply.tool_uses or asked > limit:
+            played = Played(
+                "" if reply.filtered else reply.text,
                 board,
                 tuple(calls),
                 asked,
                 False,
-                filtered=True,
+                filtered=reply.filtered,
                 raw_text=reply.raw_text,
             )
-        if not reply.tool_uses or asked > MAX_ROUNDS:
-            return Played(
-                reply.text,
-                board,
-                tuple(calls),
-                asked,
-                False,
-                raw_text=reply.raw_text,
-            )
-        board, results = _run_tools(board, reply.tool_uses, calls)
+            return played, messages
+        board, answers = _run_tools(board, reply.tool_uses, calls, run)
         messages = [
             *messages,
             llm.Turn("assistant", reply.raw_text, reply.tool_uses),
             llm.Turn(
                 "user",
-                LAST_CALL if asked == MAX_ROUNDS else "",
-                tool_results=tuple(results),
+                LAST_CALL if asked == limit else "",
+                tool_results=tuple(answers),
             ),
         ]
     raise AssertionError("the loop returns on its last round")
 
 
+def _tell_round(
+    played: Played, system: str, messages: list, ended: list[Call], ask: Ask
+) -> Played:
+    """The story told again with the round's end in it, or the first one when the model
+    cannot be asked or says nothing."""
+    rolled = "\n".join(f"- {c.line}" for c in ended if c.ok)
+    messages = [
+        *messages,
+        llm.Turn("assistant", played.raw_text.strip() or outbox.SILENCE),
+        llm.Turn("user", ROUND_ENDS.format(rolled)),
+    ]
+    try:
+        reply = ask(system, messages)
+    except llm.Busy:
+        return played
+    if reply is None:
+        return played
+    played = played._replace(asked=played.asked + 1)
+    if reply.filtered or not outbox.parse_reply(reply.text):
+        return played
+    return played._replace(text=reply.text, raw_text=reply.raw_text)
+
+
 def _run_tools(
-    board: Table, uses: Sequence[llm.ToolUse], calls: list[Call]
+    board: Table, uses: Sequence[llm.ToolUse], calls: list[Call], run: Run
 ) -> tuple[Table, list[llm.ToolResult]]:
     results = []
     for use in uses:
-        board, made = tools.call(board, use.name, use.input)
-        calls.append(made)
-        results.append(llm.ToolResult(use.id, use.name, made.line, made.ok))
+        board, made = run(board, use.name, use.input)
+        calls.extend(made)
+        line = "\n".join(c.line for c in made)
+        ok = any(c.ok for c in made)
+        results.append(llm.ToolResult(use.id, use.name, line, ok))
     return board, results
 
 
@@ -159,41 +219,89 @@ def _places(*boards: Table) -> frozenset[tuple[int, int]]:
     return frozenset(found)
 
 
-def _travel_order(board: Table, line: Heard) -> tuple[str, ...] | None:
-    pc = board.pcs.get(line.who.handle)
+class ByCode(NamedTuple):
+    """What code made of a batch of lines: the table it left, its tool calls, why lines
+    were refused, the free text left for the GM and the lines the GM reads."""
+
+    table: Table
+    calls: tuple[Call, ...] = ()
+    refused: tuple[str, ...] = ()
+    free: tuple[Heard, ...] = ()
+    shown: tuple[Heard, ...] = ()
+
+    @property
+    def speakers(self) -> frozenset[str]:
+        """Who typed the free text."""
+        return frozenset(h.who.handle for h in self.free)
+
+
+def _travel(board: Table, handle: str, text: str) -> typed.Act | None:
+    pc = board.pcs.get(handle)
     if pc is None or pc.status != ALIVE:
         return None
+    order = intent.move_intent(text, board.expedition.hex)
+    return None if order is None else typed.travel(order)
+
+
+def _act(board: Table, line: Heard, offline: bool) -> typed.Act | None:
+    """The act code plays for the line, None for free text. `WordsError` refuses it:
+    a command whose words do not fit is the GM's to read, and offline there is none."""
+    handle = line.who.handle
     text = DND_PREFIX.sub("", line.event.get("text", "").strip(), count=1)
-    return intent.move_intent(text, board.expedition.hex)
+    try:
+        return typed.parse(board, handle, text)
+    except CommandError:
+        return _travel(board, handle, text)
+    except typed.WordsError:
+        act = _travel(board, handle, text)
+        if act is None and offline:
+            raise
+        return act
 
 
-def _split_due_axis(board: Table, heard: list[Heard]) -> tuple[list[Heard], list[str]]:
-    """The lines left for the GM, and the code replies to the lines that name due north
-    or south, which no hex heading answers."""
-    playable: list[Heard] = []
-    replies: list[str] = []
+def _by_code(board: Table, heard: list[Heard], offline: bool) -> ByCode:
+    """Plays each command and travel order as its sender's turn, in order."""
+    calls: list[Call] = []
+    refused: list[str] = []
+    free: list[Heard] = []
+    shown: list[Heard] = []
     for line in heard:
-        order = _travel_order(board, line)
-        if order is not None and len(order) == 2:
-            first, second = order
-            axis = "north" if "n" in first else "south"
-            replies.append(
-                f"There is no due {axis} here: !dnd go {first} or !dnd go {second}"
-            )
-        else:
-            playable.append(line)
-    return playable, replies
-
-
-def _auto_move(board: Table, heard: list[Heard]) -> tuple[Table, list[Call]]:
-    """Moves the party in code on the first travel order, before the GM plays."""
-    for line in heard:
-        order = _travel_order(board, line)
-        if order is None:
+        try:
+            act = _act(board, line, offline)
+        except typed.WordsError as error:
+            refused.append(str(error))
             continue
-        board, made = tools.call(board, "move", {"direction": order[0]})
-        return board, [made]
-    return board, []
+        if act is None:
+            free.append(line)
+            shown.append(line)
+            continue
+        board, made = rounds.take_turn(board, line.who.handle, act)
+        calls += made
+        refused += refusals(made)
+        if results(made):
+            shown.append(line)
+    return ByCode(board, tuple(calls), tuple(refused), tuple(free), tuple(shown))
+
+
+def _resolve(board: Table, heard: list[Heard], offline: bool) -> ByCode:
+    """Everything code rolls before the GM plays: the commands, then what the round
+    owes the free text. Free text of a party now home is answered unplayed."""
+    code = _by_code(board, heard, offline)
+    if code.table.ending:
+        return _unplayed(code)
+    if not code.free:
+        return code
+    begin = rounds.pass_by if offline else rounds.begin_free
+    board, made = begin(code.table, code.speakers)
+    return code._replace(table=board, calls=(*code.calls, *made))
+
+
+def _unplayed(code: ByCode) -> ByCode:
+    notes = dict.fromkeys(
+        UNPLAYED.format(nick_of(h.event["source"])) for h in code.free
+    )
+    shown = tuple(h for h in code.shown if h not in code.free)
+    return code._replace(refused=(*code.refused, *notes), free=(), shown=shown)
 
 
 def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
@@ -216,126 +324,123 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
         session.now,
         frozenset(h.who.handle for h in heard),
     )
-    playable, redirects = _split_due_axis(at, heard)
-    step = post.say(session, session.target, redirects, step)
-    if not playable:
-        mark_answered(session, sk_of(heard[-1].event))
-        return step
     offline = session.app.config.offline
-    # A GM turn is a round of its own; without a model, code counts the rounds.
-    roll = rounds.turn_saves if offline else rounds.death_saves
-    board_for_play, auto_calls = roll(at)
-    board_for_play, moves = _auto_move(board_for_play, playable)
-    auto_calls = [*auto_calls, *moves]
-    if offline:
-        board_for_play, round_calls = rounds.carry_on(board_for_play)
-        calls = (*auto_calls, *round_calls)
-        played = Played("", board_for_play, calls, 0, False)
-        return _play_by_code(session, at, played, playable, step)
-    talk = _talk(session, exp, heard[-1].event)
-    system, messages = context.build(
-        session.app.persona,
-        board_for_play,
-        [h.event for h in playable],
-        talk,
-        session.nick,
-        max_context_tokens=session.app.config.routes[ROUTE].max_context_tokens,
-        done=[c.public for c in auto_calls if c.ok and c.public],
-    )
-    specs = _specs_after(moves)
-    try:
-        played = play(board_for_play, system, messages, _ask(session, specs))
-    except llm.Busy:
-        return _busy(session, heard, step)
-    if auto_calls:
-        played = played._replace(calls=(*auto_calls, *played.calls))
-    result = _settle(session, played)
-    turn_result = "budget" if played.stopped else result
-    spoken = result == "ok" and not played.stopped
-    ledger = _ledger(played.calls) if spoken else []
+    code = _resolve(at, heard, offline)
+    talk = [] if offline else _talk(session, exp, heard[-1].event)
+    if _settle(session, Played("", code.table, code.calls, 0, False)) != "ok":
+        mark_answered(session, sk_of(heard[-1].event))
+        LOG.info("west_marches turn result=conflict")
+        return step
+    ledger = _ledger(code.calls)
     step = post.queue(session, session.target, ledger, step)
+    if ledger:
+        # What is saved and posted must not be replayed if the story is never told.
+        mark_answered(session, sk_of(heard[-1].event))
+    if offline or not (ledger or code.free):
+        return _answer_by_code(session, code, heard, step)
+    return _answer_by_gm(session, at, code, talk, heard, step)
+
+
+def _answer_by_code(
+    session: Session, code: ByCode, heard: list[Heard], step: int
+) -> int:
+    """Closes a turn no model plays: the refusals, a word to anyone whose free text
+    code cannot play, and the `Next:` line."""
+    offline = session.app.config.offline
+    saved = {c.args["pc"] for c in code.calls if c.name == "death_save" and c.ok}
+    unplayed = any(h.who.handle not in saved for h in code.free)
+    notes = [*code.refused, *([guide.OFFLINE_NOTE] if unplayed else [])]
+    step = post.say(session, session.target, notes, step)
     mark_answered(session, sk_of(heard[-1].event))
-    if played.stopped:
-        _camp(session)
-    story: list[outbox.Line] = []
-    if spoken:
-        facts = Facts(
-            known_numbers(system, messages, played.calls),
-            talk,
-            heard[-1].event,
-            frozenset(nicks_in(h.event for h in heard)),
-            _places(at, played.table),
-        )
-        story, turn_result = _story_lines(
-            session, system, messages, played, facts, bool(ledger)
-        )
-        step = post.queue(session, session.target, story, step)
-        if not played.table.ending:
-            step = _close(session, campaign, heard[-1].who.handle, step)
     LOG.info(
-        "west_marches turn rounds=%d tools=%d lines=%d result=%s",
-        played.asked,
-        len(played.calls),
-        len(ledger) + len(story),
-        turn_result,
+        "west_marches turn rounds=0 tools=%d lines=%d result=%s",
+        len(code.calls),
+        len(results(code.calls)),
+        "offline" if offline else "refused",
     )
-    return step
+    return _close(session, code.table, heard[-1].who.handle, step)
 
 
-def _play_by_code(
+def _answer_by_gm(
     session: Session,
     before: Table,
-    played: Played,
+    code: ByCode,
+    talk: list[dict],
     heard: list[Heard],
     step: int,
 ) -> int:
-    """A turn without a language model: the results code already rolled, a word to
-    anyone whose free text it cannot play, and the `Next:` line."""
-    result = _settle(session, played)
+    """The GM plays the free text, when there is some, and tells the turn's story. Once
+    code has brought the party home there is nothing left to play or save."""
+    system, messages = context.build(
+        session.app.persona,
+        code.table,
+        [h.event for h in code.shown],
+        talk,
+        session.nick,
+        max_context_tokens=session.app.config.routes[ROUTE].max_context_tokens,
+        done=[c.line for c in code.calls if c.ok],
+    )
+    home = code.table.ending
+    playing = bool(code.free)
+    close, run = None, _call
+    if playing:
+        close = partial(rounds.end_free, speakers=code.speakers)
+        run = partial(rounds.free_call, speakers=code.speakers)
+    ask = _ask(session, specs_for(code.calls, playing))
+    try:
+        played = play(
+            code.table, system, messages, ask, close, narrate=not playing, run=run
+        )
+    except llm.Busy:
+        return _busy(session, code, heard, step)
+    result = "ok" if home else _settle(session, played)
     ledger = _ledger(played.calls) if result == "ok" else []
     step = post.queue(session, session.target, ledger, step)
     mark_answered(session, sk_of(heard[-1].event))
-    step = post.say(
-        session, session.target, _notes(before, played, heard, bool(ledger)), step
-    )
+    story: list[outbox.Line] = []
+    if result == "ok":
+        step = post.say(session, session.target, list(code.refused), step)
+        if played.stopped:
+            _camp(session)
+            result = "budget"
+        else:
+            facts = Facts(
+                known_numbers(system, messages, (*code.calls, *played.calls)),
+                talk,
+                heard[-1].event,
+                frozenset(nicks_in(h.event for h in heard)),
+                _places(before, played.table),
+            )
+            ledgered = bool(ledger or results(code.calls))
+            story, result = _story_lines(
+                session, system, messages, played, facts, ledgered, bool(code.free)
+            )
+            step = post.queue(session, session.target, story, step)
+        step = _close(session, played.table, heard[-1].who.handle, step)
     LOG.info(
-        "west_marches turn rounds=0 tools=%d lines=%d result=offline",
-        len(played.calls),
-        len(ledger),
+        "west_marches turn rounds=%d tools=%d lines=%d result=%s",
+        played.asked,
+        len(code.calls) + len(played.calls),
+        len(results(code.calls)) + len(ledger) + len(story),
+        result,
     )
-    return _close(session, before.campaign, heard[-1].who.handle, step)
-
-
-def _notes(
-    before: Table, played: Played, heard: list[Heard], ledgered: bool
-) -> list[str]:
-    """What code says to a line it could not play: one that asked for more than a death
-    save or a move, or a second save in one round."""
-    rolled = {c.args["pc"] for c in played.calls if c.name == "death_save" and c.ok}
-    waiting = {k for k in rounds.had_turn(before) if before.pcs[k].status == DYING}
-    unplayed = any(
-        h.who.handle not in rolled | waiting and _travel_order(before, h) is None
-        for h in heard
-    )
-    notes = [SAVED_NOTE] if waiting & {h.who.handle for h in heard} else []
-    if unplayed or not (ledgered or notes):
-        notes.append(guide.OFFLINE_NOTE)
-    return notes
-
-
-def _busy(session: Session, heard: list[Heard], step: int) -> int:
-    """Nothing was saved, so the party is told to send the action again; the lines are
-    answered, or the next tick would replay them as one stale batch."""
-    LOG.info("west_marches turn result=busy")
-    step = post.say(session, session.target, [BUSY_LINE], step)
-    mark_answered(session, sk_of(heard[-1].event))
     return step
 
 
-def _close(session: Session, campaign: str, handle: str, step: int) -> int:
-    """The `Next:` line, written by code from the stored state; it never meets the model
-    or the guard."""
-    line = guide.next_step(session.store, campaign, handle, session.app.config.offline)
+def _busy(session: Session, code: ByCode, heard: list[Heard], step: int) -> int:
+    """What code did stands. The party is told to send unplayed free text again; the
+    lines are answered, or the next tick would replay them as one stale batch."""
+    LOG.info("west_marches turn result=busy")
+    unplayed = [BUSY_LINE] if code.free else []
+    step = post.say(session, session.target, [*code.refused, *unplayed], step)
+    mark_answered(session, sk_of(heard[-1].event))
+    return _close(session, code.table, heard[-1].who.handle, step)
+
+
+def _close(session: Session, board: Table, handle: str, step: int) -> int:
+    """The `Next:` line or the homecoming summary, written by code from the stored state;
+    it never meets the model or the guard."""
+    line = guide.after_turn(session.store, board, handle, session.app.config.offline)
     return post.say(session, session.target, [line], step)
 
 
@@ -354,11 +459,13 @@ def active(store: Store, campaign: str) -> Expedition | None:
     return active[0] if active else None
 
 
-def _specs_after(moves: list[Call]) -> list[llm.ToolSpec]:
-    """A move code already tried is spent for the turn, so the model is not offered one."""
-    if moves:
-        return [s for s in tools.SPECS if s.name != "move"]
-    return tools.SPECS
+def specs_for(calls: tuple[Call, ...], free: bool) -> list[llm.ToolSpec]:
+    """None for a turn code played alone. Otherwise all but what code rolls itself, and
+    a move it already tried."""
+    if not free:
+        return []
+    spent = CODE_ROLLED | {c.name for c in calls if c.name == "move"}
+    return [s for s in tools.SPECS if s.name not in spent]
 
 
 def _ask(session: Session, specs: list[llm.ToolSpec]) -> Ask:
@@ -378,20 +485,9 @@ def _ask(session: Session, specs: list[llm.ToolSpec]) -> Ask:
 
 
 def _settle(session: Session, played: Played) -> str:
-    """Writes what the tools changed; "conflict" when the expedition could not be saved."""
-    if not played.calls:
-        return "ok"
-    if not table.save(session.store, played.table):
-        return "conflict"
-    if played.table.ending:
-        table.bring_home(
-            session.store,
-            played.table.campaign,
-            expedition.with_sheets(played.table.expedition, played.table.pcs),
-            session.now,
-            author=session.nick,
-        )
-    return "ok"
+    """Writes what the turn changed; "conflict" when the expedition could not be saved."""
+    saved = table.settle(session.store, played.table, session.nick)
+    return "ok" if saved else "conflict"
 
 
 def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
@@ -403,8 +499,6 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
     meta = gs.campaign(campaign) if campaign else {}
     if not campaign or speaking_route(session.app.config) is None:
         return step
-    if session.app.config.offline:
-        return _close(session, campaign, exp.leader, step)
     at = table.load(
         store,
         campaign,
@@ -413,6 +507,8 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
         session.now,
         frozenset(exp.party),
     )
+    if session.app.config.offline:
+        return _close(session, at, exp.leader, step)
     town_name = meta.get("town", "town")
     rumors = town.rumors(meta["seed"], at.hexes) if "seed" in meta else []
     system, messages = context.build_opening(
@@ -433,7 +529,7 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
         )
     except llm.Busy:
         LOG.info("west_marches opening result=busy")
-        return _close(session, campaign, exp.leader, step)
+        return _close(session, at, exp.leader, step)
     if reply is None:
         _camp(session)
         return step
@@ -453,7 +549,7 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
         if redraft is not None and not redraft.filtered and redraft.text:
             lines, _, _ = _narrate(session, redraft.text, facts, context.OPENING_LINES)
     step = post.queue(session, session.target, lines, step)
-    return _close(session, campaign, exp.leader, step)
+    return _close(session, at, exp.leader, step)
 
 
 def _talk(session: Session, exp: Expedition, last: dict | None) -> list[dict]:
@@ -483,6 +579,11 @@ def results(calls: Sequence[Call]) -> list[str]:
     return [f"{RESULT} {c.public}" for c in calls if c.ok]
 
 
+def refusals(calls: Sequence[Call]) -> list[str]:
+    """Why each refused call did not work."""
+    return [c.line.removeprefix("error: ") for c in calls if not c.ok]
+
+
 def _ledger(calls: tuple[Call, ...]) -> list[outbox.Line]:
     return [outbox.Line(SAY, line) for line in results(calls)]
 
@@ -494,10 +595,11 @@ def _story_lines(
     played: Played,
     facts: Facts,
     ledgered: bool,
+    redraft: bool,
 ) -> tuple[list[outbox.Line], str]:
     """The guarded story, or the unchanged-state line when there is neither a story nor a
     ledger."""
-    story, outcome = _story(session, system, messages, played, facts)
+    story, outcome = _story(session, system, messages, played, facts, redraft)
     if story or outcome == "budget":
         return story, "ok"
     return ([] if ledgered else _unchanged(played.table)), "fallback"
@@ -509,6 +611,7 @@ def _story(
     messages: list,
     played: Played,
     facts: Facts,
+    redraft: bool,
 ) -> tuple[list[outbox.Line], str]:
     if played.filtered:
         lines, outcome, reason = [], "filtered", shared.FILTER_REASON
@@ -516,12 +619,12 @@ def _story(
         lines, outcome, reason = _narrate(session, played.text, facts)
     else:
         lines, outcome, reason = [], "empty", "empty reply"
-    if not lines and outcome not in ("budget", "error"):
-        redraft = _redraft_call(
+    if redraft and not lines and outcome not in ("budget", "error"):
+        again = _redraft_call(
             session, system, messages, played.raw_text, reason, played.calls
         )
-        if redraft is not None and not redraft.filtered and redraft.text:
-            lines, outcome, _ = _narrate(session, redraft.text, facts)
+        if again is not None and not again.filtered and again.text:
+            lines, outcome, _ = _narrate(session, again.text, facts)
     return lines, outcome
 
 

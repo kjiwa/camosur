@@ -1,10 +1,18 @@
 """West Marches commands: owner `campaign` commands and in-channel `!dnd` commands."""
 
+import re
 from datetime import datetime
 from random import Random
 from typing import TYPE_CHECKING
 
-from brain.commands.registry import CommandError, CommandRegistry, Context
+from brain.commands.registry import (
+    PLAYER,
+    Command,
+    CommandError,
+    CommandRegistry,
+    Context,
+    runnable,
+)
 from brain.config import Config
 from brain.store import Store
 
@@ -12,7 +20,31 @@ if TYPE_CHECKING:
     from brain.commands import Result
 
 DND_REGISTRY = CommandRegistry(prefix="!dnd")
+DND_PREFIX = re.compile(rf"^{re.escape(DND_REGISTRY.prefix)}(?:\s+|$)", re.IGNORECASE)
 GUEST = "(guest)"
+PLAY, CAMPAIGN = "Play", "Campaign"
+
+
+def player_command(noun: str, verb: str = "") -> Command:
+    """The registered player command; with no `verb`, the noun's bare or default one."""
+    register_channel_commands()
+    for cmd in DND_REGISTRY.commands:
+        named = cmd.verb == verb or (not verb and cmd.default)
+        if cmd.noun == noun and named and runnable(cmd, PLAYER):
+            return cmd
+    raise LookupError(f"missing player command {noun} {verb}".strip())
+
+
+def usage(noun: str, verb: str = "") -> str:
+    """The command with its argument placeholders."""
+    return DND_REGISTRY.usage_of(player_command(noun, verb))
+
+
+def typed_as(noun: str, verb: str = "", *values: object) -> str:
+    """The command as a player types it, `values` filling its arguments."""
+    player_command(noun, verb)
+    parts = (DND_REGISTRY.prefix, noun, verb, *values)
+    return " ".join(str(p) for p in parts if p != "")
 
 
 def register_channel_commands() -> None:
@@ -29,6 +61,9 @@ def _register_channel() -> None:
 
     # isort: on
 
+    for noun in DND_REGISTRY.nouns:
+        if noun not in DND_REGISTRY.sections:
+            DND_REGISTRY.set_section(noun, CAMPAIGN)
     register_help(DND_REGISTRY, footer=_help_footer)
 
 
@@ -38,7 +73,10 @@ def _help_footer(ctx: Context) -> str:
     from brain.west_marches.commands.play import campaign_of
 
     if not ctx.config.offline:
-        return 'during an expedition, "!dnd" followed by what you do plays in character'
+        return (
+            f'during an expedition, "{DND_REGISTRY.prefix}" followed by what you do '
+            "plays in character"
+        )
     try:
         campaign = campaign_of(ctx)
     except CommandError:

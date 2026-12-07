@@ -21,7 +21,8 @@ def srd() -> Srd:
 class Table:
     """One GM turn's state. `pcs` holds the players and then the hirelings, `actors`
     the handles whose lines are being answered and their hirelings, `touched` the hexes to write back, `ending` set when the party should go home.
-    `acted` tallies what each actor and foe has spent this turn; it is not stored."""
+    `acted` tallies what each actor and foe has spent this turn and `hirelings_turn` is
+    set while the round's end plays them; neither is stored."""
 
     campaign: str
     seed: int
@@ -36,6 +37,7 @@ class Table:
     moved: bool = False
     death_saved: frozenset[str] = frozenset()
     acted: dict[tuple[str, str], int] = field(default_factory=dict)
+    hirelings_turn: bool = False
 
 
 def load(
@@ -89,6 +91,16 @@ def save(store: Store, table: Table) -> bool:
             return False
         for q, r in table.touched:
             gs.put_hex(table.campaign, q, r, table.hexes[(q, r)])
+    return True
+
+
+def settle(store: Store, table: Table, author: str) -> bool:
+    """`save`, then the party goes home when the turn ended the expedition."""
+    if not save(store, table):
+        return False
+    if table.ending:
+        ended = expedition.with_sheets(table.expedition, table.pcs)
+        bring_home(store, table.campaign, ended, table.now, author=author)
     return True
 
 
