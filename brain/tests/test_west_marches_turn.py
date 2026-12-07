@@ -34,7 +34,7 @@ from brain.tests.west_marches_support import (
 )
 from brain.turn.people import observe
 from brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_session
-from brain.west_marches import expedition, gm, guide, hexmap, sites, tools
+from brain.west_marches import expedition, gm, guide, hexmap, sites, tools, town
 from brain.west_marches.activity import WEST_MARCHES
 from brain.west_marches.characters import Character
 from brain.west_marches.store import campaign_store
@@ -211,9 +211,10 @@ def test_ending_the_expedition_brings_the_party_home_with_a_journal_entry(
     )
     (entry,) = campaign_store(west_marches_app.store).journal(CAMPAIGN, 5)
     assert entry["expedition"] == exp.id
-    assert told(db) == [
+    assert sent(db) == [
         "Result: the expedition ends; the party heads home",
         "Back to town.",
+        "Expedition 0001: find the tower. 2 in the party, 1 log entries, 300 xp.",
     ]
 
 
@@ -857,7 +858,7 @@ def test_a_travel_line_moves_the_party_before_the_gm_plays(
 
     turn(west_marches_app, feed, bedrock, (ALICE, line))
 
-    ledger, story = told(db)
+    ledger, story = told(db)[:2]
     assert ledger.startswith(f"Result: moved {heading} to ")
     assert story == "The party sets off."
     q, r = (int(n) for n in where.split(","))
@@ -1288,3 +1289,128 @@ def test_offline_a_dying_speakers_second_save_ends_the_round(
     assert "alice death save" in first and "alice death save" in second
     assert attack.startswith("goblin-1 Scimitar vs bob")
     assert guide.OFFLINE_NOTE not in sent(db)
+
+
+def go_offline(app):
+    routes = {k: replace(r, model_id=llm.OFFLINE) for k, r in app.config.routes.items()}
+    app.config = replace(app.config, routes=routes)
+
+
+def by_the_town_gate(app, clock):
+    """The party one hex east of town with its contract done."""
+    exp = start(app, clock)
+    exp = replace(exp, hex=(1, 0), target=SITE_HEX, done=True)
+    gs = campaign_store(app.store)
+    gs.put_hex(CAMPAIGN, 1, 0, hexmap.hex_item(7, 1, 0, "2026-11-20", exp.id))
+    assert gs.save_expedition(CAMPAIGN, exp, {})
+    return exp
+
+
+def came_home_paid_once(app, db, exp):
+    gs = campaign_store(app.store)
+    assert gs.expedition(CAMPAIGN, exp.id).status == expedition.DONE
+    paid = town.bounty(gm.table.srd(), exp.target)
+    for handle in PARTY:
+        pc = Character.from_item(gs.pc(CAMPAIGN, handle))
+        assert (pc.expedition, pc.xp) == (None, (300 + paid.xp) // 2)
+    assert len(gs.journal(CAMPAIGN, 5)) == 1
+    assert sent(db)[-1].startswith("Expedition 0001: find the tower. ")
+    assert not any(line.startswith("Next: ") for line in sent(db))
+
+
+TRAVEL_HOME = ("!dnd go w", "!dnd go home", "!dnd flee", "!dnd we return to town")
+
+
+@pytest.mark.parametrize("offline", [False, True])
+@pytest.mark.parametrize("line", TRAVEL_HOME)
+def test_entering_town_ends_the_expedition_and_pays(
+    west_marches_app, feed, db, clock, line, offline
+):
+    if offline:
+        go_offline(west_marches_app)
+    exp = by_the_town_gate(west_marches_app, clock)
+    bedrock = ScriptedBedrock(*([] if offline else [says("The gates open.")]))
+
+    play_lines(west_marches_app, feed, bedrock, (ALICE, line))
+
+    story = [] if offline else ["The gates open."]
+    assert sent(db)[:-1] == ["Result: moved w to town; the expedition ends", *story]
+    came_home_paid_once(west_marches_app, db, exp)
+
+
+def test_the_gms_move_into_town_ends_the_expedition(west_marches_app, feed, db, clock):
+    exp = by_the_town_gate(west_marches_app, clock)
+    bedrock = ScriptedBedrock(
+        calls(("move", {"direction": "w"}), ("rest", {"pc": "alice"})),
+        says("The gates open."),
+    )
+
+    play_lines(west_marches_app, feed, bedrock, (ALICE, "!dnd lead us back, friends"))
+
+    assert sent(db)[:-1] == [
+        "Result: moved w to town; the expedition ends",
+        "The gates open.",
+    ]
+    came_home_paid_once(west_marches_app, db, exp)
+
+
+@pytest.mark.parametrize("offline", [False, True])
+def test_nothing_more_is_played_once_the_party_is_home(
+    west_marches_app, feed, db, clock, offline
+):
+    if offline:
+        go_offline(west_marches_app)
+    exp = by_the_town_gate(west_marches_app, clock)
+    gs = campaign_store(west_marches_app.store)
+    bob = Character.from_item(gs.pc(CAMPAIGN, "bob"))
+    gs.put_pc(CAMPAIGN, "bob", replace(bob, hp=0, status="dying").item())
+    bedrock = ScriptedBedrock(*([] if offline else [says("The gates open.")]))
+
+    play_lines(
+        west_marches_app,
+        feed,
+        bedrock,
+        (ALICE, "!dnd flee"),
+        (ALICE, "!dnd short rest"),
+        (BOB, "!dnd I groan"),
+    )
+
+    results = [line for line in sent(db) if line.startswith("Result: ")]
+    assert results == ["Result: moved w to town; the expedition ends"]
+    assert "the expedition has ended" in sent(db)
+    for request in bedrock.requests:
+        assert "toolConfig" not in request
+    assert Character.from_item(gs.pc(CAMPAIGN, "bob")).status == "dying"
+    came_home_paid_once(west_marches_app, db, exp)
+
+
+def test_a_busy_model_on_arrival_still_tells_the_summary(
+    west_marches_app, feed, db, clock
+):
+    exp = by_the_town_gate(west_marches_app, clock)
+    busy = ClientError({"Error": {"Code": "ThrottlingException"}}, "Converse")
+    bedrock = ScriptedBedrock(busy, busy, busy, busy)
+
+    play_lines(
+        west_marches_app, feed, bedrock, (ALICE, "!dnd flee"), (BOB, "!dnd I cheer")
+    )
+
+    assert gm.BUSY_LINE not in sent(db)
+    came_home_paid_once(west_marches_app, db, exp)
+
+
+@pytest.mark.parametrize("offline", [False, True])
+def test_a_typed_long_rest_afield_is_played_by_code(
+    west_marches_app, feed, db, clock, offline
+):
+    if offline:
+        go_offline(west_marches_app)
+    exp = at_a_site(west_marches_app, clock)
+    bedrock = ScriptedBedrock(*([] if offline else [says("The fire burns low.")]))
+
+    play_lines(west_marches_app, feed, bedrock, (ALICE, "!dnd long rest"))
+
+    assert sent(db)[0].startswith("Result: alice long rest in camp; alice hp ")
+    assert sent(db)[-1].startswith("Next: ")
+    gs = campaign_store(west_marches_app.store)
+    assert gs.expedition(CAMPAIGN, exp.id).camped == ("alice",)

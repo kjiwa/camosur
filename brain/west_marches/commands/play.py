@@ -83,6 +83,11 @@ def character(ctx: Context, campaign: str) -> Character:
     return Character.from_item(item)
 
 
+def bot_nick(ctx: Context) -> str:
+    net = ctx.network or ctx.config.default_network
+    return ctx.store.active_nick(net) or ctx.config.nicks_for(net)[0]
+
+
 def my_expedition(ctx: Context, campaign: str) -> Expedition | None:
     """The sender's proposed or active expedition."""
     return campaign_store(ctx.store).open_expedition(campaign, ctx.sender)

@@ -295,6 +295,7 @@ def _without(
         leader=leader,
         hirelings={k: v for k, v in exp.hirelings.items() if v["hirer"] != handle},
         departed={k: v for k, v in exp.departed.items() if v["hirer"] != handle},
+        camped=tuple(h for h in exp.camped if h != handle),
         log=tuple(
             line for line in exp.log if not any(_names(t, line) for t in scrub_tokens)
         ),

@@ -94,6 +94,16 @@ def save(store: Store, table: Table) -> bool:
     return True
 
 
+def settle(store: Store, table: Table, author: str) -> bool:
+    """`save`, then the party goes home when the turn ended the expedition."""
+    if not save(store, table):
+        return False
+    if table.ending:
+        ended = expedition.with_sheets(table.expedition, table.pcs)
+        bring_home(store, table.campaign, ended, table.now, author=author)
+    return True
+
+
 def contracts(store: Store, campaign: str) -> list[town.Contract]:
     """The contracts on the board: sites not cleared and not an open expedition's target."""
     gs = campaign_store(store)

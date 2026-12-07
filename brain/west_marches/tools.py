@@ -14,6 +14,7 @@ from brain import LOG, llm
 from brain.memory import contains_identifier
 from brain.west_marches import dice, encounters, expedition, hexmap, loot, rules, sites
 from brain.west_marches.characters import ALIVE, DEAD, DYING, STABLE, Character
+from brain.west_marches.commands import typed_as
 from brain.west_marches.srd import ABILITIES, DAMAGE_TYPES
 from brain.west_marches.table import Table, srd
 
@@ -71,6 +72,8 @@ def run(table: Table, name: str, args: dict) -> tuple[Table, str, bool, str]:
     part of the line the channel may show (empty for a rejected call, which returns the
     table unchanged)."""
     try:
+        if table.ending:
+            raise ToolError("the expedition has ended")
         if name not in EXECUTORS:
             raise ToolError(f"no tool {name!r}")
         if not isinstance(args, dict):
@@ -670,7 +673,7 @@ def _movers(table: Table) -> set[str]:
 @tool(
     "move",
     "The party travels one hex in a compass direction: e, ne, nw, w, sw or se. Foes left "
-    "standing are left behind.",
+    "standing are left behind, and entering town ends the expedition.",
     {
         "direction": _prop(
             "string", "e, ne, nw, w, sw or se", enum=list(hexmap.DIRECTIONS)
@@ -690,7 +693,8 @@ def _move(table: Table, args: dict) -> tuple[Table, str]:
         moved=True,
     )
     if (q, r) == hexmap.TOWN_HEX:
-        return table, f"moved {heading} to town"
+        ended = replace(table, ending=True)
+        return ended, f"moved {heading} to town; the expedition ends"
     fresh = (q, r) not in table.hexes
     if fresh:
         item = hexmap.hex_item(table.seed, q, r, _today(table), table.expedition.id)
@@ -866,6 +870,42 @@ def _rest(table: Table, args: dict) -> tuple[Table, str]:
     return (
         _put_expedition(_put_pc(table, handle, rested), spent=spent),
         f"{character.name} short rest, spent {result.spent} dice, healed {result.healed}; {_hp(rested)}",
+    )
+
+
+def _require_camp(table: Table, handle: str, character: Character) -> None:
+    """SRD 5.1, Resting: a long rest needs at least 1 hit point and comes once in 24
+    hours, which an expedition stands in for. Fighting breaks it."""
+    _no_foes(table, "a long rest")
+    if table.expedition.hex == hexmap.TOWN_HEX:
+        raise ToolError(
+            f'a long rest in town is the inn: "{typed_as("expedition", "end")}", '
+            f'then "{typed_as("long", "rest")}"'
+        )
+    if character.hp < 1:
+        raise ToolError(f"{character.name} needs at least 1 hp for a long rest")
+    if handle in table.expedition.camped:
+        raise ToolError(
+            f"{character.name} has already taken a long rest this expedition"
+        )
+
+
+@tool(
+    "long_rest",
+    "A long rest in camp for the speaker's character or hireling: all hit points, spell "
+    "slots and features back. Once per expedition for each. Refused while foes stand, at "
+    "0 hit points or in town.",
+    {"pc": PC},
+    ["pc"],
+)
+def _long_rest(table: Table, args: dict) -> tuple[Table, str]:
+    handle, character = _actor(table, args, (ALIVE, DYING, STABLE))
+    _require_camp(table, handle, character)
+    rested = rules.long_rest(srd(), character)
+    camped = (*table.expedition.camped, handle)
+    return (
+        _put_expedition(_put_pc(table, handle, rested), camped=camped),
+        f"{character.name} long rest in camp; {_hp(rested)}",
     )
 
 

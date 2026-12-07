@@ -63,6 +63,10 @@ def short_rest(board: Table, handle: str, words: str) -> Act:
     return Act("rest", {"pc": handle, "hit_dice": dice})
 
 
+def long_rest(board: Table, handle: str, words: str) -> Act:
+    return Act("long_rest", {"pc": handle})
+
+
 def death_save(board: Table, handle: str, words: str) -> Act:
     return Act("death_save", {"pc": handle})
 

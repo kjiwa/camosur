@@ -9,21 +9,28 @@ from brain.commands.registry import PLAYER, CommandError, Context, Traits
 from brain.west_marches import gm, guide, hexmap, rounds, table, typed
 from brain.west_marches.commands import DND_REGISTRY, PLAY, town
 from brain.west_marches.commands.play import (
+    bot_nick,
     campaign_of,
     changed,
     my_expedition,
     not_afield,
     refusing,
 )
-from brain.west_marches.expedition import ACTIVE
+from brain.west_marches.expedition import ACTIVE, Expedition
 from brain.west_marches.town import INN_CP
 
 Builder = Callable[[table.Table, str, str], typed.Act]
+InTown = Callable[[Context], list[str]]
+
+
+def _afield(ctx: Context, campaign: str) -> Expedition | None:
+    exp = my_expedition(ctx, campaign)
+    return exp if exp is not None and exp.status == ACTIVE else None
 
 
 def _board(ctx: Context, campaign: str) -> table.Table:
-    exp = my_expedition(ctx, campaign)
-    if exp is None or exp.status != ACTIVE:
+    exp = _afield(ctx, campaign)
+    if exp is None:
         raise CommandError(not_afield())
     return table.load(
         ctx.store,
@@ -45,16 +52,19 @@ def _play(ctx: Context, build: Builder, words: str) -> list[str]:
     results = gm.results(calls)
     if not results:
         raise CommandError(refused[0])
-    if not table.save(ctx.store, board):
+    if not table.settle(ctx.store, board, bot_nick(ctx)):
         raise CommandError(changed())
-    after = guide.next_step(ctx.store, campaign, ctx.sender, ctx.config.offline)
+    after = guide.after_turn(ctx.store, board, ctx.sender, ctx.config.offline)
     return [*results, *refused, after]
 
 
-def _handler(build: Builder) -> Callable[..., list[str]]:
-    """Runs the command by itself; `build` stays on it for `typed.parse`."""
+def _handler(build: Builder, in_town: InTown | None) -> Callable[..., list[str]]:
+    """Runs the command by itself, or `in_town` for a sender on no expedition; `build`
+    stays on it for `typed.parse`."""
 
     def run(ctx: Context, *words: str | None) -> list[str]:
+        if in_town and _afield(ctx, campaign_of(ctx)) is None:
+            return in_town(ctx)
         return _play(ctx, build, " ".join(w for w in words if w))
 
     run.build = build
@@ -62,7 +72,12 @@ def _handler(build: Builder) -> Callable[..., list[str]]:
 
 
 def _command(
-    name: str, args: str, summary: str, build: Builder, traits: Traits
+    name: str,
+    args: str,
+    summary: str,
+    build: Builder,
+    traits: Traits,
+    in_town: InTown | None = None,
 ) -> None:
     noun, _, verb = name.partition(" ")
     DND_REGISTRY.command(
@@ -73,7 +88,7 @@ def _command(
         types=(text,) * len(args.split()),
         audience=PLAYER,
         traits=replace(traits, section=PLAY),
-    )(_handler(build))
+    )(_handler(build, in_town))
 
 
 _command(
@@ -122,18 +137,15 @@ _command(
 _command("rest", "[dice]", SHORT_REST, typed.short_rest, Traits(hidden=True))
 
 
-@DND_REGISTRY.command(
-    "long",
-    "rest",
+_command(
+    "long rest",
     "",
-    f"long rest at the inn in town for {INN_CP} cp",
-    audience=PLAYER,
-    traits=Traits(section=PLAY, about="long rest at the inn", label="long rest"),
+    f"long rest at the inn in town for {INN_CP} cp, or in camp with your hirelings "
+    "once per expedition",
+    typed.long_rest,
+    Traits(about="long rest in camp or at the inn", label="long rest"),
+    in_town=town.inn,
 )
-def long_rest(ctx: Context) -> list[str]:
-    return town.inn(ctx)
-
-
 _command(
     "death save",
     "",

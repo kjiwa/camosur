@@ -336,7 +336,7 @@ def _answer_by_code(
         len(results(code.calls)),
         "offline" if offline else "refused",
     )
-    return _close(session, code.table.campaign, heard[-1].who.handle, step)
+    return _close(session, code.table, heard[-1].who.handle, step)
 
 
 def _answer_by_gm(
@@ -347,7 +347,8 @@ def _answer_by_gm(
     heard: list[Heard],
     step: int,
 ) -> int:
-    """The GM plays the free text, when there is some, and tells the turn's story."""
+    """The GM plays the free text, when there is some, and tells the turn's story. Once
+    code has brought the party home there is nothing left to play or save."""
     system, messages = context.build(
         session.app.persona,
         code.table,
@@ -357,16 +358,18 @@ def _answer_by_gm(
         max_context_tokens=session.app.config.routes[ROUTE].max_context_tokens,
         done=[c.line for c in code.calls if c.ok],
     )
+    home = code.table.ending
+    playing = bool(code.free) and not home
     close = None
-    if code.free:
+    if playing:
         fighting = bool(code.table.expedition.foes)
         close = partial(rounds.end_free, speakers=code.speakers, fighting=fighting)
-    ask = _ask(session, _specs_for(code.calls, bool(code.free)))
+    ask = _ask(session, _specs_for(code.calls, playing))
     try:
-        played = play(code.table, system, messages, ask, close, narrate=not code.free)
+        played = play(code.table, system, messages, ask, close, narrate=not playing)
     except llm.Busy:
         return _busy(session, code, heard, step)
-    result = _settle(session, played)
+    result = "ok" if home else _settle(session, played)
     ledger = _ledger(played.calls) if result == "ok" else []
     step = post.queue(session, session.target, ledger, step)
     mark_answered(session, sk_of(heard[-1].event))
@@ -389,8 +392,7 @@ def _answer_by_gm(
                 session, system, messages, played, facts, ledgered, bool(code.free)
             )
             step = post.queue(session, session.target, story, step)
-        if not played.table.ending:
-            step = _close(session, before.campaign, heard[-1].who.handle, step)
+        step = _close(session, played.table, heard[-1].who.handle, step)
     LOG.info(
         "west_marches turn rounds=%d tools=%d lines=%d result=%s",
         played.asked,
@@ -405,16 +407,16 @@ def _busy(session: Session, code: ByCode, heard: list[Heard], step: int) -> int:
     """What code did stands. The party is told to send unplayed free text again; the
     lines are answered, or the next tick would replay them as one stale batch."""
     LOG.info("west_marches turn result=busy")
-    unplayed = [BUSY_LINE] if code.free else []
+    unplayed = [BUSY_LINE] if code.free and not code.table.ending else []
     step = post.say(session, session.target, [*code.refused, *unplayed], step)
     mark_answered(session, sk_of(heard[-1].event))
-    return _close(session, code.table.campaign, heard[-1].who.handle, step)
+    return _close(session, code.table, heard[-1].who.handle, step)
 
 
-def _close(session: Session, campaign: str, handle: str, step: int) -> int:
-    """The `Next:` line, written by code from the stored state; it never meets the model
-    or the guard."""
-    line = guide.next_step(session.store, campaign, handle, session.app.config.offline)
+def _close(session: Session, board: Table, handle: str, step: int) -> int:
+    """The `Next:` line or the homecoming summary, written by code from the stored state;
+    it never meets the model or the guard."""
+    line = guide.after_turn(session.store, board, handle, session.app.config.offline)
     return post.say(session, session.target, [line], step)
 
 
@@ -460,17 +462,8 @@ def _ask(session: Session, specs: list[llm.ToolSpec]) -> Ask:
 
 def _settle(session: Session, played: Played) -> str:
     """Writes what the turn changed; "conflict" when the expedition could not be saved."""
-    if not table.save(session.store, played.table):
-        return "conflict"
-    if played.table.ending:
-        table.bring_home(
-            session.store,
-            played.table.campaign,
-            expedition.with_sheets(played.table.expedition, played.table.pcs),
-            session.now,
-            author=session.nick,
-        )
-    return "ok"
+    saved = table.settle(session.store, played.table, session.nick)
+    return "ok" if saved else "conflict"
 
 
 def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
@@ -482,8 +475,6 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
     meta = gs.campaign(campaign) if campaign else {}
     if not campaign or speaking_route(session.app.config) is None:
         return step
-    if session.app.config.offline:
-        return _close(session, campaign, exp.leader, step)
     at = table.load(
         store,
         campaign,
@@ -492,6 +483,8 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
         session.now,
         frozenset(exp.party),
     )
+    if session.app.config.offline:
+        return _close(session, at, exp.leader, step)
     town_name = meta.get("town", "town")
     rumors = town.rumors(meta["seed"], at.hexes) if "seed" in meta else []
     system, messages = context.build_opening(
@@ -512,7 +505,7 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
         )
     except llm.Busy:
         LOG.info("west_marches opening result=busy")
-        return _close(session, campaign, exp.leader, step)
+        return _close(session, at, exp.leader, step)
     if reply is None:
         _camp(session)
         return step
@@ -532,7 +525,7 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
         if redraft is not None and not redraft.filtered and redraft.text:
             lines, _, _ = _narrate(session, redraft.text, facts, context.OPENING_LINES)
     step = post.queue(session, session.target, lines, step)
-    return _close(session, campaign, exp.leader, step)
+    return _close(session, at, exp.leader, step)
 
 
 def _talk(session: Session, exp: Expedition, last: dict | None) -> list[dict]:

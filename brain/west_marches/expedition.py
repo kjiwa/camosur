@@ -16,7 +16,7 @@ LOG_MAX = 60
 GOAL_MAX = 100
 MAX_HIRELINGS = 2
 HIRE_PREFIX = "hire:"
-TUPLE_FIELDS = ("party", "hex", "log", "foes", "spent", "target")
+TUPLE_FIELDS = ("party", "hex", "log", "foes", "spent", "target", "camped")
 
 
 class ExpeditionError(ValueError):
@@ -42,6 +42,7 @@ class Expedition:
     done: bool = False
     hirelings: dict = field(default_factory=dict)
     departed: dict = field(default_factory=dict)  # kept for `forget` to find the names
+    camped: tuple = ()  # who has had a long rest on this expedition
 
     def item(self) -> dict:
         data = asdict(self)

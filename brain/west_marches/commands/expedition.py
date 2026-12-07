@@ -14,6 +14,7 @@ from brain.west_marches import ACTIVITY, expedition, gm, guide, sites, table, to
 from brain.west_marches.characters import DEAD, Character
 from brain.west_marches.commands import DND_REGISTRY, typed_as, usage
 from brain.west_marches.commands.play import (
+    bot_nick,
     campaign_of,
     changed,
     character,
@@ -189,11 +190,6 @@ def leave(ctx: Context) -> list[str]:
     return [f"{me.name} left expedition {exp.id}"]
 
 
-def _bot_nick(ctx: Context) -> str:
-    net = ctx.network or ctx.config.default_network
-    return ctx.store.active_nick(net) or ctx.config.nicks_for(net)[0]
-
-
 def _leave_active(ctx: Context, campaign: str, exp: Expedition) -> None:
     gs = campaign_store(ctx.store)
     now = ctx.clock.timestamp()
@@ -204,7 +200,7 @@ def _leave_active(ctx: Context, campaign: str, exp: Expedition) -> None:
             empty = replace(expedition.drop_hirelings(exp, mine), party=(), leader="")
             saved = gs.save_expedition(campaign, empty, home)
             if saved:
-                table.bring_home(ctx.store, campaign, empty, now, author=_bot_nick(ctx))
+                table.bring_home(ctx.store, campaign, empty, now, author=bot_nick(ctx))
         else:
             saved = gs.save_expedition(
                 campaign, expedition.leave(exp, ctx.sender, now), home
@@ -326,7 +322,7 @@ def end(ctx: Context) -> list[str]:
             f'"{typed_as("expedition", "leave")}" leaves it'
         )
     if not table.bring_home(
-        ctx.store, campaign, exp, ctx.clock.timestamp(), author=_bot_nick(ctx)
+        ctx.store, campaign, exp, ctx.clock.timestamp(), author=bot_nick(ctx)
     ):
         raise CommandError(f'expedition {exp.id} changed; "{_listing()}" shows it')
     ended = campaign_store(ctx.store).expedition(campaign, exp.id)

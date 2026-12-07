@@ -18,6 +18,8 @@ from brain.west_marches.typed import Act
 
 # SRD 5.1, Sneak Attack: "The attack must use a finesse or a ranged weapon."
 SNEAK_PROPERTY, SNEAK_KIND = "finesse", "ranged"
+# The states in which a hireling shares its hirer's rest; a long rest needs 1 hit point.
+RESTERS = {"rest": (ALIVE, STABLE), "long_rest": (ALIVE,)}
 
 Played = tuple[Table, list[Call]]
 
@@ -25,6 +27,8 @@ Played = tuple[Table, list[Call]]
 def death_saves(board: Table) -> Played:
     """One death save, rolled by code, for each dying actor."""
     calls: list[Call] = []
+    if board.ending:
+        return board, calls
     for handle in sorted(board.actors):
         pc = board.pcs.get(handle)
         if pc is None or pc.status != DYING or handle in board.death_saved:
@@ -241,25 +245,30 @@ def _attack(board: Table, key: str, weapon: str, aimed: str | None) -> Played:
     return board, calls
 
 
-def _rest(board: Table, handle: str, args: dict) -> Played:
-    """The player's short rest, and their hirelings' with it."""
-    board, made = tools.call(board, "rest", args)
+def _rest(board: Table, handle: str, act: Act) -> Played:
+    """The player's short or long rest, and their hirelings' with it."""
+    board, made = tools.call(board, act.tool, act.args)
     calls = [made]
     if not made.ok:
         return board, calls
     for key, character in board.pcs.items():
-        if character.hirer != handle or character.status not in (ALIVE, STABLE):
+        if character.hirer != handle or character.status not in RESTERS[act.tool]:
             continue
-        hireling = {"pc": key, "hit_dice": typed.hit_dice_to_spend(character)}
-        board, made = tools.call(board, "rest", hireling)
+        board, made = tools.call(board, act.tool, _hireling_rest(act, key, character))
         calls.append(made)
     return board, calls
+
+
+def _hireling_rest(act: Act, key: str, character: Character) -> dict:
+    if act.tool == "long_rest":
+        return {"pc": key}
+    return {"pc": key, "hit_dice": typed.hit_dice_to_spend(character)}
 
 
 def _perform(board: Table, handle: str, act: Act) -> Played:
     if act.tool == "attack":
         return _attack(board, handle, act.args["weapon"], act.args["foe"])
-    if act.tool == "rest":
-        return _rest(board, handle, act.args)
+    if act.tool in RESTERS:
+        return _rest(board, handle, act)
     board, made = tools.call(board, act.tool, act.args)
     return board, [made]

@@ -16,7 +16,7 @@ from brain.west_marches.commands import (
 )
 from brain.west_marches.expedition import ACTIVE, DONE, PROPOSED, Expedition
 from brain.west_marches.store import CampaignStore, campaign_store
-from brain.west_marches.table import srd
+from brain.west_marches.table import Table, srd
 from brain.west_marches.tools import REST
 
 JOURNAL_SHOWN = 2
@@ -250,6 +250,15 @@ def next_step(
         else _afield(gs, campaign, mine)
     )
     return _downed(pc) or afield
+
+
+def after_turn(store: Store, board: Table, handle: str, offline: bool) -> str:
+    """What closes a play turn: the expedition's summary once the party is home, else
+    the `Next:` line."""
+    if not board.ending:
+        return next_step(store, board.campaign, handle, offline)
+    ended = campaign_store(store).expedition(board.campaign, board.expedition.id)
+    return expedition.summary(srd(), ended)
 
 
 def _campaign_line(
