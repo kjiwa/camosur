@@ -1,10 +1,14 @@
 import dataclasses
+import time as walltime
 
+from brain import links
 from brain.chat import chattiness
 from brain.chat.commands import review
+from brain.config import StatusPage
 from brain.review.properties import LABELS, TALKED_OVER
 from brain.tests.commands_support import CONFIG, ask
 from brain.tests.review_support import finding
+from camosur.irc.message import split
 
 
 def with_bucket(bucket):
@@ -27,56 +31,80 @@ def test_review_without_a_run_says_so(store):
     assert ask(store, "review") == ["no review has run yet"]
 
 
-class StubS3:
-    def __init__(self):
-        self.calls = []
-
-    def generate_presigned_url(self, operation, Params, ExpiresIn):
-        self.calls.append((operation, Params, ExpiresIn))
-        return "https://data.example/report?sig=1"
+PAGE_URL = "https://example.test"
+RUN = "2026-12-14T0900Z"
 
 
-def seed_run(store):
+def with_page(bucket="data-bucket"):
+    return dataclasses.replace(with_bucket(bucket), status=StatusPage(PAGE_URL, "/k"))
+
+
+def use_key(monkeypatch, value="secret\n"):
+    class Ssm:
+        def get_parameter(self, Name, WithDecryption):
+            return {"Parameter": {"Value": value}}
+
+    monkeypatch.setattr("boto3.client", lambda name, config=None: Ssm())
+
+
+def seed_run(store, run=RUN):
     store.update_runtime(
         {
             "review_summary": "review dec 14 (24h): 41 lines of mine",
-            "review_report": "review/2026-12-14/report.html",
+            "review_report": f"review/{run}/report.html",
         }
     )
 
 
-def test_review_links_the_newest_report_for_one_hour(store, monkeypatch):
-    s3 = StubS3()
-    monkeypatch.setattr(review.aws, "client", lambda service: s3)
+def test_review_links_the_run_on_the_status_page_for_one_hour(store, monkeypatch):
+    use_key(monkeypatch)
+    seed_run(store)
+
+    summary, page = ask(store, "review", config=with_page())
+
+    assert summary == "review dec 14 (24h): 41 lines of mine"
+    prefix = f"{PAGE_URL}/review/{RUN}?t="
+    assert page.startswith(prefix)
+    token = page.removeprefix(prefix)
+    expiry = int(token.partition(".")[0])
+    assert token == links.issue(
+        b"secret",
+        expiry - review.LINK_SECONDS,
+        review.LINK_SECONDS,
+        scope=f"review/{RUN}",
+    )
+    assert walltime.time() + 3500 < expiry < walltime.time() + 3700
+
+
+def test_review_link_is_one_irc_chunk(store, monkeypatch):
+    use_key(monkeypatch)
+    seed_run(store)
+
+    for line in ask(store, "review", config=with_page()):
+        assert len(split(line)) == 1
+
+
+def test_review_run_that_is_not_a_timestamp_has_no_page(store, monkeypatch):
+    use_key(monkeypatch)
+    seed_run(store, run="../2026")
+
+    got = ask(store, "review", config=with_page())
+
+    assert got[1] == "no review page: the stored report key is not a run page"
+
+
+def test_review_without_a_status_page_says_so(store):
     seed_run(store)
 
     got = ask(store, "review", config=with_bucket("data-bucket"))
 
-    assert got == [
-        "review dec 14 (24h): 41 lines of mine",
-        "page (valid 1 hour): https://data.example/report?sig=1",
-    ]
-    assert s3.calls == [
-        (
-            "get_object",
-            {"Bucket": "data-bucket", "Key": "review/2026-12-14/report.html"},
-            3600,
-        )
-    ]
-
-
-def test_review_without_a_bucket_says_the_page_is_off(store):
-    seed_run(store)
-
-    got = ask(store, "review", config=with_bucket(""))
-
-    assert got[1] == "no review page: review.bucket is not set"
+    assert got[1] == "no review page: the status page is not configured"
 
 
 def test_review_whose_run_has_no_page_says_so(store):
     store.update_runtime({"review_summary": "review dec 14 (24h): 41 lines of mine"})
 
-    got = ask(store, "review", config=with_bucket("data-bucket"))
+    got = ask(store, "review", config=with_page())
 
     assert got[1] == "no review page: that run came before pages were written"
 

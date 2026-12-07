@@ -13,6 +13,7 @@ from brain.tests.commands_support import (
     CONFIG,
     ask,
 )
+from camosur.irc.message import split
 
 
 def at(hour, minute=0, day=20):
@@ -100,6 +101,18 @@ def test_the_token_matches_the_vector_the_status_page_accepts():
     assert links.issue(b"test-signing-key", 1_800_000_000, 60) == (
         "1800000060.2fb32fb0678c9c0753cfae1a2e875fe0684806e33455eb707607d0a547c96722"
     )
+
+
+def test_the_scoped_token_matches_the_vector_the_review_page_accepts():
+    assert links.issue(
+        b"test-signing-key", 1_800_000_000, 60, scope="review/2026-01-01T0000Z"
+    ) == ("1800000060.461b68b76eeefef90a04a609093a6905e7ac8288a01e25661b9a4819721ef8cb")
+
+
+def test_status_link_is_one_irc_chunk(store, monkeypatch):
+    use_ssm(monkeypatch, {"/k": "secret\n"})
+    for line in ask(store, "status", config=PAGE_CONFIG):
+        assert len(split(line)) == 1
 
 
 def test_status_says_the_page_is_unavailable_when_the_key_cannot_be_read(
