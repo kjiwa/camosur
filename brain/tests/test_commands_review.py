@@ -47,10 +47,14 @@ def use_key(monkeypatch, value="secret\n"):
     monkeypatch.setattr("boto3.client", lambda name, config=None: Ssm())
 
 
+FACTS = {"run": RUN, "hours": 24, "bot_lines": {"#lobby": 41}}
+HEADER = "review dec 14 (24h): 41 lines of mine in #lobby"
+
+
 def seed_run(store, run=RUN):
     store.update_runtime(
         {
-            "review_summary": "review dec 14 (24h): 41 lines of mine",
+            "review_facts": FACTS | {"run": run},
             "review_report": f"review/{run}/report.html",
         }
     )
@@ -62,7 +66,7 @@ def test_review_links_the_run_on_the_status_page_for_one_hour(store, monkeypatch
 
     summary, page = ask(store, "review", config=with_page())
 
-    assert summary == "review dec 14 (24h): 41 lines of mine"
+    assert summary == f"{HEADER}, 0 slips saved, 0 to check"
     prefix = f"{PAGE_URL}/review/{RUN}?t="
     assert page.startswith(prefix)
     token = page.removeprefix(prefix)
@@ -86,7 +90,8 @@ def test_review_link_is_one_irc_chunk(store, monkeypatch):
 
 def test_review_run_that_is_not_a_timestamp_has_no_page(store, monkeypatch):
     use_key(monkeypatch)
-    seed_run(store, run="../2026")
+    seed_run(store)
+    store.update_runtime({"review_report": "review/../2026/report.html"})
 
     got = ask(store, "review", config=with_page())
 
@@ -102,7 +107,7 @@ def test_review_without_a_status_page_says_so(store):
 
 
 def test_review_whose_run_has_no_page_says_so(store):
-    store.update_runtime({"review_summary": "review dec 14 (24h): 41 lines of mine"})
+    store.update_runtime({"review_facts": FACTS})
 
     got = ask(store, "review", config=with_page())
 
@@ -149,7 +154,7 @@ def test_a_check_is_answered_once(store):
     ask(store, "review no 1")
 
     assert ask(store, "review yes 1") == [
-        'no open check 1; "review" shows the latest run'
+        'no open check 1; "review" lists the open checks'
     ]
 
 
@@ -167,7 +172,7 @@ def test_a_number_that_is_not_a_check_is_not_open(store):
     owner = store.add_flag("#lobby", "sk", "note", "t", [])
 
     assert ask(store, f"review yes {owner}") == [
-        f'no open check {owner}; "review" shows the latest run'
+        f'no open check {owner}; "review" lists the open checks'
     ]
 
 
@@ -232,3 +237,95 @@ def test_undo_twice_is_an_error(store):
     ask(store, "review undo 1")
 
     assert ask(store, "review undo 1") == ["move 1 was already undone"]
+
+
+def seed_open_check(store, run=RUN, at=100):
+    item = finding(TALKED_OVER, "check", at)
+    return store.add_flag(
+        item["channel"], item["anchor_sk"], item["note"], f"{run[:10]} 09:30",
+        item["events"], status="check", property=TALKED_OVER, reason="r", run=run,
+        network="efnet", judge_verdict="yes",
+    )  # fmt: skip
+
+
+def test_review_lists_every_open_check_with_the_live_count(store):
+    seed_run(store)
+    first = seed_open_check(store)
+    second = seed_open_check(store, at=200)
+
+    got = ask(store, "review", config=with_bucket("b"))
+
+    assert got[0] == f"{HEADER}, 0 slips saved, 2 to check"
+    assert [line.split(":")[0] for line in got[1:3]] == [
+        f"check {first}", f"check {second}",
+    ]  # fmt: skip
+
+
+def test_review_no_removes_the_check_from_review(store):
+    seed_run(store)
+    first = seed_open_check(store)
+    second = seed_open_check(store, at=200)
+
+    ask(store, f"review no {first}")
+    got = ask(store, "review", config=with_bucket("b"))
+
+    assert got[0].endswith("1 to check")
+    assert [line for line in got if line.startswith(f"check {first}:")] == []
+    assert any(line.startswith(f"check {second}:") for line in got)
+
+
+def test_review_yes_counts_the_slip_in_the_header(store):
+    seed_run(store)
+    first = seed_open_check(store)
+
+    ask(store, f"review yes {first}")
+    got = ask(store, "review", config=with_bucket("b"))
+
+    assert got[0].endswith("1 slip saved, 0 to check")
+
+
+def test_review_lists_a_lost_digest_line_again(store):
+    seed_run(store)
+    seed_open_check(store)
+
+    first = ask(store, "review", config=with_bucket("b"))
+    again = ask(store, "review", config=with_bucket("b"))
+
+    assert first == again
+    assert any(line.startswith("check 1:") for line in again)
+
+
+def test_review_dates_a_check_from_an_earlier_run(store):
+    seed_run(store)
+    old = seed_open_check(store, run="2026-12-13T0900Z")
+
+    got = ask(store, "review", config=with_bucket("b"))
+
+    (line,) = [x for x in got if x.startswith(f"check {old}:")]
+    assert "2026-12-13 09:30" in line
+
+
+def test_settle_marks_the_review_stale(store):
+    seed_run(store)
+    first = seed_open_check(store)
+
+    ask(store, f"review no {first}")
+
+    assert store.runtime()["review_stale"] is True
+
+
+def test_review_with_no_link_leaves_the_link_window_closed(store):
+    seed_run(store)
+
+    ask(store, "review", config=with_bucket("b"))
+
+    assert "review_link_until" not in store.runtime()
+
+
+def test_review_opens_the_link_window(store, monkeypatch):
+    use_key(monkeypatch)
+    seed_run(store)
+
+    ask(store, "review", config=with_page())
+
+    assert walltime.time() + 3500 < store.runtime()["review_link_until"]

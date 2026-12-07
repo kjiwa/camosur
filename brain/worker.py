@@ -16,6 +16,7 @@ from shared.sqlite import Db
 
 POLL_SECONDS = 2
 STATUS_SECONDS = 60
+ANSWER_POLL_SECONDS = 5  # the map page's poll cadence
 
 
 class Worker:
@@ -30,6 +31,7 @@ class Worker:
         self.started = app.store.clock()
         self.last_tick: float | None = None
         self.last_status: float | None = None
+        self.last_answers: float | None = None
         self.published: dict | None = None
         self.published_maps: dict[str, str] = {}
         self.reflecting: threading.Thread | None = None
@@ -44,6 +46,7 @@ class Worker:
             self.last_tick = now
             self._guarded("tick", lambda: tick(self.app))
             self._guarded("reviews", lambda: inbox.step(self.app))
+        self._guarded("answers", self._poll_answers)
         self._guarded("status", self._publish_status)
         self._guarded("maps", self._publish_maps)
         self._guarded("reflection", self._start_reflection)
@@ -57,6 +60,19 @@ class Worker:
             action()
         except Exception:  # noqa: BLE001 - the loop outlives one pass's failure
             LOG.exception("%s failed", name)
+
+    def _poll_answers(self) -> None:
+        """While a review link is live, at most every ANSWER_POLL_SECONDS."""
+        now = self.app.store.clock()
+        if now >= self.app.store.runtime().get("review_link_until", 0):
+            return
+        if (
+            self.last_answers is not None
+            and now - self.last_answers < ANSWER_POLL_SECONDS
+        ):
+            return
+        self.last_answers = now
+        inbox.poll(self.app)
 
     def _publish_status(self) -> None:
         """At most once a minute, and only when the sections differ from the last put."""

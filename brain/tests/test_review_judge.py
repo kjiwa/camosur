@@ -79,6 +79,14 @@ def test_the_prompt_names_the_property_and_shows_the_window_with_keys():
     assert f"line [{EVENTS[1]['sk']}]" in text
 
 
+def test_the_system_prompt_keeps_keys_out_of_the_reason():
+    system, _ = judge.prompt(TALKED_OVER, EVENTS, "bot", EVENTS[1]["sk"])
+    assert "never quote" in system
+    assert "by nick" in system
+    assert "clock time" in system
+    assert '"evidence_sk": "<the key in brackets' in system
+
+
 def test_parse_reads_a_plain_json_answer():
     got = judge.parse(answer("no", "fine", "EV#9").text)
 

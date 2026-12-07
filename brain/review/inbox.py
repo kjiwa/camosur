@@ -7,10 +7,12 @@ from functools import partial
 
 from brain import identity, outbox
 from brain.app import App
+from brain.commands.registry import CommandError
 from brain.lines import epoch_of, local_time
 from brain.outbox import COMMAND_STEP
-from brain.review import artifact, calibrate, digest, thermostat
+from brain.review import answer, artifact, calibrate, digest, thermostat
 from brain.review.digest import Item
+from brain.review.page import Live, render_page
 from shared.events import NOTICE
 
 LOG = logging.getLogger(__name__)
@@ -19,6 +21,57 @@ LOG = logging.getLogger(__name__)
 def step(app: App) -> None:
     import_new(app)
     deliver(app)
+    poll(app)
+
+
+def poll(app: App) -> None:
+    answers(app)
+    refresh(app)
+
+
+def answers(app: App) -> None:
+    """Applies and deletes each answer the review page left, in order. One that cannot
+    apply is logged and deleted too, so it is not read again."""
+    for key, body in app.fetch_answers():
+        try:
+            check, verdict = _parse(body)
+            result = answer.settle(app.store, app.config, check, verdict)
+        except (ValueError, CommandError, KeyError) as err:
+            LOG.warning(
+                "action=review_answer_skipped key=%s reason=%s", key, type(err).__name__
+            )
+        else:
+            LOG.info(
+                "action=review_answer check=%s verdict=%s result=%s",
+                check,
+                verdict,
+                result,
+            )
+        app.drop_answer(key)
+
+
+def _parse(body: object) -> tuple[int, str]:
+    if not isinstance(body, dict):
+        raise ValueError("not an object")
+    check, verdict = body.get("check"), body.get("verdict")
+    if type(check) is not int or verdict not in ("yes", "no"):
+        raise ValueError("bad check or verdict")
+    return check, verdict
+
+
+def refresh(app: App) -> None:
+    """Publishes the newest imported run's page when an import or an answer has changed
+    what it shows, or when it was never published."""
+    store = app.store
+    runtime = store.runtime()
+    facts = runtime.get("review_facts")
+    if not facts or not runtime.get("review_stale", True):
+        return
+    documents = [d for d in app.fetch_history() if str(d.get("run")) <= facts["run"]]
+    live = Live(store.flags(), store.answers(), app.config.review.trust)
+    html, hashes = render_page(documents, 0, live)
+    app.publish_review(facts["run"], html, hashes)
+    store.update_runtime({"review_stale": False})
 
 
 def import_new(app: App) -> None:
@@ -72,8 +125,15 @@ def _import(app: App, document: dict) -> None:
     store.update_runtime(
         {
             "review_imported": document["run"],
-            "review_summary": lines[0],
+            "review_facts": {
+                "run": document["run"],
+                "hours": _hours(document["window"]),
+                "bot_lines": {
+                    c: v["bot_lines"] for c, v in document["channels"].items()
+                },
+            },
             "review_report": artifact.report_key(document["run"]),
+            "review_stale": True,
         }
     )
 

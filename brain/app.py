@@ -22,6 +22,16 @@ def no_reviews(after: str) -> list[dict]:
     return []
 
 
+def no_history() -> list[dict]:
+    """The history of a deployment with no review bucket."""
+    return []
+
+
+def no_answers() -> list[tuple[str, object]]:
+    """The answers of a deployment with no review bucket."""
+    return []
+
+
 def ignore(*args) -> None:
     """The callback of a deployment that has nowhere to send the metric or the page."""
 
@@ -37,6 +47,10 @@ class App:
     publish_map: Callable[[str, dict[str, tuple[bytes, str]]], None] = ignore
     weather_proxy: Callable[[dict], dict] | None = None
     fetch_reviews: Callable[[str], list[dict]] = no_reviews
+    fetch_history: Callable[[], list[dict]] = no_history
+    publish_review: Callable[[str, str, tuple[str, ...]], None] = ignore
+    fetch_answers: Callable[[], list[tuple[str, object]]] = no_answers
+    drop_answer: Callable[[str], None] = ignore
     claim_failures: dict[tuple[str, str], float] = field(default_factory=dict)
     # Core does not import `brain.chat`; the value is its `LinkTitle | None`.
     title_cache: dict[str, tuple[float, object]] = field(default_factory=dict)
@@ -58,6 +72,10 @@ def build(
     publish_map: Callable[[str, dict[str, tuple[bytes, str]]], None] = ignore,
     weather_proxy: Callable[[dict], dict] | None = None,
     fetch_reviews: Callable[[str], list[dict]] = no_reviews,
+    fetch_history: Callable[[], list[dict]] = no_history,
+    publish_review: Callable[[str, str, tuple[str, ...]], None] = ignore,
+    fetch_answers: Callable[[], list[tuple[str, object]]] = no_answers,
+    drop_answer: Callable[[str], None] = ignore,
 ) -> App:
     llm.use(chat_model)
     target = Path(persona_path) if persona_path is not None else EXAMPLE_PERSONA
@@ -72,4 +90,8 @@ def build(
         publish_map,
         weather_proxy,
         fetch_reviews,
+        fetch_history,
+        publish_review,
+        fetch_answers,
+        drop_answer,
     )

@@ -1,11 +1,13 @@
 """The review page: one self-contained HTML file built from the last runs' artifacts."""
 
+import base64
+import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from brain.lines import epoch_of
 from brain.review import assets
-from brain.review.calibrate import SLIP
+from brain.review.calibrate import CHECK, SLIP, agreement
 from brain.review.properties import LABELS
 from brain.transport import display_name
 from brain.web import assets as web
@@ -25,6 +27,16 @@ PER_LINES = "per 100 of my lines"
 
 
 @dataclass(frozen=True)
+class Live:
+    """What the brain knows now and the artifacts cannot: its flags, so each finding's
+    number and the owner's answer, and the owner's answers the judge is scored on."""
+
+    flags: list[dict]
+    answers: list[dict]
+    trust: float
+
+
+@dataclass(frozen=True)
 class Line:
     nick: str
     text: str
@@ -41,6 +53,13 @@ class Slip:
     anchor_sk: str
     lines: tuple
     reason: str
+
+
+@dataclass(frozen=True)
+class Check:
+    number: int
+    status: str
+    slip: Slip
 
 
 @dataclass(frozen=True)
@@ -78,6 +97,7 @@ class Run:
     channels: tuple
     rates: dict
     slips: tuple
+    checks: tuple
     moves: tuple
     agreement: dict | None
 
@@ -163,9 +183,39 @@ def _move(run: str, proposal: dict) -> Move:
     )
 
 
-def _parse(document: dict) -> Run:
+def _overlay(run: str, findings: list[dict], live: Live) -> list[dict]:
+    """The findings with the status and number the brain gives them now. A check the brain
+    never imported has no number and is left out."""
+    flags = {
+        key: f
+        for f in live.flags
+        if None not in (key := (f.get("run"), f.get("anchor_sk"), f.get("property")))
+    }
+    shown = []
+    for f in findings:
+        flag = flags.get((run, f["anchor_sk"], f["property"]))
+        asked = f.get("status") == CHECK
+        if asked and flag is None:
+            continue
+        status = flag["status"] if asked else f.get("status")
+        shown.append(
+            {**f, "status": status, "asked": asked, "number": flag and flag["id"]}
+        )
+    return shown
+
+
+def _agreement(document: dict, live: Live) -> dict | None:
+    if not document.get("agreement"):
+        return None
+    return {
+        name: agreement(name, live.answers, live.trust)._asdict()
+        for name in document["agreement"]
+    }
+
+
+def _parse(document: dict, live: Live) -> Run:
     run = str(document["run"])
-    findings = list(document.get("findings") or ())
+    findings = _overlay(run, list(document.get("findings") or ()), live)
     window = document["window"]
     return Run(
         run,
@@ -174,16 +224,21 @@ def _parse(document: dict) -> Run:
         tuple(_channel(k, v, findings) for k, v in document["channels"].items()),
         {str(k): float(v) for k, v in (document.get("rates") or {}).items()},
         tuple(_slip(run, f) for f in findings if f.get("status") == SLIP),
+        tuple(
+            Check(f["number"], f["status"], _slip(run, f))
+            for f in findings
+            if f["asked"]
+        ),
         tuple(_move(run, p) for p in document.get("proposals") or ()),
-        document.get("agreement"),
+        _agreement(document, live),
     )
 
 
-def _readable(documents: list[dict]) -> list[Run]:
+def _readable(documents: list[dict], live: Live) -> list[Run]:
     runs = []
     for document in documents:
         try:
-            runs.append(_parse(document))
+            runs.append(_parse(document, live))
         except (KeyError, TypeError, ValueError, AttributeError, IndexError):
             continue
     return runs
@@ -209,7 +264,7 @@ def _today_one(channel: Channel, judged: bool) -> str:
             "Slips saved in the run window", str(channel.slips) if judged else unjudged
         ),
         stat(
-            "Checks waiting in the run window",
+            "Checks still open from this run",
             str(channel.checks) if judged else unjudged,
         ),
     )
@@ -432,6 +487,47 @@ def _slip_one(slip: Slip) -> str:
     )
 
 
+def _answer(status: str) -> str:
+    return "You said yes: saved as a slip." if status == SLIP else "You said no."
+
+
+def _check_one(check: Check) -> str:
+    open_ = check.status == CHECK
+    actions = (
+        _fill("check-actions.html", number=check.number)
+        if open_
+        else _fill("check-answered.html", answer=_e(_answer(check.status)))
+    )
+    return _fill(
+        "check.html",
+        number=check.number,
+        body=_slip_one(check.slip),
+        actions=actions,
+    )
+
+
+def _checks(runs: list[Run]) -> str:
+    every = sorted((c for r in runs for c in r.checks), key=lambda c: c.number)
+    newest = {c.number for c in runs[-1].checks}
+    shown = [c for c in every if c.status == CHECK or c.number in newest]
+    waiting = sum(c.status == CHECK for c in shown)
+    if not shown:
+        body = empty("No checks are waiting.")
+    else:
+        caption = (
+            f"{waiting} of {len(shown)} checks are open, oldest first, from the last "
+            f"{len(runs)} {_runs_noun(len(runs))}. Yes saves the moment as a slip; no "
+            "dismisses it. Each answer counts on the Judge card."
+        )
+        body = f'<p class="caption">{_e(caption)}</p>' + entries(
+            [_check_one(c) for c in shown]
+        )
+        if not waiting:
+            body += empty("No checks are waiting.")
+    run = _e(runs[-1].run)
+    return card("Checks", f'<div data-run="{run}">{body}</div>', "card-wide")
+
+
 def _slips(runs: list[Run]) -> str:
     every = sorted(
         (s for r in runs for s in r.slips),
@@ -506,6 +602,7 @@ def _cards(runs: list[Run]) -> str:
         return card("Today", empty("No review has run yet."), "card-wide")
     return "".join(
         (
+            _checks(runs),
             _today(runs[-1]),
             _trend(runs),
             _thermostat(runs),
@@ -516,12 +613,23 @@ def _cards(runs: list[Run]) -> str:
     )
 
 
-def render_page(documents: list[dict], unreadable: int = 0) -> str:
-    """The artifacts, newest last, as an HTML5 page with its CSS and JS inlined. An artifact
-    that cannot be read is left out and counted with the `unreadable` earlier ones."""
-    runs = _readable(documents)
+def _script_hash(script: str) -> str:
+    """The CSP source of an inline script, as the browser hashes its text."""
+    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    return f"'sha256-{digest}'"
+
+
+def render_page(
+    documents: list[dict], unreadable: int, live: Live
+) -> tuple[str, tuple[str, ...]]:
+    """The artifacts, newest last, as an HTML5 page with its CSS and JS inlined, and the
+    hashes its CSP must allow. `live` overlays what has changed since each run: statuses,
+    check numbers and the judge's score. An artifact that cannot be read is left out and
+    counted with the `unreadable` earlier ones."""
+    runs = _readable(documents, live)
     skipped = unreadable + len(documents) - len(runs)
     theme_light, theme_dark = web.palette()["surface"]
+    script = web.text("theme.js") + assets.text("answer.js")
     page = _web_fill(
         "page.html",
         theme_light=theme_light,
@@ -532,6 +640,9 @@ def render_page(documents: list[dict], unreadable: int = 0) -> str:
         head=_head(runs[-1] if runs else None),
         cards=_cards(runs),
         foot=_foot(len(runs), skipped),
-        script=web.text("theme.js"),
+        script=script,
     )
-    return f"{page}\n"
+    html = f"{page}\n"
+    return html, (
+        _script_hash(f"\n{script}"),
+    )  # page.html breaks the line after <script>

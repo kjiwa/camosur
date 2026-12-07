@@ -23,6 +23,7 @@ class Calls:
         self.ticks = 0
         self.reflections = 0
         self.reviews = 0
+        self.polls = 0
         self.release = threading.Event()
         self.block = False
         self.sections = {"presence": {"title": "Presence", "rows": []}}
@@ -32,6 +33,9 @@ class Calls:
 
     def review(self, app):
         self.reviews += 1
+
+    def poll(self, app):
+        self.polls += 1
 
     def reflect(self, app):
         self.reflections += 1
@@ -45,6 +49,7 @@ def calls(monkeypatch):
     monkeypatch.setattr(worker, "tick", calls.tick)
     monkeypatch.setattr(worker, "reflect", calls.reflect)
     monkeypatch.setattr(worker.inbox, "step", calls.review)
+    monkeypatch.setattr(worker.inbox, "poll", calls.poll)
     monkeypatch.setattr(
         worker.statuspage,
         "build",
@@ -246,3 +251,61 @@ def test_first_step_publishes_public_commands_to_self_commands(calls):
     app.store.update_runtime({"reflected_night": "2026-11-20"})
     worker.Worker(app, db).step()
     assert app.store.commands() == ("!help", "!dnd", "!slap", "!seen", "!weather")
+
+
+def test_answers_are_polled_every_5_seconds_while_the_link_is_live(calls):
+    app, db, clock = make()
+    app.store.update_runtime(
+        {"reflected_night": "2026-11-20", "review_link_until": clock.now + 60}
+    )
+    w = worker.Worker(app, db)
+    w.step()
+    assert calls.polls == 1
+    clock.now += worker.ANSWER_POLL_SECONDS - 1
+    w.step()
+    assert calls.polls == 1
+    clock.now += 1
+    w.step()
+    assert calls.polls == 2
+
+
+def test_answers_are_not_polled_once_the_link_has_lapsed(calls):
+    app, db, clock = make()
+    app.store.update_runtime(
+        {"reflected_night": "2026-11-20", "review_link_until": clock.now + 8}
+    )
+    w = worker.Worker(app, db)
+    w.step()
+    clock.now += 10
+    w.step()
+    clock.now += 10
+    w.step()
+    assert calls.polls == 1
+
+
+def test_answers_are_not_polled_when_no_link_was_issued(calls):
+    app, db, clock = make()
+    app.store.update_runtime({"reflected_night": "2026-11-20"})
+    w = worker.Worker(app, db)
+    w.step()
+    clock.now += 10
+    w.step()
+    assert calls.polls == 0
+
+
+def test_a_failing_answer_poll_is_logged_and_the_pass_goes_on(
+    monkeypatch, calls, caplog
+):
+    app, db, clock = make()
+    app.store.update_runtime(
+        {"reflected_night": "2026-11-20", "review_link_until": clock.now + 60}
+    )
+
+    def boom(app):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(worker.inbox, "poll", boom)
+    worker.Worker(app, db).step()
+
+    assert "answers failed" in caplog.text
+    assert calls.ticks == 1

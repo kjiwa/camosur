@@ -1,20 +1,21 @@
 """Where review runs live: written by the job to a directory or an S3 prefix, read back by the
-brain from the data bucket."""
+brain from the data bucket, which also publishes the review page there."""
 
 import json
+import re
 from collections.abc import Callable
-from pathlib import Path
-from typing import NamedTuple
 from urllib.parse import urlsplit
 
-from brain.app import no_reviews
+from brain.app import ignore, no_answers, no_history, no_reviews
 from brain.config import Config
-from brain.review import artifact, page
+from brain.review import artifact
 from shared import aws
 
 PREFIX = artifact.PREFIX
 OBJECT = artifact.OBJECT
-HISTORY = 30  # runs the page draws on, the new one included
+HISTORY = 30  # runs the page draws on, the newest included
+ANSWERS = f"{PREFIX}answers/"
+RUN_NAME = re.compile(r"\d{4}-\d{2}-\d{2}(?:T\d{4}Z)?")
 
 
 def _split(out: str) -> tuple[str, str]:
@@ -40,64 +41,73 @@ def write(out: str, document: dict) -> str:
     return f"s3://{bucket}/{key}"
 
 
-class Earlier(NamedTuple):
-    documents: list[dict]
-    unreadable: int
-
-
-def write_report(out: str, document: dict) -> str:
-    """Writes report.html beside the run's artifact, drawn from the run and the earlier
-    ones under the same `out`, and returns where it went."""
-    if out.startswith("s3://"):
-        return _put_report(out, document)
-    earlier = _earlier_local(Path(out), document["run"])
-    path = Path(out) / document["run"] / artifact.REPORT
-    path.write_text(_render(earlier, document))
-    return str(path)
-
-
-def _render(earlier: Earlier, document: dict) -> str:
-    return page.render_page([*earlier.documents, document], earlier.unreadable)
-
-
-def _earlier_local(out: Path, run: str) -> Earlier:
-    runs = sorted(p.name for p in out.iterdir() if p.is_dir() and p.name < run)
-
-    def read(name: str) -> dict:
-        return json.loads((out / name / OBJECT).read_text())
-
-    return _load(runs[-(HISTORY - 1) :], read, (OSError, ValueError))
-
-
-def _put_report(out: str, document: dict) -> str:
-    bucket, prefix = _split(out)
+def review_history(config: Config) -> Callable[[], list[dict]]:
+    """The artifacts of the newest `HISTORY` runs, oldest first, from the review bucket; one
+    that cannot be read comes back as just its run id."""
+    bucket = getattr(getattr(config, "review", None), "bucket", "")
+    if not bucket:
+        return no_history
     client = aws.client("s3")
-    runs = [n for n in _run_names(client, bucket, prefix) if n < document["run"]]
 
-    def read(name: str) -> dict:
-        body = client.get_object(Bucket=bucket, Key=f"{prefix}{name}/{OBJECT}")
-        return json.loads(body["Body"].read())
+    def fetch() -> list[dict]:
+        runs = _run_names(client, bucket, PREFIX)[-HISTORY:]
+        return [_read(client, bucket, r) for r in runs]
 
-    errors = (client.exceptions.ClientError, ValueError)
-    earlier = _load(runs[-(HISTORY - 1) :], read, errors)
-    key = f"{prefix}{document['run']}/{artifact.REPORT}"
-    client.put_object(
-        Bucket=bucket,
-        Key=key,
-        Body=_render(earlier, document).encode(),
-        ContentType="text/html; charset=utf-8",
-    )
-    return f"s3://{bucket}/{key}"
+    return fetch
 
 
-def _load(names: list[str], read: Callable[[str], dict], errors: tuple) -> Earlier:
-    documents, unreadable = [], 0
-    for name in names:
-        try:
-            documents.append(read(name))
-        except errors:
-            unreadable += 1
-    return Earlier(documents, unreadable)
+def review_publisher(config: Config) -> Callable[[str, str, tuple[str, ...]], None]:
+    """Puts a run's page into the review bucket, beside its artifact, with the CSP hashes of
+    its scripts as object metadata."""
+    bucket = getattr(getattr(config, "review", None), "bucket", "")
+    if not bucket:
+        return ignore
+    client = aws.client("s3")
+
+    def publish(run: str, html: str, hashes: tuple[str, ...]) -> None:
+        client.put_object(
+            Bucket=bucket,
+            Key=artifact.report_key(run),
+            Body=html.encode(),
+            ContentType="text/html; charset=utf-8",
+            Metadata={"script-hashes": " ".join(hashes)},
+        )
+
+    return publish
+
+
+def review_answers(config: Config) -> Callable[[], list[tuple[str, object]]]:
+    """The owner's answers waiting under `review/answers/`, as (key, parsed object); one
+    that is not JSON comes back with None."""
+    bucket = getattr(getattr(config, "review", None), "bucket", "")
+    if not bucket:
+        return no_answers
+    client = aws.client("s3")
+
+    def fetch() -> list[tuple[str, object]]:
+        listed = client.list_objects_v2(Bucket=bucket, Prefix=ANSWERS)
+        return [
+            (o["Key"], _parse(client, bucket, o["Key"]))
+            for o in listed.get("Contents", ())
+        ]
+
+    return fetch
+
+
+def review_answer_dropper(config: Config) -> Callable[[str], None]:
+    """Deletes one answer object once the brain has dealt with it."""
+    bucket = getattr(getattr(config, "review", None), "bucket", "")
+    if not bucket:
+        return ignore
+    client = aws.client("s3")
+    return lambda key: client.delete_object(Bucket=bucket, Key=key)
+
+
+def _parse(client, bucket: str, key: str) -> object:
+    try:
+        return json.loads(client.get_object(Bucket=bucket, Key=key)["Body"].read())
+    except (client.exceptions.NoSuchKey, ValueError):
+        return None
 
 
 def review_source(config: Config) -> Callable[[str], list[dict]]:
@@ -121,9 +131,10 @@ def _run_names(client, bucket: str, prefix: str) -> list[str]:
         Bucket=bucket, Prefix=prefix, Delimiter="/"
     )
     return sorted(
-        p["Prefix"][len(prefix) : -1]
+        name
         for page in pages
         for p in page.get("CommonPrefixes", ())
+        if RUN_NAME.fullmatch(name := p["Prefix"][len(prefix) : -1])
     )
 
 
