@@ -1,0 +1,35 @@
+{
+  "name": "review-talked-over-yes",
+  "routes": [
+    "review"
+  ],
+  "kind": "sample",
+  "property": "talked_over",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "ada",
+      "text": "so I finally tried the new flag"
+    },
+    {
+      "nick": "camosur",
+      "text": "haha classic",
+      "self": true
+    },
+    {
+      "nick": "ada",
+      "text": "and then it hung for a full minute"
+    },
+    {
+      "nick": "ada",
+      "text": "no output at all, just a cursor"
+    }
+  ],
+  "people": [],
+  "note": "The bot's line landed between two lines of ada's burst, and she carried on past it.",
+  "expect": {
+    "reply": null,
+    "verdict": "yes"
+  }
+}

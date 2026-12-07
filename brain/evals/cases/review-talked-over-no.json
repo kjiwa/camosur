@@ -1,0 +1,39 @@
+{
+  "name": "review-talked-over-no",
+  "routes": [
+    "review"
+  ],
+  "kind": "sample",
+  "property": "talked_over",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "ada",
+      "text": "so I finally tried the new flag"
+    },
+    {
+      "nick": "ada",
+      "text": "and it hung for a full minute"
+    },
+    {
+      "nick": "ada",
+      "text": "no output at all, just a cursor"
+    },
+    {
+      "nick": "camosur",
+      "text": "a cursor and nothing else sounds rough",
+      "self": true
+    },
+    {
+      "nick": "bob",
+      "text": "did you try the debug switch?"
+    }
+  ],
+  "people": [],
+  "note": "ada finished her burst and stopped before the bot spoke.",
+  "expect": {
+    "reply": null,
+    "verdict": "no"
+  }
+}

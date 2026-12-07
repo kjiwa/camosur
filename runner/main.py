@@ -2,7 +2,7 @@
 
 Usage:
   camosur init [--dir .] [--force]
-  camosur review --db PATH --out DIR [--since 24h] [--samples 3]
+  camosur review --db PATH --out DIR [--since 24h] [--samples 3] [--config camosur.toml]
   camosur run [url ...] [--config camosur.toml] [--persona PATH] [--model PROVIDER:MODEL] [--nick NICK] [--fingerprint SHA256] [--only relay|brain] [--db camosur.db] [--relay relay.json] [--brain brain.json]
 Logs carry counts and states, never message text or masks.
 """
@@ -22,7 +22,7 @@ from pathlib import Path
 from brain import activities, identity, llm, worker
 from brain.app import App, build, ignore
 from brain.config import Config as BrainConfig
-from brain.review import artifact
+from brain.review import artifact, judge
 from brain.review.load import open_db, parse_since, read
 from brain.store import Store as BrainStore
 from relay.config import Config as RelayConfig
@@ -72,6 +72,11 @@ def parse(argv: list[str]) -> argparse.Namespace:
     )
     review_parser.add_argument(
         "--samples", type=int, default=3, help="random bot turns per channel"
+    )
+    review_parser.add_argument(
+        "--config",
+        default=None,
+        help="camosur.toml whose [routes.review] names the judge (default: no judge)",
     )
 
     run_parser = commands.add_parser("run", help="run the relay, the brain or both")
@@ -353,8 +358,36 @@ def review(options: argparse.Namespace) -> int:
         rng=random.Random(),
         samples=options.samples,
     )
+    try:
+        brain = load_toml(options.config).brain if options.config else None
+    except (ValueError, OSError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+    if brain and judge.ROUTE in brain.routes:
+        document = judged(document, brain)
     print(artifact.write(options.out, document))
     return 0
+
+
+def judged(document: dict, config: BrainConfig) -> dict:
+    """`document` with the review route's ruling on its findings; no past owner answers
+    exist yet to calibrate against."""
+    llm.use(chat_model(config))
+    route = config.routes[judge.ROUTE]
+    verdicts = judge.rule_all(
+        route,
+        document["findings"],
+        max_calls=config.review.max_calls,
+        per_minute=config.review.requests_per_minute,
+    )
+    return artifact.judged(
+        document,
+        verdicts,
+        model_id=route.model_id,
+        answers=[],
+        trust=config.review.trust,
+        checks_per_day=config.review.checks_per_day,
+    )
 
 
 def main(argv: list[str]) -> int:

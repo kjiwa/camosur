@@ -52,7 +52,7 @@ camosur run
 
 ## Models and evals
 
-`camosur` routes each job to a named model slot (`banter`, `guard`, `reflection`, and `west_marches`). Small models handle the non-GM routes well; the West Marches GM route is more demanding.
+`camosur` routes each job to a named model slot (`banter`, `guard`, `reflection`, `west_marches`, and the optional `review`, the judge of `camosur review --config`; without it no judge runs). Small models handle the non-GM routes well; the West Marches GM route is more demanding.
 
 Results from the fictional public eval suite (3 runs per case, projected at 100 calls/day; `west_marches` from `brain/evals/results/2026-12-05.md`, the other routes from `brain/evals/results/2026-12-03.md`):
 

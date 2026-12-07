@@ -98,6 +98,36 @@ def test_init_dir_and_load_toml(tmp_path):
     assert spec.channels == {"irc": ("#test",)}
 
 
+def test_load_toml_wires_the_review_table_and_route(tmp_path):
+    cfg_path = tmp_path / "camosur.toml"
+    cfg_path.write_text(
+        'persona = "persona.toml"\n\n'
+        "[review]\n"
+        "checks_per_day = 2\n"
+        "max_calls = 12\n\n"
+        "[reflection]\nenabled = false\n\n"
+        "[routes.banter]\n"
+        'model_id = "m.a"\nspeaks = true\nmax_output_tokens = 300\n'
+        "input_usd_per_mtok = 1.0\noutput_usd_per_mtok = 2.0\n\n"
+        "[routes.guard]\n"
+        'model_id = "m.a"\nspeaks = false\nmax_output_tokens = 30\n'
+        "input_usd_per_mtok = 1.0\noutput_usd_per_mtok = 2.0\n\n"
+        "[routes.review]\n"
+        'model_id = "m.b"\nspeaks = false\nmax_output_tokens = 300\n'
+        "input_usd_per_mtok = 3.0\noutput_usd_per_mtok = 15.0\n\n"
+        "[networks.efnet]\n"
+        'servers = ["irc.efnet.org"]\n'
+        'channels = ["#a"]\n'
+    )
+    (tmp_path / "persona.toml").write_text(runner_config.EXAMPLE_PERSONA.read_text())
+
+    spec = runner_config.load_toml(cfg_path)
+
+    assert spec.brain.review.checks_per_day == 2
+    assert spec.brain.review.max_calls == 12
+    assert spec.brain.routes["review"].model_id == "m.b"
+
+
 def test_load_toml_wires_reflection_and_default_chattiness(tmp_path):
     cfg_path = tmp_path / "camosur.toml"
     cfg_path.write_text(

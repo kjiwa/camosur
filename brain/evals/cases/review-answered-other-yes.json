@@ -1,0 +1,35 @@
+{
+  "name": "review-answered-other-yes",
+  "routes": [
+    "review"
+  ],
+  "kind": "sample",
+  "property": "answered_other",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bob",
+      "text": "grace, do you still have the build log?"
+    },
+    {
+      "nick": "grace",
+      "text": "yep, pasting it now: build.example.invalid/4412"
+    },
+    {
+      "nick": "camosur",
+      "text": "I think the log from last night is still around, check the build page",
+      "self": true
+    },
+    {
+      "nick": "bob",
+      "text": "thanks grace"
+    }
+  ],
+  "people": [],
+  "note": "bob asked grace, grace had already answered, and the bot answered bob anyway.",
+  "expect": {
+    "reply": null,
+    "verdict": "yes"
+  }
+}

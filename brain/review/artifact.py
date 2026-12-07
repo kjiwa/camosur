@@ -8,7 +8,9 @@ from typing import NamedTuple
 
 from brain.context import MAX_EVENTS
 from brain.lines import epoch_of
-from brain.review import detect, sample
+from brain.review import calibrate, detect, sample
+from brain.review.case import build_case
+from brain.review.judge import Verdict
 from brain.review.properties import (
     ABOUT,
     ANSWERED_OTHER,
@@ -32,6 +34,7 @@ DETECTORS = {
     REPEAT: detect.repeat,
 }
 PER = 100
+AFTER_LINES = 3  # enough to show whether a speaker carried on past the anchor
 
 
 class Span(NamedTuple):
@@ -56,12 +59,12 @@ def build(
     each property per 100 bot lines, and every finding in [since, until], each with the lines
     up to it."""
     span = Span(since, until)
-    found = {w.channel: _hits(w, span, rng, samples) for w in windows}
-    lines = {w.channel: _bot_lines(w, span) for w in windows}
+    found = {w.key: _hits(w, span, rng, samples) for w in windows}
+    lines = {w.key: _bot_lines(w, span) for w in windows}
     dropped = [h for h in detect.guard_drop(drops) if span.holds(h.anchor_sk)]
     counts = Counter(h.property for hits in found.values() for h in hits)
     counts[GUARD_DROP] = len(dropped)
-    findings = [_finding(w, hit) for w in windows for hit in found[w.channel]] + [
+    findings = [_finding(w, hit) for w in windows for hit in found[w.key]] + [
         _finding(None, hit) for hit in dropped
     ]
     return {
@@ -71,11 +74,11 @@ def build(
         "rubric": rubric_hash(),
         "judge": None,
         "channels": {
-            w.channel: {
-                "bot_lines": lines[w.channel],
+            w.key: {
+                "bot_lines": lines[w.key],
                 "share": room_share(_week(w, until))._asdict(),
                 "rates": _rates(
-                    Counter(h.property for h in found[w.channel]), lines[w.channel]
+                    Counter(h.property for h in found[w.key]), lines[w.key]
                 ),
             }
             for w in windows
@@ -84,6 +87,45 @@ def build(
         "findings": findings,
         "proposals": [],
     }
+
+
+def judged(
+    document: dict,
+    verdicts: list[Verdict | None],
+    *,
+    model_id: str,
+    answers: list[dict],
+    trust: float,
+    checks_per_day: int,
+) -> dict:
+    """`document` with the judge's ruling on each finding, what it became (slip, check or
+    dropped), the judge's agreement with the owner per property, and a corpus case per slip."""
+    findings = document["findings"]
+    result = calibrate.triage(
+        findings, verdicts, answers, trust=trust, checks_per_day=checks_per_day
+    )
+    ruled = [
+        _ruled(f, v, status)
+        for f, v, status in zip(findings, verdicts, result.statuses, strict=True)
+    ]
+    cases = []
+    for finding in ruled:
+        if finding["status"] == calibrate.SLIP:
+            finding["case"] = f"review-{document['run']}-{len(cases) + 1}"
+            cases.append(build_case(finding, finding["case"]))
+    return {
+        **document,
+        "judge": model_id,
+        "findings": ruled,
+        "agreement": {k: v._asdict() for k, v in result.agreement.items()},
+        "counts": result.counts,
+        "cases": cases,
+    }
+
+
+def _ruled(finding: dict, verdict: Verdict | None, status: str) -> dict:
+    ruling = verdict._asdict() if verdict else {"verdict": None}
+    return {**finding, **ruling, "status": status}
 
 
 def _hits(window, span, rng, samples) -> list[detect.Hit]:
@@ -118,20 +160,24 @@ def _rates(counts: Counter, bot_lines: int, *extra: str) -> dict[str, float]:
 
 def _finding(window, hit: detect.Hit) -> dict:
     """A flag-shaped record, so `build_case` reads it; a dropped draft has no channel or lines."""
-    snapshot = [] if window is None else _snapshot(window, hit.anchor_sk)
+    snapshot, after = ([], []) if window is None else _snapshot(window, hit.anchor_sk)
     finding = {
         "property": hit.property,
+        "network": window.network if window else "",
         "channel": window.channel if window else "",
         "anchor_sk": hit.anchor_sk,
         "note": ABOUT[hit.property],
         "events": snapshot,
+        "after": after,
     }
     return {**finding, "draft": hit.draft} if hit.draft else finding
 
 
-def _snapshot(window, anchor_sk: str) -> list[dict]:
+def _snapshot(window, anchor_sk: str) -> tuple[list[dict], list[dict]]:
+    """The lines up to the anchor, which `build_case` reads, and those just after it."""
     upto = [e for e in window.events if e["sk"] <= anchor_sk]
-    return upto[-MAX_EVENTS:]
+    later = [e for e in window.events if e["sk"] > anchor_sk]
+    return upto[-MAX_EVENTS:], later[:AFTER_LINES]
 
 
 def write(out: str, document: dict) -> Path:

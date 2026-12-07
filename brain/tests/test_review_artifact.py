@@ -3,6 +3,7 @@ import random
 
 from brain.review import artifact
 from brain.review.case import build_case
+from brain.review.judge import Verdict
 from brain.review.properties import PROPERTIES, SAMPLE, TALKED_OVER
 from brain.tests.review_support import ADA, EPOCH, own, say, turn, window
 from shared.keys import iso
@@ -40,7 +41,7 @@ def test_the_artifact_has_the_versioned_top_level_shape():
 def test_rates_are_hits_per_100_bot_lines_per_channel_and_overall():
     doc = build([talked_over_room()])
 
-    room = doc["channels"]["#lobby"]
+    room = doc["channels"]["efnet/#lobby"]
     assert room["bot_lines"] == 1
     assert room["rates"][TALKED_OVER] == 100.0
     assert set(room["rates"]) == set(doc["rates"]) - {"guard_drop"}
@@ -48,11 +49,33 @@ def test_rates_are_hits_per_100_bot_lines_per_channel_and_overall():
     assert {p.name for p in PROPERTIES} >= set(doc["rates"])
 
 
+def test_a_finding_also_carries_the_lines_that_followed_its_anchor():
+    doc = build([talked_over_room()])
+
+    (finding,) = doc["findings"]
+    assert [e["text"] for e in finding["after"]] == ["and then"]
+    assert finding["events"][-1]["sk"] == finding["anchor_sk"]
+
+
+def test_the_same_channel_name_on_two_networks_stays_two_channels():
+    other = window(talked_over_room().events, channel="#lobby", network="libera")
+
+    doc = build([talked_over_room(), other])
+
+    assert set(doc["channels"]) == {"efnet/#lobby", "libera/#lobby"}
+    assert {f["network"] for f in doc["findings"]} == {"efnet", "libera"}
+    assert doc["rates"][TALKED_OVER] == 100.0
+
+
 def test_a_finding_carries_a_snapshot_that_build_case_reads():
     doc = build([talked_over_room()])
 
     (finding,) = doc["findings"]
-    assert (finding["property"], finding["channel"]) == (TALKED_OVER, "#lobby")
+    assert (finding["property"], finding["network"], finding["channel"]) == (
+        TALKED_OVER,
+        "efnet",
+        "#lobby",
+    )
     assert finding["events"][-1]["sk"] == finding["anchor_sk"]
     case = build_case(finding, "slug")
     assert case["transcript"][-1]["text"] == "so then"
@@ -66,8 +89,8 @@ def test_findings_before_the_window_are_left_out():
     )  # fmt: skip
 
     assert doc["findings"] == []
-    assert doc["channels"]["#lobby"]["bot_lines"] == 0
-    assert doc["channels"]["#lobby"]["rates"][TALKED_OVER] == 0.0
+    assert doc["channels"]["efnet/#lobby"]["bot_lines"] == 0
+    assert doc["channels"]["efnet/#lobby"]["rates"][TALKED_OVER] == 0.0
 
 
 def test_sampled_turns_become_findings_of_their_own():
@@ -97,6 +120,70 @@ def test_dropped_drafts_become_findings_without_a_channel():
 def test_the_share_over_seven_days_is_recorded_per_channel():
     doc = build([talked_over_room()])
 
-    share = doc["channels"]["#lobby"]["share"]
+    share = doc["channels"]["efnet/#lobby"]["share"]
     assert set(share) == {"bot", "median", "low", "high", "people"}
     assert share["people"] == 1
+
+
+def judged(verdict, answers=(), checks=3):
+    doc = build([talked_over_room()])
+    verdicts = [Verdict(verdict, "cut in", doc["findings"][0]["anchor_sk"])]
+    return artifact.judged(
+        doc, verdicts, model_id="model.j", answers=list(answers),
+        trust=0.9, checks_per_day=checks,
+    )  # fmt: skip
+
+
+def trusted_answers():
+    return [
+        {"property": TALKED_OVER, "judge_verdict": "yes", "owner_verdict": "yes"}
+    ] * 20
+
+
+def test_a_judged_artifact_records_the_model_and_each_findings_ruling():
+    doc = judged("yes")
+
+    assert doc["judge"] == "model.j"
+    (finding,) = doc["findings"]
+    assert (finding["verdict"], finding["reason"], finding["status"]) == (
+        "yes",
+        "cut in",
+        "check",
+    )
+    assert finding["evidence_sk"] == finding["anchor_sk"]
+    assert doc["counts"] == {"slip": 0, "check": 1, "dropped": 0}
+    assert doc["agreement"][TALKED_OVER] == {
+        "answers": 0,
+        "agree": 0,
+        "rate": None,
+        "trusted": False,
+    }
+    assert json.loads(json.dumps(doc)) == doc
+
+
+def test_a_slip_of_a_trusted_property_becomes_a_corpus_case():
+    doc = judged("yes", trusted_answers())
+
+    (case,) = doc["cases"]
+    assert doc["findings"][0]["status"] == "slip"
+    assert doc["findings"][0]["case"] == case["name"]
+    assert case["name"] == "review-2027-01-15-1"
+    assert case["routes"] == ["banter"]
+    assert case["transcript"][-1]["text"] == "so then"
+    assert case["was"] == ["haha"]
+
+
+def test_findings_that_are_not_slips_make_no_case():
+    assert judged("no")["cases"] == []
+    assert judged("yes")["cases"] == []
+
+
+def test_findings_the_judge_did_not_see_are_dropped():
+    doc = build([talked_over_room()])
+
+    out = artifact.judged(
+        doc, [None], model_id="m", answers=[], trust=0.9, checks_per_day=3
+    )
+
+    assert out["findings"][0]["status"] == "dropped"
+    assert out["findings"][0]["verdict"] is None

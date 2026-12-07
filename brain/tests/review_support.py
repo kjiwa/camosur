@@ -44,5 +44,5 @@ def turn(at, anchor, action="unprompted", said=1, **fields):
     }
 
 
-def window(events, turns=(), channel="#lobby"):
-    return Window(channel, list(events), list(turns), (BOT,), RHYTHM)
+def window(events, turns=(), channel="#lobby", network="efnet"):
+    return Window(network, channel, list(events), list(turns), (BOT,), RHYTHM)

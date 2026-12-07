@@ -41,7 +41,7 @@ BRAIN_NETWORK_KEYS = (
     "link_titles",
     "calendars",
 )
-BRAIN_KEYS = (*BRAIN_NETWORK_KEYS, "catchup", "slap", "reflection", "map")
+BRAIN_KEYS = (*BRAIN_NETWORK_KEYS, "catchup", "slap", "reflection", "review", "map")
 RELAY_NETWORK_KEYS = (
     "botlist",
     "maintainer",
@@ -86,7 +86,7 @@ NETWORK_KEYS = frozenset(
 )
 OWNER_KEYS = frozenset({"handle", "masks"})
 SERVER_KEYS = frozenset({"host", "port", "tls", "fingerprint"})
-# `slap` and `reflection` are shape-checked by `BrainConfig`.
+# `slap`, `reflection` and `review` are shape-checked by `BrainConfig`.
 TOP_TABLES = ("owner", "budget", "catchup", "map", "routes")
 NETWORK_ARRAYS = (
     "servers",
@@ -435,7 +435,7 @@ def _field_names(cls: type) -> frozenset[str]:
 
 
 def _tables(raw: dict) -> list[tuple[str, object, frozenset[str]]]:
-    """Each table of the file with the keys read from it; `[slap]` and `[reflection]`
+    """Each table of the file with the keys read from it; `[slap]`, `[reflection]` and `[review]`
     are checked by `BrainConfig`."""
     tables = [
         ("", raw, TOP_KEYS),

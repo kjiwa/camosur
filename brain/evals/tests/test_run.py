@@ -11,6 +11,7 @@ from brain.app import EXAMPLE_PERSONA
 from brain.evals import __main__ as cli
 from brain.evals import cases, checks, report, run
 from brain.limits import LIMITS
+from brain.review.properties import ABOUT
 from brain.west_marches import sites
 
 ALL = cases.load_all()
@@ -28,6 +29,8 @@ def test_every_case_loads_and_builds_the_production_prompt(persona):
             assert all(line in messages[0]["content"] for line in case.draft)
         elif case.is_reflection:
             assert "Today is 2026-11-21." in messages[0]["content"]
+        elif case.is_review:
+            assert ABOUT[case.property_name] in system
         else:
             assert LIMITS in system
         for pattern in (*case.expect.match, *case.expect.absent):
@@ -544,7 +547,7 @@ def test_route_choices_and_help(capsys):
     assert (
         "which production prompt path and model slot the cases run through" in help_text
     )
-    assert "{banter,west_marches,guard,reflection}" in help_text
+    assert "{banter,west_marches,guard,reflection,review}" in help_text
 
 
 REFLECTION = [case for case in ALL if case.is_reflection]
@@ -1058,3 +1061,52 @@ def test_the_cli_reads_the_named_cases_and_persona_and_writes_beside_them(
     assert seen == ["quill"]
     (written,) = (tmp_path / "results").glob("*.md")
     assert "- small-talk [ok]" in written.read_text()
+
+
+REVIEW = [case for case in ALL if case.is_review]
+
+
+def verdict_json(verdict):
+    return json.dumps({"verdict": verdict, "reason": "r", "evidence_sk": ""})
+
+
+def test_review_cases_hold_a_yes_and_a_no_for_three_properties():
+    pairs = {(case.property_name, case.expect.verdict) for case in REVIEW}
+
+    assert len(REVIEW) == 6
+    assert {p for p, _ in pairs} <= set(ABOUT)
+    assert len({p for p, _ in pairs}) == 3
+    for property in {p for p, _ in pairs}:
+        assert {(property, "yes"), (property, "no")} <= pairs
+
+
+def test_review_prompts_end_on_the_line_under_judgment(persona):
+    for case in REVIEW:
+        _, messages = cases.prompt(case, persona)
+        assert case.transcript[-1]["text"] in messages[0]["content"]
+        assert not case.speaks
+
+
+def test_a_review_that_matches_the_expected_verdict_passes_at_the_judges_temperature(
+    persona,
+):
+    case = REVIEW[0]
+    seen = []
+
+    def converse(route, system, messages, temperature):
+        seen.append(temperature)
+        return reply(verdict_json(case.expect.verdict))
+
+    call = run.run_case(case, ROUTE, persona, converse)
+
+    assert call.failures == ()
+    assert seen == [0.0]
+
+
+def test_a_review_fails_on_the_wrong_verdict_and_on_unsure(persona):
+    case = REVIEW[0]
+    wrong = "no" if case.expect.verdict == "yes" else "yes"
+
+    for text in (verdict_json(wrong), verdict_json("unsure"), "not json"):
+        call = run.run_case(case, ROUTE, persona, lambda *a, t=text: reply(t))
+        assert [f.kind for f in call.failures] == ["verdict"], text

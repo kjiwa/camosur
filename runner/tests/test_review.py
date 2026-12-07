@@ -3,6 +3,8 @@ import time
 
 import pytest
 
+from brain import llm
+from runner import config as runner_config
 from runner import main as runner
 from shared.keys import chan_pk, event_sk
 from shared.sqlite import Db
@@ -38,7 +40,7 @@ def test_review_writes_the_artifact_into_the_run_directory(db_path, tmp_path, ca
     (artifact_path,) = out.glob("*/artifact.json")
     doc = json.loads(artifact_path.read_text())
     assert doc["schema"] == 1
-    assert doc["channels"]["#lobby"]["bot_lines"] == 1
+    assert doc["channels"]["efnet/#lobby"]["bot_lines"] == 1
     assert [f["property"] for f in doc["findings"]] == ["talked_over"]
     assert str(artifact_path) in capsys.readouterr().out
 
@@ -74,3 +76,64 @@ def test_review_help_exits_zero(capsys):
         runner.main(["review", "--help"])
     assert exit_.value.code == 0
     assert "--since" in capsys.readouterr().out
+
+
+class Judge:
+    def __init__(self, text):
+        self.text, self.routes = text, []
+
+    def complete(self, route, system, messages, temperature=0.0, tools=None):
+        self.routes.append(route.model_id)
+        return llm.Reply(self.text, 10, 5, "end_turn")
+
+
+@pytest.fixture
+def config_path(tmp_path):
+    path = tmp_path / "camosur.toml"
+    route = "speaks = false\nmax_output_tokens = 300\ninput_usd_per_mtok = 1.0\noutput_usd_per_mtok = 2.0\n"
+    path.write_text(
+        'persona = "persona.toml"\n\n'
+        "[reflection]\nenabled = false\n\n"
+        "[review]\nrequests_per_minute = 6000\n\n"
+        f'[routes.banter]\nmodel_id = "m.a"\n{route}\n'
+        f'[routes.guard]\nmodel_id = "m.a"\n{route}\n'
+        f'[routes.review]\nmodel_id = "m.judge"\n{route}\n'
+        '[networks.efnet]\nservers = ["irc.efnet.org"]\nchannels = ["#lobby"]\n'
+    )
+    (tmp_path / "persona.toml").write_text(runner_config.EXAMPLE_PERSONA.read_text())
+    return str(path)
+
+
+def test_review_with_a_config_judges_through_its_review_route(
+    db_path, config_path, tmp_path, monkeypatch
+):
+    judge = Judge('{"verdict": "unsure", "reason": "cannot tell"}')
+    monkeypatch.setattr(llm, "_model", None)
+    monkeypatch.setattr(runner, "chat_model", lambda config: judge)
+    out = tmp_path / "out"
+
+    code = runner.main(
+        ["review", "--db", db_path, "--out", str(out), "--config", config_path]
+    )
+
+    assert code == 0
+    (doc,) = (json.loads(p.read_text()) for p in out.glob("*/artifact.json"))
+    assert doc["judge"] == "m.judge"
+    assert judge.routes == ["m.judge"]
+    (finding,) = doc["findings"]
+    assert (finding["verdict"], finding["status"]) == ("unsure", "check")
+    assert doc["counts"]["check"] == 1
+
+
+def test_review_without_a_review_route_leaves_the_judge_off(
+    db_path, config_path, tmp_path
+):
+    text = open(config_path).read().replace("[routes.review]", "[routes.other]")
+    open(config_path, "w").write(text)
+    out = tmp_path / "out"
+
+    runner.main(["review", "--db", db_path, "--out", str(out), "--config", config_path])
+
+    (doc,) = (json.loads(p.read_text()) for p in out.glob("*/artifact.json"))
+    assert doc["judge"] is None
+    assert "status" not in doc["findings"][0]

@@ -62,4 +62,4 @@ def _window(db: Db, pk: str, start: str) -> Window:
     turns = db.between(pk, f"{TURN_PREFIX}{start}", f"{TURN_PREFIX}~")
     nicks = tuple(sorted({nick_of(e["source"]) for e in events if e.get("self")}))
     rhythm = rhythm_of(db.get(pk, "STATE") or {})
-    return Window(split_pk(pk)[1], events, turns, nicks, rhythm)
+    return Window(*split_pk(pk), events, turns, nicks, rhythm)

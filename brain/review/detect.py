@@ -23,11 +23,17 @@ from brain.turn.reply import same_text
 class Window(NamedTuple):
     """One channel's human lines and camosur's own, oldest first, with the turns decided on them."""
 
+    network: str
     channel: str
     events: list[dict]
     turns: list[dict]
     nicks: tuple[str, ...]
     rhythm: Rhythm
+
+    @property
+    def key(self) -> str:
+        """Names the channel across networks: `efnet/#lobby`."""
+        return f"{self.network}/{self.channel}"
 
 
 class Hit(NamedTuple):
