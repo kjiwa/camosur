@@ -228,7 +228,8 @@ def returned(srd: Srd, exp: Expedition, pcs: Mapping) -> dict:
 
 
 def outcome(srd: Srd, exp: Expedition) -> str:
-    text = f"{len(exp.party)} in the party, {len(exp.log)} log entries, {exp.xp} xp."
+    size = len(exp.party) + len(exp.hirelings)
+    text = f"{size} in the party, {len(exp.log)} log entries, {exp.xp} xp."
     if not exp.done:
         return text
     paid = town.bounty(srd, exp.target)
