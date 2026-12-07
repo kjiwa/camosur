@@ -1,4 +1,4 @@
-"""the town: inn, temple and market"""
+"""the town: inn, temple, market, hire and dismiss"""
 
 from brain.commands.parse import text
 from brain.commands.registry import PLAYER, CommandError, Context
@@ -6,12 +6,12 @@ from brain.west_marches import expedition, town
 from brain.west_marches.characters import Character, CharacterError
 from brain.west_marches.commands import DND_REGISTRY
 from brain.west_marches.commands.play import (
-    CHANGED,
-    NOT_IN_ONE,
     campaign_of,
     canonical,
+    changed,
     character,
     my_expedition,
+    not_in_one,
     refusing,
     require_name,
 )
@@ -138,7 +138,7 @@ def sell(ctx: Context, item: str) -> list[str]:
 def _proposed(ctx: Context, campaign: str) -> Expedition:
     exp = my_expedition(ctx, campaign)
     if exp is None:
-        raise CommandError(NOT_IN_ONE)
+        raise CommandError(not_in_one())
     return exp
 
 
@@ -153,7 +153,7 @@ def _names_in_use(ctx: Context, campaign: str, exp: Expedition) -> set[str]:
 def _save_hiring(ctx: Context, campaign: str, exp: Expedition, paid: Character) -> None:
     saved = campaign_store(ctx.store).save_expedition(campaign, exp, {ctx.sender: paid})
     if not saved:
-        raise CommandError(CHANGED)
+        raise CommandError(changed())
 
 
 @DND_REGISTRY.command(

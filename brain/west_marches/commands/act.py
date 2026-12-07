@@ -1,26 +1,30 @@
 """playing an expedition by command"""
 
+from collections.abc import Callable
+from dataclasses import replace
 from random import Random
 
 from brain.commands.parse import text
 from brain.commands.registry import PLAYER, CommandError, Context, Traits
-from brain.west_marches import gm, guide, rounds, table, typed
-from brain.west_marches.commands import DND_REGISTRY
+from brain.west_marches import gm, guide, hexmap, rounds, table, typed
+from brain.west_marches.commands import DND_REGISTRY, PLAY, town
 from brain.west_marches.commands.play import (
-    CHANGED,
     campaign_of,
+    changed,
     my_expedition,
+    not_afield,
     refusing,
 )
 from brain.west_marches.expedition import ACTIVE
+from brain.west_marches.town import INN_CP
 
-NOT_AFIELD = 'you are in no active expedition; "!dnd expedition list" shows them'
+Builder = Callable[[table.Table, str, str], typed.Act]
 
 
 def _board(ctx: Context, campaign: str) -> table.Table:
     exp = my_expedition(ctx, campaign)
     if exp is None or exp.status != ACTIVE:
-        raise CommandError(NOT_AFIELD)
+        raise CommandError(not_afield())
     return table.load(
         ctx.store,
         campaign,
@@ -31,72 +35,109 @@ def _board(ctx: Context, campaign: str) -> table.Table:
     )
 
 
-def _play(ctx: Context, noun: str, words: str) -> list[str]:
+def _play(ctx: Context, build: Builder, words: str) -> list[str]:
     campaign = campaign_of(ctx)
     board = _board(ctx, campaign)
     with refusing(typed.WordsError):
-        act = typed.parse(board, ctx.sender, noun, words)
+        act = build(board, ctx.sender, words)
     board, calls = rounds.take_turn(board, ctx.sender, act)
-    refused = [c.line.removeprefix("error: ") for c in calls if not c.ok]
+    refused = gm.refusals(calls)
     results = gm.results(calls)
     if not results:
         raise CommandError(refused[0])
     if not table.save(ctx.store, board):
-        raise CommandError(CHANGED)
+        raise CommandError(changed())
     after = guide.next_step(ctx.store, campaign, ctx.sender, ctx.config.offline)
     return [*results, *refused, after]
 
 
-def _words(*words: str | None) -> str:
-    return " ".join(w for w in words if w)
+def _handler(build: Builder) -> Callable[..., list[str]]:
+    """Runs the command by itself; `build` stays on it for `typed.parse`."""
+
+    def run(ctx: Context, *words: str | None) -> list[str]:
+        return _play(ctx, build, " ".join(w for w in words if w))
+
+    run.build = build
+    return run
 
 
-@DND_REGISTRY.command(
-    "explore",
-    "",
-    "",
-    "search the site in the party's hex, one stage at a time",
-    audience=PLAYER,
-    traits=Traits(about="search the site where the party stands"),
+def _command(
+    name: str, args: str, summary: str, build: Builder, traits: Traits
+) -> None:
+    noun, _, verb = name.partition(" ")
+    DND_REGISTRY.command(
+        noun,
+        verb,
+        args,
+        summary,
+        types=(text,) * len(args.split()),
+        audience=PLAYER,
+        traits=replace(traits, section=PLAY),
+    )(_handler(build))
+
+
+_command(
+    "go",
+    "<dir|home>",
+    f"travel one hex {', '.join(hexmap.DIRECTIONS)}, or toward home",
+    typed.go,
+    Traits(about="travel one hex"),
 )
-def explore(ctx: Context) -> list[str]:
-    return _play(ctx, "explore", "")
-
-
-@DND_REGISTRY.command(
-    "attack",
+_command(
+    "flee",
     "",
+    "retreat one hex toward town",
+    typed.flee,
+    Traits(about="retreat toward town"),
+)
+_command(
+    "explore",
+    "[site...]",
+    "search the site in the party's hex, one stage at a time",
+    typed.explore,
+    Traits(about="search the site where the party stands"),
+)
+_command(
+    "attack",
     "<foe> [weapon...]",
     "attack a standing foe, with your first weapon unless you name one",
-    types=(text, text),
-    audience=PLAYER,
-    traits=Traits(about="attack a foe"),
+    typed.attack,
+    Traits(about="attack a foe"),
 )
-def attack(ctx: Context, foe: str, weapon: str | None) -> list[str]:
-    return _play(ctx, "attack", _words(foe, weapon))
-
-
-@DND_REGISTRY.command(
+_command(
     "cast",
-    "",
     "<spell> [target...]",
     "cast a spell you know, at one foe or on a party member",
-    types=(text, text),
-    audience=PLAYER,
-    traits=Traits(about="cast a spell"),
+    typed.cast,
+    Traits(about="cast a spell"),
 )
-def cast(ctx: Context, first: str, rest: str | None) -> list[str]:
-    return _play(ctx, "cast", _words(first, rest))
+SHORT_REST = "short rest for you and your hirelings; spends one hit die if you are hurt"
+_command(
+    "short rest",
+    "[dice]",
+    SHORT_REST,
+    typed.short_rest,
+    Traits(about="short rest between fights", label="short rest"),
+)
+_command("rest", "[dice]", SHORT_REST, typed.short_rest, Traits(hidden=True))
 
 
 @DND_REGISTRY.command(
+    "long",
     "rest",
     "",
-    "[dice]",
-    "short rest for you and your hirelings; spends one hit die if you are hurt",
-    types=(text,),
+    f"long rest at the inn in town for {INN_CP} cp",
     audience=PLAYER,
-    traits=Traits(about="short rest between fights"),
+    traits=Traits(section=PLAY, about="long rest at the inn", label="long rest"),
 )
-def rest(ctx: Context, dice: str | None) -> list[str]:
-    return _play(ctx, "rest", _words(dice))
+def long_rest(ctx: Context) -> list[str]:
+    return town.inn(ctx)
+
+
+_command(
+    "death save",
+    "",
+    "the death saving throw of your dying character",
+    typed.death_save,
+    Traits(about="roll against death at 0 hp", label="death save"),
+)

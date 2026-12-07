@@ -31,6 +31,7 @@ from brain.west_marches import (
     town,
 )
 from brain.west_marches.characters import ALIVE, DYING
+from brain.west_marches.commands import DND_PREFIX, typed_as
 from brain.west_marches.expedition import Expedition
 from brain.west_marches.store import campaign_store
 from brain.west_marches.table import Table
@@ -42,7 +43,6 @@ LAST_CALL = "No more tools this turn. Answer the players now with what happened.
 RESULT = "Result:"
 BUSY_LINE = "The GM could not answer just now (the model is busy); send your action again in a minute."
 SAVED_NOTE = "That death save is rolled; the next comes when the round ends."
-DND_PREFIX = re.compile(r"^!dnd(?:\s+|$)", re.IGNORECASE)
 NUMBER = re.compile(r"\d+")
 PLACE = re.compile(r"(?<![\d,])(?!\d{1,3},\d{3}(?!\d))(-?\d+),(-?\d+)(?![\d,])")
 
@@ -178,7 +178,8 @@ def _split_due_axis(board: Table, heard: list[Heard]) -> tuple[list[Heard], list
             first, second = order
             axis = "north" if "n" in first else "south"
             replies.append(
-                f"There is no due {axis} here: !dnd go {first} or !dnd go {second}"
+                f"There is no due {axis} here: "
+                f"{typed_as('go', '', first)} or {typed_as('go', '', second)}"
             )
         else:
             playable.append(line)
@@ -481,6 +482,11 @@ def _talk(session: Session, exp: Expedition, last: dict | None) -> list[dict]:
 def results(calls: Sequence[Call]) -> list[str]:
     """The `Result:` lines of the calls that worked."""
     return [f"{RESULT} {c.public}" for c in calls if c.ok]
+
+
+def refusals(calls: Sequence[Call]) -> list[str]:
+    """Why each refused call did not work."""
+    return [c.line.removeprefix("error: ") for c in calls if not c.ok]
 
 
 def _ledger(calls: tuple[Call, ...]) -> list[outbox.Line]:

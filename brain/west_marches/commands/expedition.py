@@ -1,4 +1,4 @@
-"""expeditions: propose, accept, join, start, leave and end"""
+"""expeditions: list, propose, accept, join, start, leave and end"""
 
 from dataclasses import replace
 
@@ -12,13 +12,14 @@ from brain.commands.registry import (
 )
 from brain.west_marches import ACTIVITY, expedition, gm, guide, sites, table, town
 from brain.west_marches.characters import DEAD, Character
-from brain.west_marches.commands import DND_REGISTRY
+from brain.west_marches.commands import DND_REGISTRY, typed_as, usage
 from brain.west_marches.commands.play import (
-    CHANGED,
-    NOT_IN_ONE,
     campaign_of,
+    changed,
     character,
     my_expedition,
+    not_afield,
+    not_in_one,
     refusing,
 )
 from brain.west_marches.expedition import (
@@ -31,17 +32,24 @@ from brain.west_marches.expedition import (
 from brain.west_marches.store import CampaignStore, campaign_store
 
 NOT_ALLOWED_TO_START = "only the owner or the expedition's leader can start it"
-NO_CONTRACT = 'no contract on the board with that number; "!dnd board" lists them'
 
 
 def _id(n: int) -> str:
     return f"{n:04d}"
 
 
+def _listing() -> str:
+    return typed_as("expedition", "list")
+
+
+def _unknown(n: int) -> str:
+    return f'no expedition {n}; "{_listing()}" shows them'
+
+
 def _member_of(ctx: Context, campaign: str) -> Expedition:
     exp = my_expedition(ctx, campaign)
     if exp is None:
-        raise CommandError(NOT_IN_ONE)
+        raise CommandError(not_in_one())
     return exp
 
 
@@ -90,7 +98,7 @@ def _proposed(created: Expedition, terms: str = "") -> str:
     goal = f"{created.goal}, {terms}" if terms else created.goal
     return (
         f"proposed expedition {created.id}: {goal}; "
-        f'others "!dnd expedition join {int(created.id)}"'
+        f'others "{typed_as("expedition", "join", int(created.id))}"'
     )
 
 
@@ -112,7 +120,7 @@ def propose(ctx: Context, goal: str) -> list[str]:
     "expedition",
     "accept",
     "<1-3>",
-    'take a contract from "!dnd board" and lead its expedition',
+    "take a contract from the board and lead its expedition",
     types=(number,),
     audience=PLAYER,
 )
@@ -121,13 +129,15 @@ def accept(ctx: Context, n: int) -> list[str]:
     _require_alive(ctx, campaign)
     contracts = table.contracts(ctx.store, campaign)
     if not 1 <= n <= len(contracts):
-        raise CommandError(NO_CONTRACT)
+        raise CommandError(
+            "no contract on the board with that number; "
+            f'"{typed_as("board")}" lists them'
+        )
     contract = contracts[n - 1]
     created = _create(ctx, campaign, contract.goal, contract.hex)
     terms = town.terms(table.srd(), contract.hex)
-    return [
-        f'{_proposed(created, terms)}, then the leader runs "!dnd expedition start"'
-    ]
+    start_ = typed_as("expedition", "start")
+    return [f'{_proposed(created, terms)}, then the leader runs "{start_}"']
 
 
 @DND_REGISTRY.command(
@@ -144,12 +154,12 @@ def join(ctx: Context, n: int) -> list[str]:
     name = character(ctx, campaign).name
     exp = gs.expedition(campaign, _id(n))
     if exp is None:
-        raise CommandError(f'no expedition {n}; "!dnd expedition list" shows them')
+        raise CommandError(_unknown(n))
     others = [e for e in gs.expeditions(campaign).values() if e.id != exp.id]
     with refusing(ExpeditionError):
         joined = expedition.join(exp, ctx.sender, others, name)
     if not gs.save_expedition(campaign, joined, {}):
-        raise CommandError(CHANGED)
+        raise CommandError(changed())
     return [f"{name} joined expedition {exp.id}"]
 
 
@@ -175,7 +185,7 @@ def leave(ctx: Context) -> list[str]:
     if not campaign_store(ctx.store).save_expedition(
         campaign, left, {ctx.sender: refunded}
     ):
-        raise CommandError(CHANGED)
+        raise CommandError(changed())
     return [f"{me.name} left expedition {exp.id}"]
 
 
@@ -200,7 +210,7 @@ def _leave_active(ctx: Context, campaign: str, exp: Expedition) -> None:
                 campaign, expedition.leave(exp, ctx.sender, now), home
             )
     if not saved:
-        raise CommandError(CHANGED)
+        raise CommandError(changed())
 
 
 def _proposed_for_start(ctx: Context, campaign: str, n: int | None) -> Expedition:
@@ -208,7 +218,7 @@ def _proposed_for_start(ctx: Context, campaign: str, n: int | None) -> Expeditio
     if n is not None:
         exp = gs.expedition(campaign, _id(n))
         if exp is None:
-            raise CommandError(f'no expedition {n}; "!dnd expedition list" shows them')
+            raise CommandError(_unknown(n))
         return exp
     mine = my_expedition(ctx, campaign)
     if mine is not None and mine.status == PROPOSED:
@@ -218,10 +228,11 @@ def _proposed_for_start(ctx: Context, campaign: str, n: int | None) -> Expeditio
         return proposed[0]
     if not proposed:
         raise CommandError(
-            'no proposed expeditions; "!dnd expedition propose <goal...>" makes one'
+            f'no proposed expeditions; "{usage("expedition", "propose")}" makes one'
         )
     raise CommandError(
-        'multiple proposed expeditions; use "!dnd expedition start <id>"'
+        "multiple proposed expeditions; "
+        f'use "{typed_as("expedition", "start", "<id>")}"'
     )
 
 
@@ -282,15 +293,16 @@ def _require_uncleared_target(
         return
     name = sites.site(gs.campaign(campaign)["seed"], *exp.target).name
     raise CommandError(
-        f'the {name} is already cleared; "!dnd expedition leave", then "!dnd board"'
+        f'the {name} is already cleared; "{typed_as("expedition", "leave")}", '
+        f'then "{typed_as("board")}"'
     )
 
 
 def _blocked(ctx: Context, campaign: str) -> str:
     running = gm.active(ctx.store, campaign)
     if running is None:
-        return CHANGED
-    return f'expedition {running.id} is active; "!dnd expedition list" shows it'
+        return changed()
+    return f'expedition {running.id} is active; "{_listing()}" shows it'
 
 
 @DND_REGISTRY.command(
@@ -307,19 +319,16 @@ def end(ctx: Context) -> list[str]:
     if exp is None and is_owner:
         exp = gm.active(ctx.store, campaign)
     if exp is None:
-        raise CommandError(
-            'you are in no active expedition; "!dnd expedition list" shows them'
-        )
+        raise CommandError(not_afield())
     if exp.status != ACTIVE:
         raise CommandError(
-            f'expedition {exp.id} has not started; "!dnd expedition leave" leaves it'
+            f"expedition {exp.id} has not started; "
+            f'"{typed_as("expedition", "leave")}" leaves it'
         )
     if not table.bring_home(
         ctx.store, campaign, exp, ctx.clock.timestamp(), author=_bot_nick(ctx)
     ):
-        raise CommandError(
-            f'expedition {exp.id} changed; "!dnd expedition list" shows it'
-        )
+        raise CommandError(f'expedition {exp.id} changed; "{_listing()}" shows it')
     ended = campaign_store(ctx.store).expedition(campaign, exp.id)
     return [
         f"expedition {exp.id} ended; the party is back in town",

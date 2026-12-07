@@ -10,6 +10,7 @@ from brain.limits import LIMITS
 from brain.persona import Persona
 from brain.west_marches import hexmap, sites, town
 from brain.west_marches.characters import ALIVE, DYING, Character
+from brain.west_marches.commands import DND_REGISTRY
 from brain.west_marches.table import Table, srd
 
 MAX_LINES = 2
@@ -163,7 +164,8 @@ def _opening_task(contract: bool, town_name: str) -> str:
     return (
         f"This once, set the opening scene in up to {OPENING_LINES} short lines as the "
         f"party steps out from {town_name}. {grounding}End with a concrete hook "
-        "inviting the players to act (by typing !dnd followed by what they do). Each "
+        f"inviting the players to act (by typing {DND_REGISTRY.prefix} followed by what "
+        "they do). Each "
         "line is one IRC message: a sentence or two, never a paragraph, and no blank "
         "lines. Do not invent rolls, counts, distances or prices, in digits or words."
     )

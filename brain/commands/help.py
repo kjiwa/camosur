@@ -18,7 +18,7 @@ def _audience(ctx: Context) -> str:
     return OWNER if ctx.sender == owner(ctx) else PLAYER
 
 
-SECTION_ORDER = ("Core", "Chat", "Activities")
+SECTION_ORDER = ("Core", "Chat", "Activities", "Play", "Campaign")
 
 
 def _noun_lines(registry: CommandRegistry, audience: str) -> list[str]:
@@ -38,7 +38,10 @@ def _noun_lines(registry: CommandRegistry, audience: str) -> list[str]:
     lines: list[str] = []
     for section in ordered:
         lines.append(f"{section}:")
-        lines.extend(f"  {n}: {summary}" for n, summary in grouped[section])
+        lines.extend(
+            f"  {registry.labels.get(n, n)}: {summary}"
+            for n, summary in grouped[section]
+        )
     return lines
 
 

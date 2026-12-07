@@ -2,11 +2,17 @@
 
 from typing import NamedTuple
 
-from brain.west_marches import rules
+from brain.commands.parse import split
+from brain.commands.registry import PLAYER, CommandError
+from brain.west_marches import hexmap, intent, rules, sites
 from brain.west_marches.characters import DEAD, Character
+from brain.west_marches.commands import (
+    DND_REGISTRY,
+    register_channel_commands,
+    typed_as,
+    usage,
+)
 from brain.west_marches.table import Table, srd
-
-NOUNS = ("explore", "attack", "cast", "rest")
 
 
 class Act(NamedTuple):
@@ -36,20 +42,63 @@ def _foe(board: Table, word: str) -> str:
     return word.casefold()
 
 
-def _explore(board: Table, handle: str, words: str) -> Act:
-    if words:
-        raise WordsError("usage: !dnd explore")
+def _usage(noun: str, verb: str = "") -> WordsError:
+    return WordsError(f"usage: {usage(noun, verb)}")
+
+
+def explore(board: Table, handle: str, words: str) -> Act:
+    """Takes no words but the name of the site where the party stands."""
+    here = board.expedition.hex
+    found = sites.site(board.seed, *here) if here in board.hexes else None
+    named = " ".join(words.casefold().split()).removeprefix("the ")
+    if named and (found is None or named != found.name.casefold()):
+        raise _usage("explore")
     return Act("explore", {"pc": handle})
 
 
-def _rest(board: Table, handle: str, words: str) -> Act:
+def short_rest(board: Table, handle: str, words: str) -> Act:
     if words and not (words.isascii() and words.isdigit()):
-        raise WordsError("usage: !dnd rest [dice]")
+        raise _usage("short", "rest")
     dice = int(words) if words else hit_dice_to_spend(board.pcs[handle])
     return Act("rest", {"pc": handle, "hit_dice": dice})
 
 
-def _attack(board: Table, handle: str, words: str) -> Act:
+def death_save(board: Table, handle: str, words: str) -> Act:
+    return Act("death_save", {"pc": handle})
+
+
+def travel(order: tuple[str, ...]) -> Act:
+    """The move for what `intent.move_intent` read; two headings are a due north or
+    south that no hex answers."""
+    if len(order) == 2:
+        first, second = order
+        axis = "north" if "n" in first else "south"
+        raise WordsError(
+            f"There is no due {axis} here: "
+            f"{typed_as('go', '', first)} or {typed_as('go', '', second)}"
+        )
+    return Act("move", {"direction": order[0]})
+
+
+def _travel_by(board: Table, line: str, noun: str) -> Act:
+    here = board.expedition.hex
+    order = intent.move_intent(line, here)
+    if order is None:
+        if here == hexmap.TOWN_HEX:
+            raise WordsError("the party is already in town")
+        raise _usage(noun)
+    return travel(order)
+
+
+def go(board: Table, handle: str, words: str) -> Act:
+    return _travel_by(board, f"go {words}", "go")
+
+
+def flee(board: Table, handle: str, words: str) -> Act:
+    return _travel_by(board, "flee", "flee")
+
+
+def attack(board: Table, handle: str, words: str) -> Act:
     word, _, wanted = words.partition(" ")
     foe = _foe(board, word)
     character = board.pcs[handle]
@@ -105,14 +154,22 @@ def _aim(board: Table, name: str, target: str) -> dict:
     return {}
 
 
-def _cast(board: Table, handle: str, words: str) -> Act:
+def cast(board: Table, handle: str, words: str) -> Act:
     name, target = _spell(board.pcs[handle], words)
     args = {"pc": handle, "spell": name, **_aim(board, name, target)}
     return Act("cast", args)
 
 
-PARSERS = {"explore": _explore, "attack": _attack, "cast": _cast, "rest": _rest}
-
-
-def parse(board: Table, handle: str, noun: str, words: str) -> Act:
-    return PARSERS[noun](board, handle, words.strip())
+def parse(board: Table, handle: str, line: str) -> Act:
+    """The act the play command `line` names: `CommandError` when it names none,
+    `WordsError` when its words do not fit."""
+    register_channel_commands()
+    command, rest = DND_REGISTRY.lookup(line, PLAYER)
+    build = getattr(command.run, "build", None)
+    if build is None:
+        raise CommandError(f"{command.usage} is no play command")
+    try:
+        words = split(command, rest, DND_REGISTRY.usage_of(command))
+    except CommandError as error:
+        raise WordsError(str(error)) from None
+    return build(board, handle, " ".join(words))

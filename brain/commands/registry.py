@@ -85,14 +85,15 @@ class Command:
 @dataclass(frozen=True)
 class Traits:
     """What few commands set; each field is the `Command` field of that name,
-    `section` groups the noun in `help`, and `about` is the noun's `help` line when
-    its module holds several nouns."""
+    `section` groups the noun in `help`, `about` is the noun's `help` line when its
+    module holds several nouns, and `label` is the name `help` lists the noun by."""
 
     aliases: tuple[str, ...] = ()
     hidden: bool = False
     owner_only: bool = False
     section: str = ""
     about: str = ""
+    label: str = ""
 
 
 NO_TRAITS = Traits()
@@ -126,6 +127,7 @@ class CommandRegistry:
         self.commands: list[Command] = []
         self.nouns: dict[str, str] = {}
         self.sections: dict[str, str] = {}
+        self.labels: dict[str, str] = {}
         self._registered: set[str] = set()
 
     def register_once(self, key: str, register: Callable[[], None]) -> None:
@@ -186,6 +188,8 @@ class CommandRegistry:
                 self.nouns.setdefault(noun, doc.strip())
             if traits.section:
                 self.sections.setdefault(noun, traits.section)
+            if traits.label:
+                self.labels.setdefault(noun, traits.label)
             return run
 
         return register

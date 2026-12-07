@@ -251,12 +251,9 @@ def test_next_step_for_an_unknown_hostmask_asks_the_owner_to_register(store):
     assert "ask the owner to register your IRC hostmask" in line
 
 
-def test_next_step_without_a_character_names_character_new_with_its_choices(store):
+def test_next_step_without_a_character_names_character_new_alone(store):
     open_campaign(store)
-    line = _next(store, "ada")
-    assert "!dnd character new <name> <class> <race...>" in line
-    assert "Fighter, Rogue, Cleric or Wizard" in line
-    assert "Lightfoot Halfling" in line
+    assert _next(store, "ada") == "Next: !dnd character new <name> <class> <race...>"
 
 
 def test_next_step_for_a_dead_character_in_town_is_the_no_character_line(store):
@@ -423,12 +420,12 @@ def test_next_step_never_names_an_action_a_downed_character_cannot_take(
     assert _commands(_next(store, "ada")) == expected
 
 
-def test_next_step_on_an_expedition_with_no_target_says_to_act(store, clock):
+def test_next_step_on_an_expedition_with_no_target_names_travel_and_the_end(
+    store, clock
+):
     open_campaign(store)
     _afield(store, clock)
-    line = _next(store, "ada")
-    assert "!dnd followed by what you do" in line
-    assert "!dnd look around" in line
+    assert _next(store, "ada") == "Next: !dnd go <dir|home> | !dnd expedition end"
 
 
 def test_every_afield_direction_is_one_the_move_tool_accepts():

@@ -760,7 +760,7 @@ def test_a_second_attack_in_one_reply_is_refused_and_not_in_the_ledger(
     assert "no action left" in refusal["content"][0]["text"]
 
 
-NEXT = "Next: act with !dnd followed by what you do, for example !dnd look around"
+NEXT = "Next: !dnd go <dir|home> | !dnd expedition end"
 
 
 def _drop_then_keep(bedrock):

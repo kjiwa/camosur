@@ -64,5 +64,5 @@ def test_help_for_dnd_delegates_to_game_registry_for_player_and_owner(app, feed)
     assert all(i["kind"] == "notice" for i in queued)
     alice = [i["text"] for i in queued if i["target"] == "alice"]
     owner_lines = [i["text"] for i in queued if i["target"] == "erin"]
-    assert any(t.startswith("character:") for t in alice)
+    assert any(t.startswith("  character: ") for t in alice)
     assert any(t.startswith("!dnd expedition start") for t in owner_lines)

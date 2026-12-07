@@ -4,7 +4,7 @@ from brain.commands.parse import text
 from brain.commands.registry import PLAYER, CommandError, Context
 from brain.west_marches import characters
 from brain.west_marches.characters import Character, CharacterError
-from brain.west_marches.commands import DND_REGISTRY
+from brain.west_marches.commands import DND_REGISTRY, typed_as
 from brain.west_marches.commands.play import (
     campaign_of,
     canonical,
@@ -59,7 +59,7 @@ def _seat(ctx: Context, campaign: str, built: Character) -> bool:
         if open_one is not None:
             raise CommandError(
                 f"{old.name} is dead and still in expedition {open_one.id}; "
-                '"!dnd expedition leave" first'
+                f'"{typed_as("expedition", "leave")}" first'
             )
         gs.put_pc(campaign, ctx.sender, built.item())
     return True
@@ -86,8 +86,9 @@ def new(ctx: Context, name: str, class_: str, race: str) -> list[str]:
         )
     if not _seat(ctx, campaign, built):
         raise CommandError(
-            f'you already have a character in {campaign}; "!dnd character" shows it'
+            f'you already have a character in {campaign}; "{typed_as("character")}" shows it'
         )
     return [
-        f'created {name}, {built.race} {built.class_}, in {campaign}; "!dnd character" shows the sheet'
+        f"created {name}, {built.race} {built.class_}, in {campaign}; "
+        f'"{typed_as("character")}" shows the sheet'
     ]

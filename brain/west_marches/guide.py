@@ -3,20 +3,23 @@
 from datetime import datetime
 from urllib.parse import quote
 
-from brain.commands.registry import PLAYER, Command, display_summary
+from brain.commands.registry import display_summary
 from brain.config import Config
 from brain.store import Store
 from brain.west_marches import expedition, hexmap, journal, sites, town
 from brain.west_marches.characters import DEAD, DYING, STABLE, Character
-from brain.west_marches.commands import DND_REGISTRY, register_channel_commands
+from brain.west_marches.commands import (
+    DND_REGISTRY,
+    player_command,
+    typed_as,
+    usage,
+)
 from brain.west_marches.expedition import ACTIVE, DONE, PROPOSED, Expedition
 from brain.west_marches.store import CampaignStore, campaign_store
 from brain.west_marches.table import srd
 from brain.west_marches.tools import REST
 
 JOURNAL_SHOWN = 2
-START = "!dnd expedition start"
-GO = f"!dnd go <{'|'.join(hexmap.DIRECTIONS)}>"
 OFFLINE_NOTE = (
     "No language model, so only commands are played; each Next: line shows what works."
 )
@@ -24,6 +27,7 @@ OFFLINE_NOTE = (
 GUIDE_COMMANDS = (
     ("character", "new"),
     ("board", ""),
+    ("expedition", "accept"),
     ("status", ""),
     ("expedition", "propose"),
     ("expedition", "join"),
@@ -32,22 +36,13 @@ GUIDE_COMMANDS = (
 )
 
 
-def _lookup(noun: str, verb: str) -> Command:
-    register_channel_commands()
-
-    for cmd in DND_REGISTRY.commands:
-        if cmd.noun == noun and cmd.verb == verb and cmd.audience in (PLAYER, "both"):
-            return cmd
-    raise LookupError(f"missing player command {noun} {verb}".strip())
-
-
 def steps(nick: str) -> list[str]:
     """How-to lines derived from the registry's own usages and summaries."""
     lines = [
         f"Before playing, ask the owner to register your IRC hostmask (person add / mask add) so {nick} recognizes you, then type in this channel:"
     ]
     for noun, verb in GUIDE_COMMANDS:
-        cmd = _lookup(noun, verb)
+        cmd = player_command(noun, verb)
         lines.append(f"{DND_REGISTRY.usage_of(cmd)}: {display_summary(cmd)}")
     return lines
 
@@ -69,9 +64,13 @@ def expedition_started(
 ) -> list[str]:
     """Posted to the channel when an expedition sets out."""
     party = ", ".join(names or exp.party)
-    pointers = f"{_usage('status', '')} shows where you stand; {_usage('board', '')} lists the contracts."
+    pointers = (
+        f"{typed_as('status')} shows where you stand; "
+        f"{typed_as('board')} lists the contracts."
+    )
     act = (
-        "Act by typing !dnd followed by what you do; the GM tracks rolls, hexes and HP."
+        f"Act by typing {DND_REGISTRY.prefix} followed by what you do; "
+        "the GM tracks rolls, hexes and HP."
     )
     return [
         f"Expedition {exp.id} sets out from {town}: {exp.goal}. Party: {party}.",
@@ -88,7 +87,7 @@ def table_note(campaign: str, town: str, nick: str) -> str:
         "but no expedition is active right now. You are just chatting, not running a game "
         "turn: never invent characters, missions, dice rolls, rules or command names. If "
         "someone asks how to play or start, tell them no expedition is active and quote "
-        f"the exact command `!dnd character new` from this list:\n{how}"
+        f"the exact command `{typed_as('character', 'new')}` from this list:\n{how}"
     )
 
 
@@ -102,21 +101,17 @@ def map_link(config: Config, meta: dict, campaign: str, network: str) -> str | N
     return f"Map: {config.pages.url}/map/{quote(channel_network, safe='')}/{quote(campaign, safe='')}/map.html"
 
 
-def _usage(noun: str, verb: str) -> str:
-    return DND_REGISTRY.usage_of(_lookup(noun, verb))
-
-
 def _id(exp: Expedition) -> int:
     return int(exp.id)
 
 
 def _new_character() -> str:
-    cmd = _lookup("character", "new")
-    return f"Next: {DND_REGISTRY.usage_of(cmd)} ({display_summary(cmd)})"
+    return f"Next: {usage('character', 'new')}"
 
 
 def _dead_in_expedition() -> str:
-    return f"Next: {_usage('expedition', 'leave')} | then {_usage('character', 'new')}"
+    leave = typed_as("expedition", "leave")
+    return f"Next: {leave} | then {usage('character', 'new')}"
 
 
 def _in_town(gs: CampaignStore, campaign: str) -> str:
@@ -124,9 +119,9 @@ def _in_town(gs: CampaignStore, campaign: str) -> str:
         (e for e in gs.expeditions(campaign).values() if e.status == PROPOSED),
         key=_id,
     )
-    steps = [f"!dnd expedition join {_id(e)}" for e in proposed]
+    steps = [typed_as("expedition", "join", _id(e)) for e in proposed]
     return "Next: " + " | ".join(
-        [_usage("board", ""), *steps, _usage("expedition", "propose")]
+        [typed_as("board"), *steps, usage("expedition", "propose")]
     )
 
 
@@ -135,10 +130,11 @@ def _leader_name(gs: CampaignStore, campaign: str, exp: Expedition) -> str:
 
 
 def _waiting(gs: CampaignStore, campaign: str, exp: Expedition, handle: str) -> str:
-    leave = _usage("expedition", "leave")
+    start = typed_as("expedition", "start")
+    leave = typed_as("expedition", "leave")
     if exp.leader == handle:
-        return f"Next: {START} | {leave}"
-    return f"Next: wait for {_leader_name(gs, campaign, exp)} to run {START} | {leave}"
+        return f"Next: {start} | {leave}"
+    return f"Next: wait for {_leader_name(gs, campaign, exp)} to run {start} | {leave}"
 
 
 def _site_here(gs: CampaignStore, campaign: str, exp: Expedition):
@@ -151,25 +147,32 @@ def _site_here(gs: CampaignStore, campaign: str, exp: Expedition):
 def _downed(pc: Character) -> str | None:
     """The step for a character at 0 hp, who can neither attack nor explore."""
     if pc.status == DYING:
-        return "Next: !dnd death save"
+        return f"Next: {typed_as('death', 'save')}"
     if pc.status == STABLE:
-        end = DND_REGISTRY.usage_of(_lookup("expedition", "end"))
-        return f"Next: wait to be healed | {end}"
+        return f"Next: wait to be healed | {typed_as('expedition', 'end')}"
     return None
+
+
+def _attacks(exp: Expedition) -> list[str]:
+    return [typed_as("attack", "", f["id"]) for f in exp.foes]
+
+
+def _heading(exp: Expedition) -> str:
+    return typed_as("go", "", hexmap.direction(exp.hex, exp.target))
 
 
 def _afield(gs: CampaignStore, campaign: str, exp: Expedition) -> str:
     if exp.foes:
-        return "Next: " + " | ".join(f"!dnd attack {f['id']}" for f in exp.foes)
+        return "Next: " + " | ".join(_attacks(exp))
     here = _site_here(gs, campaign, exp)
     if here and not sites.cleared(here[1]):
-        return f"Next: !dnd explore the {here[0].name}"
+        return f"Next: {typed_as('explore', '', 'the', here[0].name)}"
+    end = typed_as("expedition", "end")
     if exp.done:
-        end = _lookup("expedition", "end")
-        return f"Next: {DND_REGISTRY.usage_of(end)} (go home and collect the bounty)"
+        return f"Next: {end}"
     if exp.target is not None and exp.target != exp.hex:
-        return f"Next: !dnd go {hexmap.direction(exp.hex, exp.target)}"
-    return "Next: act with !dnd followed by what you do, for example !dnd look around"
+        return f"Next: {_heading(exp)}"
+    return f"Next: {usage('go')} | {end}"
 
 
 def _castable(pc: Character, effect: str) -> str | None:
@@ -184,25 +187,23 @@ def _castable(pc: Character, effect: str) -> str | None:
 
 
 def _fight_commands(exp: Expedition, pc: Character) -> list[str]:
-    commands = [f"!dnd attack {f['id']}" for f in exp.foes]
+    commands = _attacks(exp)
     if harm := _castable(pc, "damage"):
-        commands.append(f"!dnd cast {harm} {exp.foes[0]['id']}")
+        commands.append(typed_as("cast", "", harm, exp.foes[0]["id"]))
     if pc.hp < pc.hp_max and (mend := _castable(pc, "heal")):
-        commands.append(f"!dnd cast {mend}")
-    home = hexmap.direction(exp.hex, hexmap.TOWN_HEX)
-    return [*commands, f"!dnd go {home} (flee)"]
+        commands.append(typed_as("cast", "", mend))
+    return [*commands, typed_as("flee")]
 
 
 def _onward(gs: CampaignStore, campaign: str, exp: Expedition) -> str:
-    end = _usage("expedition", "end")
     here = _site_here(gs, campaign, exp)
     if here and not sites.cleared(here[1]):
-        return "!dnd explore"
+        return typed_as("explore")
     if exp.done:
-        return f"{end} (go home and collect the bounty)"
+        return typed_as("expedition", "end")
     if exp.target is not None and exp.target != exp.hex:
-        return f"!dnd go {hexmap.direction(exp.hex, exp.target)}"
-    return GO
+        return _heading(exp)
+    return usage("go")
 
 
 def _by_command(
@@ -215,9 +216,9 @@ def _by_command(
     commands = [onward]
     rested = f"{REST}{handle}" in exp.spent
     if pc.hp < pc.hp_max and pc.hit_dice and not rested:
-        commands.append("!dnd rest")
-    end = _usage("expedition", "end")
-    if not onward.startswith(end):
+        commands.append(typed_as("short", "rest"))
+    end = typed_as("expedition", "end")
+    if onward != end:
         commands.append(end)
     return "Next: " + " | ".join(commands)
 

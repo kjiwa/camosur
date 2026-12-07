@@ -1,22 +1,27 @@
-"""The play commands: `!dnd explore`, `attack`, `cast` and `rest`, with no model."""
+"""The play commands, run by themselves with no model."""
 
+import ast
 from dataclasses import replace
+from pathlib import Path
 from random import Random
 
 import pytest
 
+from brain.commands.parse import split
+from brain.commands.registry import PLAYER
 from brain.llm import OFFLINE
 from brain.tests.commands_support import CONFIG, LOCAL
 from brain.tests.west_marches_support import (
     CAMPAIGN,
+    SRD,
     ScriptedRng,
     away,
     hire,
     open_campaign,
 )
-from brain.west_marches import guide, hexmap, rounds, sites, table, tools
-from brain.west_marches.characters import Character
-from brain.west_marches.commands import run_dnd
+from brain.west_marches import guide, hexmap, rounds, sites, table, tools, typed
+from brain.west_marches.characters import Character, build
+from brain.west_marches.commands import DND_REGISTRY, run_dnd
 from brain.west_marches.store import campaign_store
 
 OFFLINE_CONFIG = replace(
@@ -381,9 +386,9 @@ STATES = {
 
 
 def suggested(line):
-    """The commands of a `Next:` line, without their notes."""
+    """The commands of a `Next:` line."""
     return [
-        part.split(" (")[0].removeprefix("!dnd ")
+        part.removeprefix("!dnd ")
         for part in line.removeprefix("Next: ").split(" | ")
         if part.startswith("!dnd ")
     ]
@@ -402,11 +407,7 @@ def test_every_command_an_offline_next_line_names_works(
 
     assert commands
     for command in commands:
-        if command.startswith("go "):
-            assert command.removeprefix("go ").split()[0] in (
-                *hexmap.DIRECTIONS,
-                f"<{'|'.join(hexmap.DIRECTIONS)}>",
-            )
+        if command == "go <dir|home>":
             continue
         gs = campaign_store(store)
         gs.save_expedition(CAMPAIGN, before[0], {"ada": before[1]})
@@ -438,3 +439,127 @@ def test_commands_alone_finish_a_contract_and_pay_it(store, clock):
 
     assert "Contract completed" in ended.lines[-1]
     assert sheet(store, "ada").money > money
+
+
+NEXT_STATES = {
+    **STATES,
+    "dying": dict(foes=goblins(1)),
+    "stable": dict(),
+    "town": None,
+}
+
+
+def next_commands(line):
+    """The commands a `Next:` line names, each with whatever follows it up to the bar."""
+    parts = line.removeprefix("Next: ").split(" | ")
+    return [p[p.index("!dnd ") :] for p in parts if "!dnd " in p]
+
+
+@pytest.mark.parametrize("class_", ["Fighter", "Cleric", "Wizard", "Rogue"])
+@pytest.mark.parametrize("offline", [False, True])
+@pytest.mark.parametrize("state", NEXT_STATES)
+def test_every_command_a_next_line_names_resolves_in_the_registry(
+    store, clock, state, offline, class_
+):
+    if NEXT_STATES[state] is None:
+        open_campaign(store)
+        pc = build(SRD, "ada", "Human", class_)
+        campaign_store(store).create_pc(CAMPAIGN, "ada", pc.item())
+    else:
+        afield(store, clock, classes={"ada": class_}, **NEXT_STATES[state])
+        down = {"dying": "dying", "stable": "stable"}.get(state)
+        change(store, "ada", **({"hp": 0, "status": down} if down else {"hp": 3}))
+
+    commands = next_commands(guide.next_step(store, CAMPAIGN, "ada", offline=offline))
+
+    assert commands
+    for command in commands:
+        found, rest = DND_REGISTRY.lookup(command.removeprefix("!dnd "), PLAYER)
+        split(found, rest)
+        assert " (" not in command, command
+
+
+def board_of(store, clock, **changes):
+    exp = afield(store, clock, **changes)
+    return table.load(store, CAMPAIGN, exp, Random(1), clock.now, frozenset(("ada",)))
+
+
+@pytest.mark.parametrize(
+    ("line", "tool"),
+    [
+        ("short rest", "rest"),
+        ("short rest 1", "rest"),
+        ("rest", "rest"),
+        ("death save", "death_save"),
+    ],
+)
+def test_short_and_long_rest_and_death_save_parse(store, clock, line, tool):
+    board = board_of(store, clock)
+
+    assert typed.parse(board, "ada", line).tool == tool
+    assert DND_REGISTRY.lookup("long rest", PLAYER)[0].usage == "long rest"
+
+
+@pytest.mark.parametrize(
+    ("line", "heading"),
+    [
+        ("go sw", "sw"),
+        ("go southwest", "sw"),
+        ("go home", "w"),
+        ("go town", "w"),
+        ("flee", "w"),
+    ],
+)
+def test_travel_commands_name_a_heading(store, clock, line, heading):
+    board = board_of(store, clock)
+
+    assert typed.parse(board, "ada", line) == ("move", {"direction": heading})
+
+
+def test_due_north_names_the_two_headings_that_work(store, clock):
+    board = board_of(store, clock)
+
+    with pytest.raises(typed.WordsError, match="!dnd go nw or !dnd go ne"):
+        typed.parse(board, "ada", "go north")
+
+
+def test_explore_accepts_the_site_name_here(store, clock):
+    board = board_of(store, clock, hex_=SITE_HEX, stage=0)
+    name = sites.site(7, *SITE_HEX).name
+
+    for line in ("explore", f"explore {name}", f"explore the {name.lower()}"):
+        assert typed.parse(board, "ada", line) == ("explore", {"pc": "ada"})
+    with pytest.raises(typed.WordsError):
+        typed.parse(board, "ada", "explore the dark")
+
+
+def spelled_out(path):
+    """The line numbers of the string literals, docstrings aside, that spell `!dnd`."""
+    tree = ast.parse(path.read_text())
+    docs = {
+        node.body[0].value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef)
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+    }
+    return [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and node not in docs
+        and isinstance(node.value, str)
+        and "!dnd" in node.value
+    ]
+
+
+def test_only_the_registry_spells_the_command_prefix():
+    root = Path(guide.__file__).parent
+    found = {
+        str(p.relative_to(root)): lines
+        for p in sorted(root.rglob("*.py"))
+        if (lines := spelled_out(p))
+    }
+
+    assert list(found) == ["commands/__init__.py"]
+    assert len(found["commands/__init__.py"]) == 1
