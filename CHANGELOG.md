@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1
+
+- After an upgrade from 0.10.2, the newest imported run's page is published and `review` lists its open checks at once. Before, `review` said no review had run until the next daily run.
+
 ## 0.11.0
 
 - `review` lists every open check live, oldest first, and a check answered by `review yes <n>`, `review no <n>` or the page leaves the list and the header count at once. A digest line that was lost can be found again. Before, `review` repeated a summary written once at import.

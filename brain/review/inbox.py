@@ -21,6 +21,7 @@ LOG = logging.getLogger(__name__)
 def step(app: App) -> None:
     import_new(app)
     deliver(app)
+    backfill(app)
     poll(app)
 
 
@@ -74,6 +75,23 @@ def refresh(app: App) -> None:
     store.update_runtime({"review_stale": False})
 
 
+def backfill(app: App) -> None:
+    """Rebuilds the facts of a run imported by a release that stored a summary line
+    instead. A run whose artifact cannot be read is left as it is."""
+    store = app.store
+    runtime = store.runtime()
+    run = runtime.get("review_imported")
+    if not run or runtime.get("review_facts"):
+        return
+    document = next((d for d in app.fetch_history() if d.get("run") == run), {})
+    if "window" not in document or "channels" not in document:
+        return
+    store.update_runtime(
+        {"review_facts": _facts(document), "review_stale": True},
+        remove=("review_summary",),
+    )
+
+
 def import_new(app: App) -> None:
     """Imports each run newer than the last one imported, oldest first."""
     store = app.store
@@ -111,10 +129,11 @@ def _import(app: App, document: dict) -> None:
         else:
             flag_id = _flag(store, document["run"], finding, status, moment, {})
             checks.append(item(flag_id))
+    facts = _facts(document)
     lines = digest.compose(
-        document["run"],
-        _hours(document["window"]),
-        {c: v["bot_lines"] for c, v in document["channels"].items()},
+        facts["run"],
+        facts["hours"],
+        facts["bot_lines"],
         slips,
         checks,
         thermostat.apply(
@@ -125,17 +144,20 @@ def _import(app: App, document: dict) -> None:
     store.update_runtime(
         {
             "review_imported": document["run"],
-            "review_facts": {
-                "run": document["run"],
-                "hours": _hours(document["window"]),
-                "bot_lines": {
-                    c: v["bot_lines"] for c, v in document["channels"].items()
-                },
-            },
+            "review_facts": facts,
             "review_report": artifact.report_key(document["run"]),
             "review_stale": True,
         }
     )
+
+
+def _facts(document: dict) -> dict:
+    """What `review` and the page keep of a run once its artifact is imported."""
+    return {
+        "run": document["run"],
+        "hours": _hours(document["window"]),
+        "bot_lines": {c: v["bot_lines"] for c, v in document["channels"].items()},
+    }
 
 
 def _flag(
