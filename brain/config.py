@@ -369,8 +369,8 @@ class Config:
     default_chattiness: int = DEFAULT_CHATTINESS
     link_titles: bool = DEFAULT_LINK_TITLES
     calendars: tuple[str, ...] = ()
-    # Set by the run when `[pages] listen` cannot be bound: no link may point there.
-    pages_down: bool = False
+    # Why the run could not bind `[pages] listen`, empty otherwise: no link may point there.
+    pages_down: str = ""
 
     @property
     def offline(self) -> bool:

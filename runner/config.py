@@ -399,6 +399,11 @@ def _brain_settings(raw: Mapping, db_path: str, options: Options) -> dict:
     }
 
 
+def _character(path: Path, persona: Persona, nick: str | None) -> str:
+    """The name the bot goes by: `--nick` renames the packaged example, nobody's own."""
+    return (nick or persona.name) if path == EXAMPLE_PERSONA else persona.name
+
+
 def _resolve(raw: object, base_dir: Path, options: Options) -> RunSpec:
     schema.validate(raw)
     p_path = _persona_path(options.persona_path, raw.get("persona"), base_dir)
@@ -414,11 +419,12 @@ def _resolve(raw: object, base_dir: Path, options: Options) -> RunSpec:
     brain = BrainConfig.from_dict(
         {**settings, "networks": {name: net.brain for name, net in networks.items()}}
     )
+    character = _character(p_path, persona, options.nick)
     unresolved = options.relay_only and brain.offline
     routes = None if unresolved else brain.routes
     relay = RelayConfig.from_dict(
         {
-            "networks": _relay_networks(networks, defaults, persona.name, routes),
+            "networks": _relay_networks(networks, defaults, character, routes),
             "log_group": brain.aws.log_group,
         }
     )

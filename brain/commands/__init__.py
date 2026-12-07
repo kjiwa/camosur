@@ -77,7 +77,7 @@ def run_in(
             config.pages,
             config.aws.region,
             _local_key(store, config),
-            down=config.pages_down,
+            down=bool(config.pages_down),
         ),
         sender,
         channel_pk,

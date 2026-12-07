@@ -28,10 +28,15 @@ def _register_channel() -> None:
 
     # isort: on
 
-    register_help(
-        DND_REGISTRY,
-        footer='during an expedition, "!dnd" followed by what you do plays in character',
-    )
+    register_help(DND_REGISTRY, footer=_help_footer)
+
+
+def _help_footer(config: Config) -> str:
+    from brain.west_marches import guide
+
+    if config.offline:
+        return guide.travel_only()
+    return 'during an expedition, "!dnd" followed by what you do plays in character'
 
 
 def register_owner_commands(registry: CommandRegistry) -> None:

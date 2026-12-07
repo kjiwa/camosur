@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import socket
 import time
 from types import SimpleNamespace
@@ -16,6 +17,8 @@ from relay.config import Config, NetworkConfig, Timing
 from relay.store import Store as RelayStore
 from relay.supervisor import Relay, Seams
 from runner import main as runner
+from runner import web
+from shared.config import ConfigError
 from shared.keys import chan_pk
 from shared.sqlite import Db
 
@@ -64,6 +67,29 @@ def test_the_json_flags_are_gone(flag, capsys):
     with pytest.raises(SystemExit) as exit_:
         runner.main(["run", flag, "x.json"])
     assert exit_.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        (
+            ["irc.example.org", "--config", "x.toml"],
+            "pass a network or --config, not both",
+        ),
+        (
+            ["--fingerprint", "ab" * 32],
+            "--fingerprint needs a network argument; in a file set it per server",
+        ),
+    ],
+)
+def test_an_argument_that_would_be_ignored_is_an_error(
+    argv, message, tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    stub_run(monkeypatch)
+    with pytest.raises(ConfigError, match=re.escape(message)):
+        runner.main(["run", "--nick", "demo", *argv])
+    assert not list(tmp_path.iterdir())
 
 
 def stub_run(monkeypatch):
@@ -562,3 +588,30 @@ def test_check_prints_the_port_the_relay_dials(
 
     assert dialled == [port]
     assert f"irc.example.org:{port} " in capsys.readouterr().out
+
+
+def test_a_taken_pages_port_is_reported_after_the_banner(
+    tmp_path, monkeypatch, capsys, caplog
+):
+    def unbound(config, store):
+        raise web.Unbound("the address is in use")
+
+    stub_run(monkeypatch)
+    monkeypatch.setattr(runner.web, "start", unbound)
+    monkeypatch.setattr(runner, "chat_model", lambda config: None)
+    seen = []
+    monkeypatch.setattr(
+        runner.LOG,
+        "warning",
+        lambda message, *args: seen.append((capsys.readouterr().err, message % args)),
+    )
+    argv = ["run", "--only", "brain", "--config", write_config(tmp_path)]
+    argv += ["--db", str(tmp_path / "camosur.db")]
+
+    assert runner.main(argv) == 0
+
+    ((printed_before, warning),) = seen
+    assert "camosur " in printed_before
+    joined = " ".join(printed_before.split())
+    assert "(the address is in use); set [pages] listen" in joined
+    assert warning.startswith("pages not served: cannot listen on 127.0.0.1:8000")

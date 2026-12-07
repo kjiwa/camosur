@@ -26,9 +26,13 @@ One config schema. A `.toml` or `.json` file is read the same way everywhere, ev
 - `camosur run` takes a bare host (TLS, 6697) and needs no channel; join one with `channel join`. Breaking: a network argument needs `--nick` unless a persona file names the bot.
 - `camosur run` opens with the network, nick, channels, model, status page address and claim command.
 - `--only relay` looks for no model.
+- With the packaged persona, `--nick` names the character, its realname included. A persona file keeps its name.
+- Breaking: `camosur run` refuses a network argument together with `--config`, and `--fingerprint` without a network argument, instead of ignoring one.
+- Offline, `!dnd help` ends by saying the party can only travel.
+- A taken pages port is reported in the opening lines, with the reason, and logged after them.
 - A pages port that cannot be bound yields no links; `status`, `review` and `!dnd` say the page is unavailable.
 - The campaign map shows the whole town name, and the party marker in town no longer covers the house.
-- Breaking for code that imports camosur: `brain.detect.detect_routes` returns None when it finds nothing, `brain.west_marches.guide.map_url` is `map_link`, and `runner.main.ensure_claim_code` prints nothing.
+- Breaking for code that imports camosur: `brain.detect.detect_routes` returns None when it finds nothing, `brain.west_marches.guide.map_url` is `map_link`, and `runner.main.ensure_claim_code` prints nothing. `brain.commands.help.register_help` takes `footer` as a function of the config, `brain.config.Config.pages_down` is the reason string, and `runner.web.start` raises `web.Unbound` when it cannot listen.
 
 ## 0.12.1
 

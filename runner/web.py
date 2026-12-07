@@ -243,9 +243,12 @@ def serves(config: Config) -> bool:
     return bool(config.out) and not s3_target(config.out)
 
 
+class Unbound(Exception):
+    """`[pages] listen` cannot be bound; the message says why."""
+
+
 def start(config: Config, store: Store) -> PagesServer | None:
-    """The pages served on `[pages] listen`; None without a directory `out`, or when the
-    address cannot be bound, which the bot runs on without."""
+    """The pages served on `[pages] listen`; None without a directory `out`."""
     if not serves(config):
         return None
     listen = config.pages.listen
@@ -256,13 +259,7 @@ def start(config: Config, store: Store) -> PagesServer | None:
         server = PagesServer(host.strip("[]"), int(port), site)
     except OSError as err:
         taken = err.errno == errno.EADDRINUSE
-        why = "the address is in use" if taken else type(err).__name__
-        LOG.warning(
-            "pages not served: cannot listen on %s (%s); set [pages] listen",
-            listen,
-            why,
-        )
-        return None
+        raise Unbound("the address is in use" if taken else type(err).__name__) from err
     server.thread.start()
     LOG.debug("pages served on %s", listen)
     return server

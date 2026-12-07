@@ -149,7 +149,8 @@ def render(spec: RunSpec, source: str, width: int) -> str:
 def _status_address(config: Config, nick: str) -> str:
     if config.pages_down:
         return (
-            f"unavailable, cannot listen on {config.pages.listen}; set [pages] listen"
+            f"unavailable, cannot listen on {config.pages.listen} "
+            f"({config.pages_down}); set [pages] listen"
         )
     return f"{config.pages.url}/status (sign in: /msg {nick} status)"
 

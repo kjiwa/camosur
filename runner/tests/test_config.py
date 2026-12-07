@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from brain import context
 from brain.config import (
     DEFAULT_IGNORE_PREFIXES,
     ROUTE_SHAPES,
@@ -112,6 +113,25 @@ def test_the_relay_alone_detects_nothing_and_discloses(tmp_path):
         path, runner_config.Options(probes=probes, relay_only=True)
     )
     assert "AI bot" in spec.relay.networks["efnet"].realname
+
+
+@pytest.mark.parametrize(("own", "character"), [(False, "demo"), (True, "quill")])
+def test_nick_renames_the_packaged_character_only(
+    tmp_path, monkeypatch, own, character
+):
+    monkeypatch.chdir(tmp_path)
+    if own:
+        packaged = runner_config.EXAMPLE_PERSONA.read_text()
+        (tmp_path / "persona.toml").write_text(packaged.replace("wren", "quill"))
+    options = runner_config.Options(nick="demo", probes=ANTHROPIC)
+
+    spec = runner_config.from_urls(["irc.example.org"], options)
+
+    net = spec.relay.networks["example"]
+    assert net.nicks == ("demo", "demo_", "demo^")
+    assert net.realname.startswith(f"{character} (")
+    prompt = context.identity(Persona.load(spec.persona_path), net.nicks[0])
+    assert "You are demo," in prompt and "wren" not in prompt
 
 
 def test_effective_realname_disclosure_on_and_auto():

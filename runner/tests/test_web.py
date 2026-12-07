@@ -297,15 +297,13 @@ def test_nothing_is_served_without_a_directory(store, out):
     assert len(ask(store, "status", config=replace(CONFIG, out=out, pages=pages))) == 1
 
 
-def test_a_port_in_use_warns_once_and_the_bot_runs_on(tmp_path, store, caplog):
+def test_a_port_in_use_says_why(tmp_path, store):
     with socket.socket() as taken:
         taken.bind(("127.0.0.1", 0))
         taken.listen()
         config = local_config(tmp_path, taken.getsockname()[1])
-        assert web.start(config, store) is None
-    (record,) = caplog.records
-    assert record.levelno == logging.WARNING
-    assert "the address is in use" in record.getMessage()
+        with pytest.raises(web.Unbound, match="the address is in use"):
+            web.start(config, store)
 
 
 def test_responses_name_no_version_and_requests_log_no_token(served, caplog, capfd):

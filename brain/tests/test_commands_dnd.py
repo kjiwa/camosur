@@ -5,9 +5,10 @@ from dataclasses import replace
 import pytest
 
 from brain.commands.registry import PLAYER, listed
+from brain.llm import OFFLINE
 from brain.tests.commands_support import CONFIG, LOCAL, ask
 from brain.tests.west_marches_support import CAMPAIGN, SRD, discover_hex, open_campaign
-from brain.west_marches import expedition, hexmap, journal, sites
+from brain.west_marches import expedition, guide, hexmap, journal, sites
 from brain.west_marches.characters import Character
 from brain.west_marches.commands import (
     DND_REGISTRY,
@@ -86,6 +87,14 @@ def test_a_players_help_lists_only_player_nouns_each_within_one_line(store):
     assert as_(store, "ada", "help help") == [
         "!dnd help [noun]: list nouns, or one noun's commands"
     ]
+
+
+def test_offline_help_does_not_promise_play_in_character(store):
+    offline = replace(
+        CONFIG, routes={"banter": replace(CONFIG.routes["banter"], model_id=OFFLINE)}
+    )
+    footer = run_dnd(store, offline, LOCAL, "help").lines[-1]
+    assert footer == guide.travel_only()
 
 
 def test_the_owners_help_lists_the_player_nouns(store):

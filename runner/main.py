@@ -276,8 +276,10 @@ def serve_pages(
     config: BrainConfig, store: BrainStore
 ) -> tuple[BrainConfig, web.PagesServer | None]:
     """The pages server, and the config marked when it should run and cannot."""
-    server = web.start(config, store)
-    return replace(config, pages_down=web.serves(config) and server is None), server
+    try:
+        return config, web.start(config, store)
+    except web.Unbound as err:
+        return replace(config, pages_down=str(err)), None
 
 
 def announce(relay: RelayConfig, config: BrainConfig, store: BrainStore) -> None:
@@ -288,6 +290,12 @@ def announce(relay: RelayConfig, config: BrainConfig, store: BrainStore) -> None
     width = shutil.get_terminal_size().columns
     text = banner(relay, config, channels, claim, width)
     print(text, file=sys.stderr, flush=True)
+    if config.pages_down:
+        LOG.warning(
+            "pages not served: cannot listen on %s (%s); set [pages] listen",
+            config.pages.listen,
+            config.pages_down,
+        )
     if config.offline:
         LOG.info("model=none: no language model is configured, running offline")
 
@@ -308,7 +316,13 @@ def resolve_spec(options: argparse.Namespace) -> RunSpec:
         relay_only=options.only == "relay",
     )
     if options.urls:
+        if options.config:
+            raise ConfigError("pass a network or --config, not both")
         return from_urls(options.urls, overrides, options.fingerprint)
+    if options.fingerprint:
+        raise ConfigError(
+            "--fingerprint needs a network argument; in a file set it per server"
+        )
     path = config_path(options.config)
     spec = load(path, overrides)
     if not spec.relay.networks:
