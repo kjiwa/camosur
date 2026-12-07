@@ -9,6 +9,7 @@ import re
 import tomllib
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import parse_qs, urlsplit
@@ -234,34 +235,48 @@ def _nicks_for(persona: Persona, explicit_nick: str | None) -> tuple[str, ...]:
     return (base, f"{base}_", f"{base}^")
 
 
-def _routes(configured: Mapping, options: Options) -> dict:
-    """`[routes]` with `--model` as `banter`; detection supplies a missing `banter`, and
-    with no routes at all and nothing detected the run is offline."""
+def _with_model(configured: Mapping, model: str | None) -> dict:
+    """`[routes]` with `--model` as `banter`, which keeps its settings when the file
+    names the same model."""
     routes = dict(configured)
-    if options.model:
-        routes["banter"] = options.model
+    entry = routes.get("banter")
+    same = isinstance(entry, dict) and entry.get("model") == model
+    if model and not same:
+        routes["banter"] = model
+    return routes
+
+
+def _routes(configured: Mapping, region: str, options: Options) -> tuple[dict, str]:
+    """The routes, detection supplying a missing `banter`; with no routes at all and
+    nothing usable detected the run is offline, and the second value says why when a
+    provider was found."""
+    routes = _with_model(configured, options.model)
     if "banter" in routes:
-        return routes
+        return routes, ""
     if options.relay_only:
-        return {"banter": OFFLINE, **routes}
+        return {"banter": OFFLINE, **routes}, ""
     probes = options.probes
     detected = detect.detect_routes(
         env=probes.env,
         ollama_probe=probes.ollama_probe,
         aws_probe=probes.aws_probe,
+        region=region,
     )
-    if detected:
-        return {**detected.routes, **routes}
+    if detected and not detected.problem:
+        return {**detected.routes, **routes}, ""
+    problem = detected.problem if detected else ""
     if routes:
-        raise ConfigError(detect.NO_PROVIDER)
-    return {"banter": OFFLINE}
+        raise ConfigError(problem or detect.NO_PROVIDER)
+    return {"banter": OFFLINE}, problem
 
 
-def _require_extras(routes: Mapping) -> None:
+def _require_providers(routes: Mapping, region: str) -> None:
+    """Every route's provider is installed and, on Bedrock, has a region."""
     for entry in routes.values():
         model = entry if isinstance(entry, str) else entry.get("model")
         if model and model != OFFLINE:
             detect.require_extra(model)
+            detect.require_region(model, region)
 
 
 def _present(src: Mapping, keys: Sequence[str]) -> dict:
@@ -391,21 +406,23 @@ def _file_network(
     return _network({**owner, **table}, nicks, servers, channels)
 
 
-def _brain_settings(raw: Mapping, db_path: str, options: Options) -> dict:
-    """The brain's settings with the values derived from outside the file."""
+def _brain_settings(raw: Mapping, db_path: str, options: Options) -> tuple[dict, str]:
+    """The brain's settings with the values derived from outside the file, and why no
+    model was detected."""
     aws = dict(raw.get("aws", {}))
     aws["region"] = aws.get("region") or detect.aws_region(options.probes.env)
-    routes = _routes(raw.get("routes", {}), options)
-    # The Converse proxy needs no provider library on this machine.
+    routes, no_model = _routes(raw.get("routes", {}), aws["region"], options)
+    # The Converse proxy needs no provider library or model region on this machine.
     if not (options.relay_only or aws.get("converse_function")):
-        _require_extras(routes)
-    return {
+        _require_providers(routes, aws["region"])
+    settings = {
         "timezone": local_timezone(),
         **_present(raw, BRAIN_KEYS),
         "routes": routes,
         "aws": aws,
         "out": raw.get("out") or default_out(db_path),
     }
+    return settings, no_model
 
 
 def _character(path: Path, persona: Persona, nick: str | None) -> str:
@@ -424,10 +441,11 @@ def _resolve(raw: object, base_dir: Path, options: Options) -> RunSpec:
         for name, table in raw.get("networks", {}).items()
     }
     db_path = options.db or raw.get("db") or DEFAULT_DB
-    settings = _brain_settings(raw, db_path, options)
+    settings, no_model = _brain_settings(raw, db_path, options)
     brain = BrainConfig.from_dict(
         {**settings, "networks": {name: net.brain for name, net in networks.items()}}
     )
+    brain = replace(brain, no_model=no_model)
     character = _character(p_path, persona, options.nick)
     unresolved = options.relay_only and brain.offline
     routes = None if unresolved else brain.routes

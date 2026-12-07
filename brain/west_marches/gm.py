@@ -30,7 +30,7 @@ from brain.west_marches import (
     tools,
     town,
 )
-from brain.west_marches.characters import ALIVE
+from brain.west_marches.characters import ALIVE, DYING
 from brain.west_marches.expedition import Expedition
 from brain.west_marches.store import campaign_store
 from brain.west_marches.table import Table
@@ -41,6 +41,7 @@ MAX_ROUNDS = 3
 LAST_CALL = "No more tools this turn. Answer the players now with what happened."
 RESULT = "Result:"
 BUSY_LINE = "The GM could not answer just now (the model is busy); send your action again in a minute."
+SAVED_NOTE = "That death save is rolled; the next comes when the round ends."
 DND_PREFIX = re.compile(r"^!dnd(?:\s+|$)", re.IGNORECASE)
 NUMBER = re.compile(r"\d+")
 PLACE = re.compile(r"(?<![\d,])(?!\d{1,3},\d{3}(?!\d))(-?\d+),(-?\d+)(?![\d,])")
@@ -220,10 +221,13 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
     if not playable:
         mark_answered(session, sk_of(heard[-1].event))
         return step
-    board_for_play, auto_calls = rounds.death_saves(at)
+    offline = session.app.config.offline
+    # A GM turn is a round of its own; without a model, code counts the rounds.
+    roll = rounds.turn_saves if offline else rounds.death_saves
+    board_for_play, auto_calls = roll(at)
     board_for_play, moves = _auto_move(board_for_play, playable)
     auto_calls = [*auto_calls, *moves]
-    if session.app.config.offline:
+    if offline:
         board_for_play, round_calls = rounds.carry_on(board_for_play)
         calls = (*auto_calls, *round_calls)
         played = Played("", board_for_play, calls, 0, False)
@@ -291,8 +295,9 @@ def _play_by_code(
     ledger = _ledger(played.calls) if result == "ok" else []
     step = post.queue(session, session.target, ledger, step)
     mark_answered(session, sk_of(heard[-1].event))
-    if not ledger or _unplayed(before, played.calls, heard):
-        step = post.say(session, session.target, [guide.OFFLINE_NOTE], step)
+    step = post.say(
+        session, session.target, _notes(before, played, heard, bool(ledger)), step
+    )
     LOG.info(
         "west_marches turn rounds=0 tools=%d lines=%d result=offline",
         len(played.calls),
@@ -301,12 +306,21 @@ def _play_by_code(
     return _close(session, before.campaign, heard[-1].who.handle, step)
 
 
-def _unplayed(before: Table, calls: tuple[Call, ...], heard: list[Heard]) -> bool:
-    """True when a line asked for more than a death save or a move."""
-    saved = {c.args["pc"] for c in calls if c.name == "death_save" and c.ok}
-    return any(
-        h.who.handle not in saved and _travel_order(before, h) is None for h in heard
+def _notes(
+    before: Table, played: Played, heard: list[Heard], ledgered: bool
+) -> list[str]:
+    """What code says to a line it could not play: one that asked for more than a death
+    save or a move, or a second save in one round."""
+    rolled = {c.args["pc"] for c in played.calls if c.name == "death_save" and c.ok}
+    waiting = {k for k in rounds.had_turn(before) if before.pcs[k].status == DYING}
+    unplayed = any(
+        h.who.handle not in rolled | waiting and _travel_order(before, h) is None
+        for h in heard
     )
+    notes = [SAVED_NOTE] if waiting & {h.who.handle for h in heard} else []
+    if unplayed or not (ledgered or notes):
+        notes.append(guide.OFFLINE_NOTE)
+    return notes
 
 
 def _busy(session: Session, heard: list[Heard], step: int) -> int:

@@ -64,7 +64,8 @@ tls = true
 #fingerprint = ""
 
 # The owner's pages. When out is a directory, the bot serves them over HTTP on listen.
-# url is where links point: it defaults to http://<listen> and is required when out is s3://.
+# url is where links point: it defaults to http://<listen> and is required when out is s3://
+# or listen is a wildcard address.
 #[pages]
 #url = "http://127.0.0.1:8000"
 #listen = "127.0.0.1:8000"
@@ -87,7 +88,7 @@ tls = true
 #guard = "anthropic:claude-haiku-4-5"
 #reflection = "anthropic:claude-haiku-4-5"
 #west_marches = "anthropic:claude-haiku-4-5"
-# Prices default to the genai-prices catalogue; a local model also takes its context size.
+# Prices default to the genai-prices catalogue, and an Ollama model's context size to 8192.
 #[routes.review]
 #model = "ollama:llama3.2:3b"
 #input_usd_per_mtok = 0.0

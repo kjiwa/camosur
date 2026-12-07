@@ -113,17 +113,130 @@ def test_foes_act_once_every_living_player_has_had_a_turn(store, clock):
     assert actors_of(second) == ["bob", "goblin-1"]
 
 
-def test_a_turn_left_over_from_a_finished_fight_gives_the_next_foes_nothing(
-    store, clock
+def kill(board):
+    foe = board.expedition.foes[0]["id"]
+    args = {"pc": "ada", "weapon": "Longsword", "foe": foe}
+    return tools.call(replace(board, rng=ScriptedRng(HIT, 8)), "attack", args)
+
+
+def flee(board):
+    return tools.call(board, "move", {"direction": "e"})
+
+
+@pytest.mark.parametrize("begin", ["encounter", "guardians"])
+@pytest.mark.parametrize("end", [kill, flee])
+def test_a_new_fight_starts_with_no_turn_marks(store, clock, end, begin):
+    marks = (f"{rounds.TURN}ada", f"{rounds.BONUSED}ada")
+    exp = afield(
+        store,
+        clock,
+        hex_=SITE_HEX,
+        stage=1,
+        foes=(tools.spawn("Goblin", 1),),
+        spent=marks,
+    )
+    board = table.load(store, CAMPAIGN, exp, Random(1), clock.now, frozenset(("ada",)))
+    board, ended = end(board)
+    assert ended.ok and not board.expedition.foes
+    board = replace(board, rng=Random(1), acted={})
+
+    if begin == "encounter":
+        board, began = tools.call(board, "encounter", {})
+    else:
+        item = hexmap.hex_item(7, *SITE_HEX, "2026-11-20", exp.id)
+        board = replace(
+            board,
+            expedition=replace(board.expedition, hex=SITE_HEX),
+            hexes={**board.hexes, SITE_HEX: {**item, "stage": 1}},
+        )
+        board, began = tools.call(board, "explore", {"pc": "ada"})
+
+    assert began.ok and board.expedition.foes
+    assert not set(marks) & set(board.expedition.spent)
+
+
+NO_SLOT = "cast magic missile goblin-1"
+
+
+@pytest.mark.parametrize("command", ["rest", "explore", NO_SLOT])
+@pytest.mark.parametrize("had_turn", [False, True])
+@pytest.mark.parametrize("hireling", ["alive", "dying"])
+@pytest.mark.parametrize("fighting", [False, True])
+def test_a_refused_command_changes_no_game_state(
+    store, clock, command, had_turn, hireling, fighting
 ):
-    afield(store, clock, party=("ada", "bob"), spent=(f"{rounds.TURN}ada",))
-    play(store, "bob", "rest")
-    gs = campaign_store(store)
-    gs.save_expedition(CAMPAIGN, replace(stored(store), foes=goblins(1)), {})
+    if not fighting and command == NO_SLOT:
+        command = "explore"  # no site here; and the rest below is already spent
+    exp = afield(
+        store,
+        clock,
+        party=("ada", "bob"),
+        classes={"ada": "Wizard"},
+        foes=goblins(1) if fighting else (),
+        spent=(
+            *((f"{rounds.TURN}ada",) if had_turn else ()),
+            *(() if fighting else (f"{tools.REST}ada",)),
+        ),
+    )
+    down = {"hp": 0, "status": "dying"} if hireling == "dying" else {}
+    hire(store, exp, **down)
+    change(store, "ada", slots=[0])
+    before = (stored(store), sheet(store, "ada"), sheet(store, "bob"))
 
-    reply = play(store, "ada", "attack goblin-1", MISS)
+    reply = play(store, "ada", command, rng=Random(1))
 
-    assert actors_of(reply) == ["ada"]
+    assert not reply.ok, reply.lines
+    assert (stored(store), sheet(store, "ada"), sheet(store, "bob")) == before
+
+
+def saves_rolled(reply, name):
+    return [line for line in reply.lines if f"{name} death save" in line]
+
+
+def test_a_dying_player_saves_once_a_round(store, clock):
+    afield(store, clock, party=("ada", "bob"), foes=goblins(1))
+    change(store, "ada", hp=0, status="dying")
+
+    first = play(store, "ada", "attack goblin-1", 12)
+    before = (stored(store), sheet(store, "ada"))
+    again = play(store, "ada", "attack goblin-1", rng=Random(1))
+    more = play(store, "ada", "rest", rng=Random(1))
+
+    assert saves_rolled(first, "ada")
+    assert not again.ok and not more.ok
+    assert (stored(store), sheet(store, "ada")) == before
+
+    play(store, "bob", "attack goblin-1", MISS, MISS)
+
+    assert saves_rolled(play(store, "ada", "attack goblin-1", 12), "ada")
+
+
+def test_a_dying_hireling_saves_once_a_round(store, clock):
+    exp = afield(
+        store,
+        clock,
+        party=("ada", "bob"),
+        classes={"ada": "Cleric"},
+        foes=goblins(1),
+    )
+    hire(store, exp, hp=0, status="dying")
+    change(store, "ada", hp=1, slots=[2])
+
+    first = play(store, "ada", "cast healing word", 12, 1)
+    second = play(store, "ada", "cast sacred flame goblin-1", 3, 18)
+
+    assert saves_rolled(first, "Bram")
+    assert second.ok and not saves_rolled(second, "Bram")
+
+
+def test_the_round_goes_on_when_no_player_can_act(store, clock):
+    hire(store, afield(store, clock, foes=goblins(1)))
+    change(store, "ada", hp=0, status="dying")
+
+    for _ in range(2):
+        reply = play(store, "ada", "attack goblin-1", 12, MISS, MISS)
+
+        assert actors_of(reply) == ["ada", "Bram", "goblin-1"]
 
 
 def test_a_second_turn_by_one_player_closes_the_round_first(store, clock):

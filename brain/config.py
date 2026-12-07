@@ -3,13 +3,14 @@
 import re
 from dataclasses import dataclass, field, replace
 from datetime import time
+from ipaddress import ip_address
 from typing import NamedTuple
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from brain import pricing
 from brain.calendar import parse_calendars
-from brain.llm import OFFLINE
+from brain.llm import OFFLINE, split_model
 from shared.config import s3_target
 from shared.keys import check_network
 from shared.version import package_version
@@ -56,6 +57,8 @@ ROUTE_SHAPES = {
 FALLBACK_ROUTES = ("guard", "reflection", "west_marches")
 DEFAULT_IGNORE_PREFIXES: tuple[str, ...] = ("!", ".")
 DEFAULT_LINK_TITLES = True
+# The context Ollama is started with (README), which a prompt must fit.
+OLLAMA_CONTEXT_TOKENS = 8192
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
@@ -85,6 +88,8 @@ def _load_route(name: str, raw: str | dict) -> Route:
     if not model_id:
         raise ValueError(f"route {name} needs a model")
     max_context = entry.get("max_context_tokens")
+    if max_context is None and split_model(model_id)[0] == "ollama":
+        max_context = OLLAMA_CONTEXT_TOKENS
     if max_context is not None and max_context <= 0:
         raise ValueError(f"route {name} max_context_tokens must be a positive integer")
     prices = (entry.get("input_usd_per_mtok"), entry.get("output_usd_per_mtok"))
@@ -257,6 +262,14 @@ def _check_pages(pages: Pages) -> None:
         raise ValueError("pages.url must be an http:// or https:// URL")
 
 
+def _is_wildcard(host: str) -> bool:
+    """True for an address that means every interface, which no link can name."""
+    try:
+        return ip_address(host.strip("[]")).is_unspecified
+    except ValueError:
+        return False
+
+
 def _load_pages(raw: dict, out: str) -> Pages:
     """`[pages]`, its url derived from `listen` when `out` is a directory."""
     pages = Pages(**raw.get("pages", {}))
@@ -265,6 +278,11 @@ def _load_pages(raw: dict, out: str) -> Pages:
         return replace(pages, url=pages.url.rstrip("/"))
     if s3_target(out):
         raise ValueError("pages.url is required when out is s3://")
+    if out and _is_wildcard(pages.listen.rpartition(":")[0]):
+        raise ValueError(
+            f"pages.url is required when pages.listen is {pages.listen}: "
+            "set it to the address people open"
+        )
     return replace(pages, url=f"http://{pages.listen}" if out else "")
 
 
@@ -369,6 +387,8 @@ class Config:
     default_chattiness: int = DEFAULT_CHATTINESS
     link_titles: bool = DEFAULT_LINK_TITLES
     calendars: tuple[str, ...] = ()
+    # Why no model was detected, when there is more to say than that none is configured.
+    no_model: str = ""
     # Why the run could not bind `[pages] listen`, empty otherwise: no link may point there.
     pages_down: str = ""
 

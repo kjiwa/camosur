@@ -28,8 +28,7 @@ def test_detect_prefers_anthropic_then_openai_then_ollama_then_aws():
         aws_probe=lambda e: "us-west-2",
     )
     assert got.provider == "ollama"
-    assert got.routes["banter"]["model"] == "ollama:qwen2.5:7b"
-    assert got.routes["banter"]["max_context_tokens"] == detect.OLLAMA_CONTEXT_TOKENS
+    assert got.routes == {"banter": "ollama:qwen2.5:7b"}
 
     got = detect.detect_routes(
         env={}, ollama_probe=lambda h: None, aws_probe=lambda e: "us-east-1"
@@ -98,3 +97,12 @@ def test_aws_region_comes_from_the_environment_then_the_profile(
 ):
     monkeypatch.setattr("boto3.Session", lambda: SimpleNamespace(region_name=None))
     assert detect.aws_region(env) == region
+
+
+@pytest.mark.parametrize(("creds", "found"), [(object(), ""), (None, None)])
+def test_probe_aws_tells_missing_credentials_from_a_missing_region(
+    creds, found, monkeypatch
+):
+    session = SimpleNamespace(region_name=None, get_credentials=lambda: creds)
+    monkeypatch.setattr("boto3.Session", lambda: session)
+    assert detect.probe_aws({}) == found

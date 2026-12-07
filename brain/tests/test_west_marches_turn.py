@@ -31,7 +31,7 @@ from brain.tests.west_marches_support import (
 )
 from brain.turn.people import observe
 from brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_session
-from brain.west_marches import expedition, gm, hexmap, tools
+from brain.west_marches import expedition, gm, guide, hexmap, tools
 from brain.west_marches.activity import WEST_MARCHES
 from brain.west_marches.characters import Character
 from brain.west_marches.store import campaign_store
@@ -1020,3 +1020,24 @@ def play_lines(app, feed, bedrock, *lines):
     session.holder = "test"
     heard = [h for h in observe(session, session.recent) if h.who.handle in PARTY]
     WEST_MARCHES.turn(session, heard)
+
+
+def test_offline_a_dying_speaker_saves_once_a_round(west_marches_app, feed, db, clock):
+    config = west_marches_app.config
+    routes = {k: replace(r, model_id=llm.OFFLINE) for k, r in config.routes.items()}
+    west_marches_app.config = replace(config, routes=routes)
+    exp = start(west_marches_app, clock)
+    gs = campaign_store(west_marches_app.store)
+    gs.save_expedition(
+        CAMPAIGN, replace(exp, hex=(1, 0), foes=(tools.spawn("Goblin", 1),)), {}
+    )
+    down = {"hp": 0, "status": "dying", "death_successes": 0, "death_failures": 0}
+    gs.put_pc(CAMPAIGN, "alice", {**gs.pc(CAMPAIGN, "alice"), **down})
+
+    for _ in range(3):
+        turn(west_marches_app, feed, ScriptedBedrock(), (ALICE, "!dnd death save"))
+        west_marches_app.store.release_lock(PK, "test")
+
+    assert sum("death save" in e for e in gs.expedition(CAMPAIGN, exp.id).log) == 1
+    assert gm.SAVED_NOTE in sent(db)
+    assert guide.OFFLINE_NOTE not in sent(db)

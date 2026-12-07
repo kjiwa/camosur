@@ -2,19 +2,19 @@
 
 A round ends once every living player has had a turn, or when one takes a second turn
 before then. Each hireling then attacks the first standing foe with its weapon, and each
-foe makes its attacks on a living member of the party picked at random.
+foe makes its attacks on a living member of the party picked at random. A death save is
+the turn of whoever rolls it. A command that cannot be played changes nothing.
 """
 
 from dataclasses import replace
+from random import Random
 
 from brain.west_marches import rules, tools, typed
 from brain.west_marches.characters import ALIVE, DYING, STABLE, Character
 from brain.west_marches.table import Table, srd
-from brain.west_marches.tools import Call
+from brain.west_marches.tools import BONUSED, TURN, Call
 from brain.west_marches.typed import Act
 
-TURN = "turn:"  # in `Expedition.spent`: whose action this round is used
-BONUSED = "bonus:"  # and whose bonus action
 # SRD 5.1, Sneak Attack: "The attack must use a finesse or a ranged weapon."
 SNEAK_PROPERTY, SNEAK_KIND = "finesse", "ranged"
 
@@ -33,23 +33,55 @@ def death_saves(board: Table) -> Played:
     return board, calls
 
 
+def had_turn(board: Table) -> frozenset[str]:
+    """The actors whose turn this round is used."""
+    return frozenset(k for k in board.actors if f"{TURN}{k}" in board.expedition.spent)
+
+
+def turn_saves(board: Table) -> Played:
+    """The death saves still due this round; while foes stand each is its roller's turn."""
+    after, calls = death_saves(replace(board, death_saved=had_turn(board)))
+    if after.expedition.foes:
+        after = _marked(after, tuple(f"{TURN}{c.args['pc']}" for c in calls))
+    return after, calls
+
+
 def take_turn(board: Table, handle: str, act: Act) -> Played:
     """The player's turn by command. Outside a fight it is the action alone."""
-    board, calls = death_saves(board)
-    if not board.expedition.foes:
-        board = _unmarked(board)
-    if f"{TURN}{handle}" in board.expedition.spent:
-        board, closed = _end_round(board)
-        calls += closed
+    standing = board.pcs[handle].status == ALIVE
+    again = standing and handle in had_turn(board)
+    saving = board.pcs[handle].status == DYING and handle not in had_turn(board)
+    if not saving:
+        refused = _refusal(board, handle, act, again)
+        if refused:
+            return board, refused
+    calls: list[Call] = []
+    if again:
+        board, calls = _end_round(board)
     fighting = bool(board.expedition.foes)
-    if f"{BONUSED}{handle}" in board.expedition.spent:
-        board = replace(board, acted={**board.acted, (handle, tools.BONUS): 1})
-    board, acted = _perform(board, handle, act)
-    calls += acted
+    board, saved = turn_saves(board)
+    board, acted = _perform(_bonus_spent(board, handle), handle, act)
+    calls += saved + acted
     if not fighting:
         return board, calls
     board, ended = _close_turn(board, handle)
     return board, calls + ended
+
+
+def _bonus_spent(board: Table, handle: str) -> Table:
+    if f"{BONUSED}{handle}" not in board.expedition.spent:
+        return board
+    return replace(board, acted={**board.acted, (handle, tools.BONUS): 1})
+
+
+def _refusal(board: Table, handle: str, act: Act, new_round: bool) -> list[Call]:
+    """The refused calls when the action cannot be played, else none. Tried on dice of
+    its own, before the round it would close or any death save is rolled."""
+    probe = replace(board, rng=Random())
+    if not new_round:
+        probe = _bonus_spent(probe, handle)
+    _, calls = _perform(probe, handle, act)
+    return [] if any(c.ok for c in calls) else calls
 
 
 def carry_on(board: Table) -> Played:
@@ -69,9 +101,7 @@ def _marked(board: Table, marks: tuple[str, ...]) -> Table:
 
 
 def _unmarked(board: Table) -> Table:
-    spent = tuple(
-        k for k in board.expedition.spent if not k.startswith((TURN, BONUSED))
-    )
+    spent = tools.unmarked(board.expedition.spent)
     return replace(board, expedition=replace(board.expedition, spent=spent))
 
 

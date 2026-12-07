@@ -3,12 +3,14 @@ import re
 import socket
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from brain import context
 from brain.config import (
     DEFAULT_IGNORE_PREFIXES,
+    OLLAMA_CONTEXT_TOKENS,
     ROUTE_SHAPES,
     Budget,
     CatchUp,
@@ -20,7 +22,8 @@ from brain.config import (
 )
 from brain.persona import Persona
 from runner import config as runner_config
-from runner import schema
+from runner import report, schema
+from shared.config import ConfigError
 from shared.keys import SCHEDULE_KEY
 from shared.sqlite import Db
 
@@ -547,3 +550,109 @@ def test_the_default_out_is_never_a_package_of_a_clone(db, out):
 )
 def test_network_name_of_an_address_keeps_the_whole_address(host, name):
     assert runner_config.derive_network(host) == name
+
+
+@pytest.fixture
+def no_aws_region(monkeypatch):
+    monkeypatch.setattr("boto3.Session", lambda: SimpleNamespace(region_name=None))
+
+
+def probes(env=None, ollama=None, aws=None):
+    return runner_config.Probes(env or {}, lambda host: ollama, lambda env: aws)
+
+
+NOVA = "us.amazon.nova-pro-v1:0"
+BEDROCK_NAMED = {
+    "flag": ("", NOVA),
+    "file": (f'[routes]\nbanter = "{NOVA}"\n', None),
+    "table": (f'[routes]\nbanter = {{ model = "{NOVA}" }}\n', None),
+    "one route": (
+        f'[routes]\nbanter = "anthropic:claude-haiku-4-5"\nguard = "{NOVA}"\n',
+        None,
+    ),
+}
+
+
+@pytest.mark.parametrize("named", BEDROCK_NAMED)
+def test_a_bedrock_route_without_a_region_stops_the_start(
+    tmp_path, no_aws_region, named
+):
+    text, model = BEDROCK_NAMED[named]
+    path = tmp_path / "camosur.toml"
+    path.write_text(text)
+
+    with pytest.raises(ConfigError, match=r"set AWS_REGION or \[aws\] region"):
+        runner_config.load(path, runner_config.Options(model=model, probes=probes()))
+
+    path.write_text('[aws]\nregion = "file-1"\n' + text)
+    runner_config.load(path, runner_config.Options(model=model, probes=probes()))
+
+
+def test_aws_credentials_without_a_region_are_reported_as_that(tmp_path, no_aws_region):
+    options = runner_config.Options(probes=probes(aws=""))
+    path = tmp_path / "camosur.toml"
+    path.write_text('[networks.efnet]\nservers = ["irc.example.org"]\n')
+
+    spec = runner_config.load(path, options)
+
+    assert spec.brain.offline
+    for text in (
+        report.render(spec, "none", 200),
+        report.banner(spec.relay, spec.brain, {}, None, 200),
+    ):
+        assert "AWS credentials found but no region" in text
+        assert "API_KEY" not in text
+
+    path.write_text(f'[routes]\nguard = "{NOVA}"\n')
+    with pytest.raises(ConfigError, match="no region") as raised:
+        runner_config.load(path, options)
+    assert "API_KEY" not in str(raised.value)
+
+
+def test_detection_uses_the_configured_region(tmp_path, no_aws_region):
+    path = tmp_path / "camosur.toml"
+    path.write_text('[aws]\nregion = "file-1"\n')
+
+    spec = runner_config.load(path, runner_config.Options(probes=probes(aws="")))
+
+    assert spec.brain.routes["banter"].model_id == NOVA
+
+
+OLLAMA = "ollama:llama3.2:3b"
+OLLAMA_NAMED = {
+    "flag": ("", OLLAMA, None),
+    "flag over another": (
+        '[routes]\nbanter = "anthropic:claude-haiku-4-5"\n',
+        OLLAMA,
+        None,
+    ),
+    "file": (f'[routes]\nbanter = "{OLLAMA}"\n', None, None),
+    "table": (f'[routes]\nbanter = {{ model = "{OLLAMA}" }}\n', None, None),
+    "detected": ("", None, ["llama3.2:3b"]),
+}
+
+
+@pytest.mark.parametrize("named", OLLAMA_NAMED)
+def test_an_ollama_route_without_a_context_size_gets_the_default(tmp_path, named):
+    text, model, listed = OLLAMA_NAMED[named]
+    path = tmp_path / "camosur.toml"
+    path.write_text(text)
+    options = runner_config.Options(model=model, probes=probes(ollama=listed))
+
+    routes = runner_config.load(path, options).brain.routes
+
+    assert {r.max_context_tokens for r in routes.values()} == {OLLAMA_CONTEXT_TOKENS}
+
+
+def test_naming_the_configured_model_by_flag_keeps_its_settings(tmp_path):
+    path = tmp_path / "camosur.toml"
+    path.write_text(
+        f'[routes]\nbanter = {{ model = "{OLLAMA}", max_context_tokens = 4096, '
+        "input_usd_per_mtok = 1.5, output_usd_per_mtok = 2.5 }\n"
+    )
+    options = runner_config.Options(model=OLLAMA, probes=probes())
+
+    banter = runner_config.load(path, options).brain.routes["banter"]
+
+    assert banter.max_context_tokens == 4096
+    assert (banter.input_usd_per_mtok, banter.output_usd_per_mtok) == (1.5, 2.5)

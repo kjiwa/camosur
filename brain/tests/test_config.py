@@ -164,6 +164,15 @@ def test_pages_url_derives_from_listen_for_a_directory_out():
         Config.from_dict({**RAW, "out": "s3://bucket"})
 
 
+@pytest.mark.parametrize("host", ["0.0.0.0", "[::]", "::", "0:0:0:0:0:0:0:0"])
+def test_a_wildcard_listen_address_never_becomes_a_link(host):
+    raw = {**RAW, "out": "d", "pages": {"listen": f"{host}:8000"}}
+    with pytest.raises(ValueError, match="pages.url is required"):
+        Config.from_dict(raw)
+    named = {**raw["pages"], "url": "http://bot.example.test:8000"}
+    assert Config.from_dict({**raw, "pages": named}).pages.url == named["url"]
+
+
 def test_aws_settings_default_to_empty():
     assert Config.from_dict({**RAW, "aws": {}}).aws.log_group == ""
     aws = {

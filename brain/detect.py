@@ -18,11 +18,11 @@ DEFAULT_OPENAI_MODEL = "openai:gpt-4o-mini"
 DEFAULT_BEDROCK_MODEL = "us.amazon.nova-pro-v1:0"
 DEFAULT_BEDROCK_GUARD_MODEL = "us.amazon.nova-lite-v1:0"
 DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
-OLLAMA_CONTEXT_TOKENS = 8192
 NO_PROVIDER = (
     "no LLM provider found; set ANTHROPIC_API_KEY, set OPENAI_API_KEY, "
     "start Ollama on port 11434, configure AWS credentials, or pass --model PROVIDER:MODEL"
 )
+NO_REGION = "AWS credentials found but no region; set AWS_REGION or [aws] region"
 # The camosur extra each provider needs, and the client library it brings.
 EXTRAS = {
     "anthropic": ("anthropic", "anthropic"),
@@ -34,10 +34,12 @@ EXTRAS = {
 
 
 class Detected(NamedTuple):
-    """A provider and its routes, in the shape of `[routes]`."""
+    """A provider and its routes, in the shape of `[routes]`; with `problem`, a provider
+    found that cannot be used, and no routes."""
 
     provider: str
-    routes: dict[str, str | dict]
+    routes: dict[str, str]
+    problem: str = ""
 
 
 def ollama_host(env: Mapping[str, str] | None = None) -> str:
@@ -90,7 +92,7 @@ def aws_region(env: Mapping[str, str] | None = None) -> str:
 
 
 def probe_aws(env: Mapping[str, str] | None = None) -> str | None:
-    """Returns an AWS region if ambient credentials are available, else None."""
+    """With ambient AWS credentials, their region or empty; else None."""
     try:
         import boto3
         from botocore.exceptions import BotoCoreError
@@ -101,7 +103,16 @@ def probe_aws(env: Mapping[str, str] | None = None) -> str | None:
             return None
     except BotoCoreError:
         return None
-    return aws_region(env) or None
+    return aws_region(env)
+
+
+def require_region(model_id: str, region: str) -> None:
+    """Raises `ConfigError` when `model_id` is a Bedrock model with no region to call."""
+    if split_model(model_id)[0] == "bedrock" and not region:
+        raise ConfigError(
+            f"{model_id} is a Bedrock model and no region is set; "
+            "set AWS_REGION or [aws] region"
+        )
 
 
 def require_extra(model_id: str) -> None:
@@ -122,9 +133,10 @@ def detect_routes(
     env: Mapping[str, str] | None = None,
     ollama_probe: Callable[[str], list[str] | None] | None = None,
     aws_probe: Callable[[Mapping[str, str]], str | None] | None = None,
+    region: str = "",
 ) -> Detected | None:
     """Detects a working LLM provider in order: Anthropic, OpenAI, Ollama, AWS Bedrock;
-    None when there is none."""
+    None when there is none. `region` is the configured one."""
     source = os.environ if env is None else env
     if source.get("ANTHROPIC_API_KEY", "").strip():
         return Detected("anthropic", {"banter": DEFAULT_ANTHROPIC_MODEL})
@@ -139,17 +151,15 @@ def detect_routes(
                 "Ollama is running on port 11434 with no models installed; "
                 "run: ollama pull llama3.2:3b"
             )
-        banter = {
-            "model": f"ollama:{models[0]}",
-            "max_context_tokens": OLLAMA_CONTEXT_TOKENS,
-        }
-        return Detected("ollama", {"banter": banter})
+        return Detected("ollama", {"banter": f"ollama:{models[0]}"})
 
     check_aws = probe_aws if aws_probe is None else aws_probe
-    if check_aws(source):
-        return Detected(
-            "bedrock",
-            {"banter": DEFAULT_BEDROCK_MODEL, "guard": DEFAULT_BEDROCK_GUARD_MODEL},
-        )
-
-    return None
+    found = check_aws(source)
+    if found is None:
+        return None
+    if not (region or found):
+        return Detected("bedrock", {}, NO_REGION)
+    return Detected(
+        "bedrock",
+        {"banter": DEFAULT_BEDROCK_MODEL, "guard": DEFAULT_BEDROCK_GUARD_MODEL},
+    )

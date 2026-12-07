@@ -14,7 +14,7 @@ INDENT = "    "
 MIN_WIDTH = 20
 FAMILY_NAMES = {value: name for name, value in FAMILIES.items()}
 
-OFFLINE_MODEL = "none: no language model is configured (offline)"
+NOT_CONFIGURED = "no language model is configured"
 
 Section = tuple[str, dict[str, object]]
 
@@ -53,6 +53,10 @@ def _server(net: NetworkConfig, host: str) -> str:
     return f"{text} pinned {pinned}" if pinned else text
 
 
+def _offline_model(config: Config) -> str:
+    return f"none: {config.no_model or NOT_CONFIGURED} (offline)"
+
+
 def _top(spec: RunSpec, source: str) -> Section:
     brain = spec.brain
     return "", {
@@ -75,7 +79,7 @@ def _settings(spec: RunSpec) -> Iterator[Section]:
     yield "pages", {**vars(brain.pages), "key": brain.pages.key or made}
     yield "owner", {"handle": brain.owner_handle}
     if brain.offline:
-        yield "routes", {"banter": OFFLINE_MODEL}
+        yield "routes", {"banter": _offline_model(brain)}
     else:
         yield "routes", {name: _route(brain.routes.get(name)) for name in ROUTE_SHAPES}
     yield "budget", vars(brain.budget)
@@ -177,7 +181,9 @@ def banner(
             "channels": joined or none,
         }
         lines += _lines(("", rows), width)
-    model = OFFLINE_MODEL if config.offline else config.routes["banter"].model_id
+    model = (
+        _offline_model(config) if config.offline else config.routes["banter"].model_id
+    )
     rows = {"model": model, "status": _status_address(config, nick)}
     lines += _lines(("", rows), width)
     if claim is None:

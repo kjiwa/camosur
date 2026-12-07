@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-- A network given as an IP address is named by the whole address (`127-0-0-1`), not its first part (`127`). History stored under the old name is not carried over.
 One config schema. A `.toml` or `.json` file is read the same way everywhere, every key is optional, and an unknown key or a wrongly typed value is an error line naming the file. `runner/camosur.example.toml` lists every key. Needs terraform-aws-camosur v0.9.0 on AWS.
 
 - `camosur check [--config]` validates the config and persona and prints what they resolve to.
@@ -24,8 +23,12 @@ One config schema. A `.toml` or `.json` file is read the same way everywhere, ev
 - Breaking for code that imports camosur: `brain.review.artifact.report_key` and `REPORT` are in `brain.web.protocol`. That module and `brain.links` import with the standard library alone.
 - With no `[routes]` and no provider found, the bot runs offline instead of refusing to start. It never chats and sends one NOTICE per person per run saying so; commands, owner commands and pages work, and West Marches plays by command. `check` and the startup log say that no model is configured.
 - A provider whose extra is not installed is a startup error naming the `uvx` and `pip install` forms.
-- `!dnd explore`, `!dnd attack <foe> [weapon]`, `!dnd cast <spell> [target]` and `!dnd rest [dice]` play an expedition in code, with no model call, online and offline, so a contract can be finished and paid with no model. Hirelings and foes take their turns at the end of each round. Online, a line that opens with one of these words but names no real foe, spell or target still goes to the GM.
+- A Bedrock route with no region and no `[aws] converse_function` is a startup error. AWS credentials found without a region leave the bot offline, and `check` and the startup lines say so.
+- Breaking: a wildcard `[pages] listen` (`0.0.0.0`, `[::]`) needs `[pages] url`.
+- An `ollama:` route without `max_context_tokens` is budgeted for 8192, however it is named, and `--model` naming the file's `banter` model keeps its settings.
+- `!dnd explore`, `!dnd attack <foe> [weapon]`, `!dnd cast <spell> [target]` and `!dnd rest [dice]` play an expedition in code, with no model call, online and offline, so a contract can be finished and paid with no model. Hirelings and foes take their turns at the end of each round. A death save is the dying character's turn, once a round, and a refused command changes nothing. Online, a line that opens with one of these words but names no real foe, spell or target still goes to the GM.
 - Ollama is asked to leave reasoning off, so a model that reasons by default does not spend the output limit and say nothing.
+- A network given as an IP address is named by the whole address (`127-0-0-1`), not its first part (`127`). History stored under the old name is not carried over.
 - `camosur run` takes a bare host (TLS, 6697) and needs no channel; join one with `channel join`. Breaking: a network argument needs `--nick` unless a persona file names the bot.
 - `camosur run` opens with the network, nick, channels, model, status page address and claim command.
 - `--only relay` looks for no model.
@@ -36,7 +39,7 @@ One config schema. A `.toml` or `.json` file is read the same way everywhere, ev
 - A taken pages port is reported in the opening lines, with the reason, and logged after them.
 - A pages port that cannot be bound yields no links; `status`, `review` and `!dnd` say the page is unavailable.
 - The campaign map shows the whole town name, and the party marker in town no longer covers the house.
-- Breaking for code that imports camosur: `brain.detect.detect_routes` returns None when it finds nothing, `brain.west_marches.guide.map_url` is `map_link`, and `runner.main.ensure_claim_code` prints nothing. `brain.commands.help.register_help` takes `footer` as a function of the command context, `brain.config.Config.pages_down` is the reason string, and `runner.web.start` raises `web.Unbound` when it cannot listen. `brain.west_marches.gm.Call` is defined in `brain.west_marches.tools`.
+- Breaking for code that imports camosur: `brain.detect.OLLAMA_CONTEXT_TOKENS` is in `brain.config`, `brain.detect.detect_routes` returns None when it finds nothing, `brain.west_marches.guide.map_url` is `map_link`, and `runner.main.ensure_claim_code` prints nothing. `brain.commands.help.register_help` takes `footer` as a function of the command context, `brain.config.Config.pages_down` is the reason string, and `runner.web.start` raises `web.Unbound` when it cannot listen. `brain.west_marches.gm.Call` is defined in `brain.west_marches.tools`.
 
 ## 0.12.1
 

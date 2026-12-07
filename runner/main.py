@@ -44,7 +44,7 @@ from runner.config import (
     seed_startup,
 )
 from runner.maps import map_publisher
-from runner.report import banner, render
+from runner.report import NOT_CONFIGURED, banner, render
 from runner.review import (
     review_answer_dropper,
     review_answers,
@@ -297,7 +297,10 @@ def announce(relay: RelayConfig, config: BrainConfig, store: BrainStore) -> None
             config.pages_down,
         )
     if config.offline:
-        LOG.info("model=none: no language model is configured, running offline")
+        LOG.info(
+            "model=none: %s, running offline",
+            config.no_model or NOT_CONFIGURED,
+        )
 
 
 def config_path(explicit: str | None) -> str | None:
