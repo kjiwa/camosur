@@ -242,6 +242,12 @@ def _roll_dice(notation: str, rng: Random, crit: bool = False):
     return roll(Dice(dice.count * (2 if crit else 1), dice.sides, dice.bonus), rng)
 
 
+def has_sneak_attack(srd: Srd, character: Character) -> bool:
+    return any(
+        "dice_by_level" in f for f in features(srd, character.class_, character.level)
+    )
+
+
 def _sneak_dice(srd: Srd, character: Character) -> str:
     for feature in features(srd, character.class_, character.level):
         if "dice_by_level" in feature:

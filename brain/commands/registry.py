@@ -5,6 +5,7 @@ import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from random import Random
 from typing import NamedTuple
 
 from brain.config import Config
@@ -46,6 +47,7 @@ class Context(NamedTuple):
     channel_pk: str | None = None
     network: str = ""
     transport: TransportProfile = IRC
+    rng: Random | None = None
 
 
 Converter = Callable[[Context, str], object]
@@ -82,13 +84,15 @@ class Command:
 
 @dataclass(frozen=True)
 class Traits:
-    """What few commands set; each field is the `Command` field of that name, and
-    `section` groups the noun in `help`."""
+    """What few commands set; each field is the `Command` field of that name,
+    `section` groups the noun in `help`, and `about` is the noun's `help` line when
+    its module holds several nouns."""
 
     aliases: tuple[str, ...] = ()
     hidden: bool = False
     owner_only: bool = False
     section: str = ""
+    about: str = ""
 
 
 NO_TRAITS = Traits()
@@ -177,7 +181,7 @@ class CommandRegistry:
                     owner_only=traits.owner_only,
                 )
             )
-            doc = sys.modules[run.__module__].__doc__
+            doc = traits.about or sys.modules[run.__module__].__doc__
             if doc:
                 self.nouns.setdefault(noun, doc.strip())
             if traits.section:

@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import datetime
+from random import Random
 from typing import NamedTuple
 
 # isort: off
@@ -52,6 +53,7 @@ def run_in(
     sender: str | None = None,
     channel_pk: str | None = None,
     network: str | None = None,
+    rng: Random | None = None,
 ) -> Result:
     owner = casefold(config.owner_handle)
     sender = casefold(sender or config.owner_handle)
@@ -82,6 +84,7 @@ def run_in(
         sender,
         channel_pk,
         effective_network,
+        rng=rng,
     )
     try:
         outcome = command.run(

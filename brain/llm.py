@@ -17,6 +17,10 @@ if TYPE_CHECKING:
 
 LOG = logging.getLogger(__name__)
 TEMPERATURE = 0.8
+# Ollama's OpenAI-compatible API turns thinking off for "none"; a model that reasons by
+# default otherwise spends the output limit before it writes a reply.
+# https://docs.ollama.com/api/openai-compatibility
+OLLAMA_REASONING_EFFORT = "none"
 # The model id of a run with no language model.
 OFFLINE = "offline"
 REASONING = re.compile(r"<thinking>.*?(?:</thinking>|\Z)", re.DOTALL | re.IGNORECASE)
@@ -309,6 +313,8 @@ class PydanticAIChatModel:
         settings = ModelSettings(
             max_tokens=route.max_output_tokens, temperature=temperature
         )
+        if provider == "ollama":
+            settings["openai_reasoning_effort"] = OLLAMA_REASONING_EFFORT
         try:
             response = model_request_sync(
                 model,

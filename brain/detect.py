@@ -111,7 +111,11 @@ def require_extra(model_id: str) -> None:
         return
     extra, library = needed
     if find_spec("pydantic_ai") is None or find_spec(library) is None:
-        raise ConfigError(f"{model_id} needs: pip install 'camosur[{extra}]'")
+        package = f"'camosur[{extra}]'"
+        raise ConfigError(
+            f"{model_id} needs the {extra} extra: uvx {package} ... "
+            f"or pip install {package}"
+        )
 
 
 def detect_routes(

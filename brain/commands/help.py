@@ -12,7 +12,6 @@ from brain.commands.registry import (
     display_summary,
     listed,
 )
-from brain.config import Config
 
 
 def _audience(ctx: Context) -> str:
@@ -44,7 +43,7 @@ def _noun_lines(registry: CommandRegistry, audience: str) -> list[str]:
 
 
 def register_help(
-    registry: CommandRegistry, footer: Callable[[Config], str] | None = None
+    registry: CommandRegistry, footer: Callable[[Context], str] | None = None
 ) -> None:
     @registry.command(
         "help",
@@ -60,7 +59,7 @@ def register_help(
             lines = _noun_lines(registry, audience)
             lines.append(f'"{registry.help_cmd()} <noun>" shows its commands')
             if footer:
-                lines.append(footer(ctx.config))
+                lines.append(footer(ctx))
             return lines
         commands = [c for c in registry.for_noun(noun, audience) if not c.hidden]
         if not commands:

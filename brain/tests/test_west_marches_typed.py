@@ -1,0 +1,327 @@
+"""The play commands: `!dnd explore`, `attack`, `cast` and `rest`, with no model."""
+
+from dataclasses import replace
+from random import Random
+
+import pytest
+
+from brain.llm import OFFLINE
+from brain.tests.commands_support import CONFIG, LOCAL
+from brain.tests.west_marches_support import (
+    CAMPAIGN,
+    ScriptedRng,
+    away,
+    hire,
+    open_campaign,
+)
+from brain.west_marches import guide, hexmap, rounds, sites, table, tools
+from brain.west_marches.characters import Character
+from brain.west_marches.commands import run_dnd
+from brain.west_marches.store import campaign_store
+
+OFFLINE_CONFIG = replace(
+    CONFIG, routes={"banter": replace(CONFIG.routes["banter"], model_id=OFFLINE)}
+)
+SITE_HEX = (-1, 1)
+FAR_HEX = (2, -1)
+HIT, MISS = 19, 2
+
+
+def play(store, handle, text, *rolls, rng=None):
+    rng = rng or ScriptedRng(*rolls)
+    return run_dnd(store, OFFLINE_CONFIG, LOCAL, text, sender=handle, rng=rng)
+
+
+def goblins(count):
+    return tuple(tools.spawn("Goblin", n) for n in range(1, count + 1))
+
+
+def afield(
+    store, clock, party=("ada",), classes=None, hex_=(1, 0), stage=None, **changes
+):
+    open_campaign(store)
+    exp = away(store, clock.now, party=party, classes=classes, xp=0)
+    gs = campaign_store(store)
+    if stage is not None:
+        item = hexmap.hex_item(7, *hex_, "2026-11-20", exp.id)
+        gs.put_hex(CAMPAIGN, *hex_, {**item, "stage": stage})
+    exp = replace(exp, hex=hex_, **changes)
+    assert gs.save_expedition(CAMPAIGN, exp, {})
+    return exp
+
+
+def stored(store):
+    return campaign_store(store).expedition(CAMPAIGN, "0001")
+
+
+def sheet(store, handle):
+    return Character.from_item(campaign_store(store).pc(CAMPAIGN, handle))
+
+
+def change(store, handle, **changes):
+    gs = campaign_store(store)
+    gs.put_pc(CAMPAIGN, handle, replace(sheet(store, handle), **changes).item())
+
+
+def results(reply):
+    return [line for line in reply.lines if line.startswith("Result: ")]
+
+
+def actors_of(reply):
+    return [line.split()[1] for line in results(reply)]
+
+
+def test_an_attack_runs_the_tool_then_the_foes_turn_and_says_next(store, clock):
+    afield(store, clock, foes=goblins(1))
+
+    reply = play(store, "ada", "attack goblin-1", HIT, 1, MISS)
+
+    assert reply.ok
+    mine, theirs, then = reply.lines
+    assert mine.startswith("Result: ada Longsword vs goblin-1 AC 15: d20 19+5=24 hit")
+    assert theirs.startswith("Result: goblin-1 Scimitar vs ada AC ")
+    assert then.startswith("Next: !dnd attack goblin-1 | ")
+    assert stored(store).foes[0]["hp"] < 7
+    assert len(stored(store).log) == 2
+
+
+def test_felling_the_last_foe_leaves_no_foe_turn(store, clock):
+    afield(store, clock, foes=goblins(1))
+
+    reply = play(store, "ada", "attack goblin-1", HIT, 8)
+
+    assert len(results(reply)) == 1 and "down, +50 xp" in reply.lines[0]
+    assert stored(store).foes == () and stored(store).xp == 50
+    assert not any(k.startswith(rounds.TURN) for k in stored(store).spent)
+
+
+def test_a_named_weapon_is_the_one_swung(store, clock):
+    afield(store, clock, foes=goblins(1))
+
+    reply = play(store, "ada", "attack goblin-1 crossbow, light", MISS, MISS)
+
+    assert reply.lines[0].startswith("Result: ada Crossbow, light vs goblin-1")
+
+
+def test_foes_act_once_every_living_player_has_had_a_turn(store, clock):
+    afield(store, clock, party=("ada", "bob"), foes=goblins(1))
+
+    first = play(store, "ada", "attack goblin-1", MISS)
+    second = play(store, "bob", "attack goblin-1", MISS, MISS)
+
+    assert actors_of(first) == ["ada"]
+    assert actors_of(second) == ["bob", "goblin-1"]
+
+
+def test_a_turn_left_over_from_a_finished_fight_gives_the_next_foes_nothing(
+    store, clock
+):
+    afield(store, clock, party=("ada", "bob"), spent=(f"{rounds.TURN}ada",))
+    play(store, "bob", "rest")
+    gs = campaign_store(store)
+    gs.save_expedition(CAMPAIGN, replace(stored(store), foes=goblins(1)), {})
+
+    reply = play(store, "ada", "attack goblin-1", MISS)
+
+    assert actors_of(reply) == ["ada"]
+
+
+def test_a_second_turn_by_one_player_closes_the_round_first(store, clock):
+    afield(store, clock, party=("ada", "bob"), foes=goblins(1))
+    play(store, "ada", "attack goblin-1", MISS)
+
+    again = play(store, "ada", "attack goblin-1", MISS, MISS)
+
+    assert actors_of(again) == ["goblin-1", "ada"]
+
+
+def test_hirelings_attack_at_the_end_of_the_round_before_the_foes(store, clock):
+    hire(store, afield(store, clock, foes=goblins(2)))
+
+    reply = play(store, "ada", "attack goblin-2", MISS, MISS, MISS, MISS)
+
+    assert actors_of(reply) == ["ada", "Bram", "goblin-1", "goblin-2"]
+    assert "Bram Longsword vs goblin-1" in reply.lines[1]
+
+
+def test_a_downed_players_hireling_fights_on(store, clock):
+    exp = hire(store, afield(store, clock, foes=goblins(1)))
+    change(store, "ada", hp=0, status="dying")
+    board = table.load(
+        store, CAMPAIGN, exp, ScriptedRng(MISS, MISS), clock.now, frozenset(("ada",))
+    )
+
+    _, calls = rounds.carry_on(board)
+
+    assert [c.name for c in calls] == ["attack", "foe_attack"]
+    assert calls[1].args["pc"] == "hire:1"
+
+
+def test_a_dying_players_command_rolls_the_save_and_refuses(store, clock):
+    afield(store, clock, foes=goblins(1))
+    change(store, "ada", hp=0, status="dying")
+
+    reply = play(store, "ada", "attack goblin-1", 12)
+
+    assert (
+        reply.lines[0]
+        == "Result: ada death save 12; ada hp 0/12 dying, saves 1, fails 0"
+    )
+    assert reply.lines[1] == "ada is dying"
+    assert reply.lines[-1] == "Next: !dnd death save"
+
+
+def test_a_bonus_action_spell_leaves_the_action_and_only_once(store, clock):
+    afield(store, clock, classes={"ada": "Cleric"}, foes=goblins(1))
+    change(store, "ada", hp=1, slots=[2])
+
+    healed = play(store, "ada", "cast healing word", 1)
+    again = play(store, "ada", "cast healing word")
+    struck = play(store, "ada", "cast sacred flame goblin-1", 3, HIT, MISS)
+
+    assert actors_of(healed) == ["ada"]
+    assert not again.ok and "no bonus action left" in again.lines[0]
+    assert actors_of(struck) == ["ada", "goblin-1"]
+
+
+def test_a_damage_spell_aims_at_the_only_foe_when_none_is_named(store, clock):
+    afield(store, clock, classes={"ada": "Wizard"}, foes=goblins(1))
+
+    reply = play(store, "ada", "cast Fire Bolt", MISS, MISS)
+
+    assert reply.lines[0] == "Result: ada casts Fire Bolt: goblin-1 untouched"
+
+
+def test_a_rest_takes_the_hirelings_along(store, clock):
+    hire(store, afield(store, clock), hp=1)
+    change(store, "ada", hp=1)
+
+    reply = play(store, "ada", "rest", 5, 5)
+
+    assert [line.split()[1] for line in results(reply)] == ["ada", "Bram"]
+    assert sheet(store, "ada").hp > 1
+    assert stored(store).hirelings["hire:1"]["hp"] > 1
+
+
+def test_explore_runs_the_site_stage_by_stage(store, clock):
+    afield(store, clock, hex_=SITE_HEX, stage=0, target=SITE_HEX)
+
+    reply = play(store, "ada", "explore", HIT)
+
+    name = sites.site(7, *SITE_HEX).name
+    assert reply.lines[0].startswith(f"Result: {name} 1/3 approach: ada Perception")
+    assert reply.lines[-1] == "Next: !dnd explore | !dnd expedition end"
+    assert campaign_store(store).hexes(CAMPAIGN)[SITE_HEX]["stage"] == 1
+
+
+REFUSED = {
+    "attack goblin-9": "no foe 'goblin-9'; foes: goblin-1, goblin-2",
+    "attack goblin-1 spoon": ("ada does not carry 'spoon'; weapons: Quarterstaff"),
+    "cast wish": ("ada does not know 'wish'; spells: "),
+    "cast fire bolt": "Fire Bolt needs a target: goblin-1, goblin-2",
+    "cast fire bolt bob": "no foe 'bob'; foes: goblin-1, goblin-2",
+    "cast shield goblin-1": "Shield takes no target",
+    "explore": "exploring is refused while foes stand",
+    "rest": "a rest is refused while foes stand",
+    "explore the dark": "usage: !dnd explore",
+    "attack": "usage: !dnd attack <foe> [weapon...]",
+    "rest by the fire": "usage: !dnd rest [dice]",
+}
+
+
+@pytest.mark.parametrize("command", REFUSED)
+def test_a_command_that_cannot_run_says_why_and_changes_nothing(store, clock, command):
+    before = afield(store, clock, classes={"ada": "Wizard"}, foes=goblins(2))
+
+    reply = play(store, "ada", command)
+
+    assert not reply.ok
+    assert reply.lines[0].startswith(REFUSED[command])
+    assert stored(store) == before
+
+
+def test_a_heal_names_the_party_when_the_target_is_unknown(store, clock):
+    afield(store, clock, party=("ada", "bob"), classes={"ada": "Cleric"})
+
+    reply = play(store, "ada", "cast cure wounds zed")
+
+    assert reply.lines == ["no one called 'zed' to heal; choose: ada, bob"]
+
+
+def test_only_a_member_of_the_active_expedition_plays(store, clock):
+    afield(store, clock, foes=goblins(1))
+
+    reply = play(store, "zed", "attack goblin-1")
+
+    assert reply.lines == [
+        'you are in no active expedition; "!dnd expedition list" shows them'
+    ]
+
+
+STATES = {
+    "foes": dict(hex_=SITE_HEX, stage=1, foes=goblins(2), target=SITE_HEX),
+    "site": dict(hex_=SITE_HEX, stage=0, target=SITE_HEX),
+    "travel": dict(target=FAR_HEX),
+    "done": dict(hex_=SITE_HEX, stage=3, target=SITE_HEX, done=True),
+    "aimless": dict(),
+}
+
+
+def suggested(line):
+    """The commands of a `Next:` line, without their notes."""
+    return [
+        part.split(" (")[0].removeprefix("!dnd ")
+        for part in line.removeprefix("Next: ").split(" | ")
+        if part.startswith("!dnd ")
+    ]
+
+
+@pytest.mark.parametrize("class_", ["Fighter", "Cleric", "Wizard"])
+@pytest.mark.parametrize("state", STATES)
+def test_every_command_an_offline_next_line_names_works(
+    store, clock, state, class_, tmp_path
+):
+    changes = dict(STATES[state])
+    afield(store, clock, classes={"ada": class_}, **changes)
+    change(store, "ada", hp=3)
+    before = (stored(store), sheet(store, "ada"))
+    commands = suggested(guide.next_step(store, CAMPAIGN, "ada", offline=True))
+
+    assert commands
+    for command in commands:
+        if command.startswith("go "):
+            assert command.removeprefix("go ").split()[0] in (
+                *hexmap.DIRECTIONS,
+                f"<{'|'.join(hexmap.DIRECTIONS)}>",
+            )
+            continue
+        gs = campaign_store(store)
+        gs.save_expedition(CAMPAIGN, before[0], {"ada": before[1]})
+        if command == "expedition end":
+            continue
+        reply = play(store, "ada", command, rng=Random(1))
+        assert reply.ok, (command, reply.lines)
+
+
+def test_commands_alone_finish_a_contract_and_pay_it(store, clock):
+    afield(store, clock, hex_=(0, 0), target=SITE_HEX)
+    change(store, "ada", hp=500, hp_max=500)
+    rng = Random(1)
+    for _ in range(60):
+        exp = stored(store)
+        if exp.done:
+            break
+        command = suggested(guide.next_step(store, CAMPAIGN, "ada", offline=True))[0]
+        if command.startswith("go "):
+            moved = replace(exp, hex=SITE_HEX)
+            item = hexmap.hex_item(7, *SITE_HEX, "2026-11-20", exp.id)
+            campaign_store(store).put_hex(CAMPAIGN, *SITE_HEX, item)
+            campaign_store(store).save_expedition(CAMPAIGN, moved, {})
+            continue
+        assert play(store, "ada", command, rng=rng).ok
+    money = sheet(store, "ada").money
+
+    ended = play(store, "ada", "expedition end", rng=rng)
+
+    assert "Contract completed" in ended.lines[-1]
+    assert sheet(store, "ada").money > money

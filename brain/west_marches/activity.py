@@ -12,7 +12,7 @@ from brain.store import Store
 from brain.turn.marks import mark_answered
 from brain.turn.people import resolve
 from brain.turn.session import Heard, Session
-from brain.west_marches import expedition, gm, guide, post, table
+from brain.west_marches import expedition, gm, guide, post, table, typed
 from brain.west_marches.commands import (
     DND_REGISTRY,
     GUEST,
@@ -33,12 +33,33 @@ def _strip_dnd(text: str) -> str:
     return DND_PREFIX.sub("", text.lstrip(), count=1).strip()
 
 
-def _is_dnd_command(body: str) -> bool:
+def _is_dnd_command(session: Session, heard: Heard, body: str) -> bool:
     if not body:
         return True
     register_channel_commands()
-    head = body.split(None, 1)[0].lower()
+    head, _, words = body.partition(" ")
+    head = head.lower()
+    if head in typed.NOUNS and not session.app.config.offline:
+        return not _for_the_gm(session, heard, head, words)
     return head == "help" or DND_REGISTRY.has_noun(head)
+
+
+def _for_the_gm(session: Session, heard: Heard, noun: str, words: str) -> bool:
+    """True when a party member's line opens like a play command but is free text."""
+    campaign = campaign_store(session.store).campaign_at(session.pk)
+    exp = gm.active(session.store, campaign) if campaign else None
+    sender = _sender_handle(session, heard)
+    if exp is None or sender not in exp.party:
+        return False
+    actors = frozenset((sender,))
+    board = table.load(
+        session.store, campaign, exp, session.app.rng, session.now, actors
+    )
+    try:
+        typed.parse(board, sender, noun, words)
+    except typed.WordsError:
+        return True
+    return False
 
 
 def _sender_handle(session: Session, heard: Heard) -> str | None:
@@ -131,7 +152,7 @@ class WestMarches:
         step = 0
         for h in heard:
             body = _strip_dnd(h.event.get("text", ""))
-            if _is_dnd_command(body):
+            if _is_dnd_command(session, h, body):
                 step = self._flush_actions(session, actions, step)
                 if actions:
                     mark_answered(session, sk_of(actions[-1].event))
@@ -169,6 +190,7 @@ class WestMarches:
             sender or GUEST,
             channel_pk=session.pk,
             network=session.network,
+            rng=app.rng,
         )
         LOG.info(
             "dnd_cmd noun=%s verb=%s result=%s lines=%d",

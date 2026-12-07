@@ -131,8 +131,8 @@ async def play_alone(chat: Chat):
     started = await chat.hear("#test", "!dnd expedition start", f"{table}Next:")
     assert "!dnd go <" in started
     await chat.hear("#test", "!dnd go e", f"{table}Result: moved e")
-    refused = await chat.hear("#test", "!dnd attack the dark", f"{table}No language")
-    assert "!dnd expedition end" in refused
+    await chat.hear("#test", "!dnd attack the-dark", f"{table}no foes stand here")
+    await chat.hear("#test", "!dnd look about", f"{table}No language")
     await chat.hear("#test", "!dnd expedition end", f"{table}expedition 0001 ended")
 
 

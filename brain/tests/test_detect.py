@@ -66,8 +66,10 @@ def test_detect_nothing_available_finds_none():
 )
 def test_a_provider_without_its_extra_names_the_install(model, extra, monkeypatch):
     monkeypatch.setattr(detect, "find_spec", lambda name: None)
-    with pytest.raises(ConfigError, match=rf"pip install 'camosur\[{extra}\]'"):
+    with pytest.raises(ConfigError) as raised:
         detect.require_extra(model)
+    assert f"uvx 'camosur[{extra}]'" in str(raised.value)
+    assert f"pip install 'camosur[{extra}]'" in str(raised.value)
 
 
 def test_ollama_host_and_base_url():

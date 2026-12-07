@@ -28,6 +28,10 @@ PLAYER_NOUNS = (
     "journal",
     "town",
     "board",
+    "explore",
+    "attack",
+    "cast",
+    "rest",
 )
 
 
@@ -89,12 +93,14 @@ def test_a_players_help_lists_only_player_nouns_each_within_one_line(store):
     ]
 
 
-def test_offline_help_does_not_promise_play_in_character(store):
+def test_offline_help_ends_with_the_senders_next_step(store):
     offline = replace(
         CONFIG, routes={"banter": replace(CONFIG.routes["banter"], model_id=OFFLINE)}
     )
-    footer = run_dnd(store, offline, LOCAL, "help").lines[-1]
-    assert footer == guide.travel_only()
+    assert run_dnd(store, offline, LOCAL, "help").lines[-1] == guide.OFFLINE_NOTE
+    open_campaign(store)
+    footer = run_dnd(store, offline, LOCAL, "help", sender="ada").lines[-1]
+    assert footer == guide.next_step(store, CAMPAIGN, "ada", offline=True)
 
 
 def test_the_owners_help_lists_the_player_nouns(store):

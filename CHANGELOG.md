@@ -21,19 +21,21 @@ One config schema. A `.toml` or `.json` file is read the same way everywhere, ev
 - With a directory `out`, the brain serves the status, review and map pages over HTTP on `[pages] listen`. `status` and `review` hand out links to them with no configuration, signed with a key made once in the database; `[pages] key = "ssm:<name>"` still replaces it. A port already taken is a warning, not a failure.
 - The review page's answer buttons work over plain HTTP on any host.
 - Breaking for code that imports camosur: `brain.review.artifact.report_key` and `REPORT` are in `brain.web.protocol`. That module and `brain.links` import with the standard library alone.
-- With no `[routes]` and no provider found, the bot runs offline instead of refusing to start. It never chats and sends one NOTICE per person per run saying so; commands, owner commands and pages work, and the West Marches GM only moves the party and rolls death saves. `check` and the startup log say that no model is configured.
-- A provider whose extra is not installed is a startup error naming the `pip install`.
+- With no `[routes]` and no provider found, the bot runs offline instead of refusing to start. It never chats and sends one NOTICE per person per run saying so; commands, owner commands and pages work, and West Marches plays by command. `check` and the startup log say that no model is configured.
+- A provider whose extra is not installed is a startup error naming the `uvx` and `pip install` forms.
+- `!dnd explore`, `!dnd attack <foe> [weapon]`, `!dnd cast <spell> [target]` and `!dnd rest [dice]` play an expedition in code, with no model call, online and offline, so a contract can be finished and paid with no model. Hirelings and foes take their turns at the end of each round. Online, a line that opens with one of these words but names no real foe, spell or target still goes to the GM.
+- Ollama is asked to leave reasoning off, so a model that reasons by default does not spend the output limit and say nothing.
 - `camosur run` takes a bare host (TLS, 6697) and needs no channel; join one with `channel join`. Breaking: a network argument needs `--nick` unless a persona file names the bot.
 - `camosur run` opens with the network, nick, channels, model, status page address and claim command.
 - `--only relay` looks for no model.
 - The README starts from `uvx camosur run`. The Ollama hint names `llama3.2:3b`, measured on CPU in `brain/evals/results/2026-12-07-cpu.md`: enough to try the bot, not to leave it among people.
 - With the packaged persona, `--nick` names the character, its realname included. A persona file keeps its name.
 - Breaking: `camosur run` refuses a network argument together with `--config`, and `--fingerprint` without a network argument, instead of ignoring one.
-- Offline, `!dnd help` ends by saying the party can only travel.
+- Offline, `!dnd help` ends with the sender's `Next:` line, and `Next:` lines name the commands that work.
 - A taken pages port is reported in the opening lines, with the reason, and logged after them.
 - A pages port that cannot be bound yields no links; `status`, `review` and `!dnd` say the page is unavailable.
 - The campaign map shows the whole town name, and the party marker in town no longer covers the house.
-- Breaking for code that imports camosur: `brain.detect.detect_routes` returns None when it finds nothing, `brain.west_marches.guide.map_url` is `map_link`, and `runner.main.ensure_claim_code` prints nothing. `brain.commands.help.register_help` takes `footer` as a function of the config, `brain.config.Config.pages_down` is the reason string, and `runner.web.start` raises `web.Unbound` when it cannot listen.
+- Breaking for code that imports camosur: `brain.detect.detect_routes` returns None when it finds nothing, `brain.west_marches.guide.map_url` is `map_link`, and `runner.main.ensure_claim_code` prints nothing. `brain.commands.help.register_help` takes `footer` as a function of the command context, `brain.config.Config.pages_down` is the reason string, and `runner.web.start` raises `web.Unbound` when it cannot listen. `brain.west_marches.gm.Call` is defined in `brain.west_marches.tools`.
 
 ## 0.12.1
 

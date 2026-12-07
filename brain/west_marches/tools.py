@@ -8,6 +8,7 @@ a number the result lines and its prompt did not give it.
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import NamedTuple
 
 from brain import LOG, llm
 from brain.memory import contains_identifier
@@ -47,6 +48,20 @@ EXECUTORS: dict[str, Executor] = {}
 
 class ToolError(ValueError):
     pass
+
+
+class Call(NamedTuple):
+    name: str
+    args: dict
+    ok: bool
+    line: str
+    public: str
+
+
+def call(table: Table, name: str, args: dict) -> tuple[Table, Call]:
+    """`run`, kept as the record of one call."""
+    table, line, ok, public = run(table, name, args)
+    return table, Call(name, args, ok, line, public)
 
 
 def run(table: Table, name: str, args: dict) -> tuple[Table, str, bool, str]:

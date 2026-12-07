@@ -12,10 +12,14 @@ from brain.west_marches.commands import DND_REGISTRY, register_channel_commands
 from brain.west_marches.expedition import ACTIVE, DONE, PROPOSED, Expedition
 from brain.west_marches.store import CampaignStore, campaign_store
 from brain.west_marches.table import srd
+from brain.west_marches.tools import REST
 
 JOURNAL_SHOWN = 2
 START = "!dnd expedition start"
 GO = f"!dnd go <{'|'.join(hexmap.DIRECTIONS)}>"
+OFFLINE_NOTE = (
+    "No language model, so only commands are played; each Next: line shows what works."
+)
 
 GUIDE_COMMANDS = (
     ("character", "new"),
@@ -56,14 +60,6 @@ def announcement(name: str, town: str, nick: str) -> list[str]:
     ]
 
 
-def travel_only() -> str:
-    """What a table without a language model can play."""
-    return (
-        f"No language model, so the GM only moves the party: {GO} | "
-        f"{_usage('expedition', 'end')}"
-    )
-
-
 def expedition_started(
     exp,
     town: str,
@@ -80,7 +76,7 @@ def expedition_started(
     return [
         f"Expedition {exp.id} sets out from {town}: {exp.goal}. Party: {party}.",
         *([target] if target else []),
-        *([travel_only(), pointers] if offline else [f"{act} {pointers}"]),
+        *([OFFLINE_NOTE, pointers] if offline else [f"{act} {pointers}"]),
     ]
 
 
@@ -176,14 +172,54 @@ def _afield(gs: CampaignStore, campaign: str, exp: Expedition) -> str:
     return "Next: act with !dnd followed by what you do, for example !dnd look around"
 
 
-def _travel_step(exp: Expedition) -> str:
-    """The step afield without a language model, which cannot fight or explore."""
+def _castable(pc: Character, effect: str) -> str | None:
+    """The first spell known with the effect and a slot to cast it."""
+    for name in pc.spells:
+        spell = srd().spells[name]
+        level = spell["level"]
+        slot = level == 0 or (level <= len(pc.slots) and pc.slots[level - 1] > 0)
+        if effect in spell and slot:
+            return name
+    return None
+
+
+def _fight_commands(exp: Expedition, pc: Character) -> list[str]:
+    commands = [f"!dnd attack {f['id']}" for f in exp.foes]
+    if harm := _castable(pc, "damage"):
+        commands.append(f"!dnd cast {harm} {exp.foes[0]['id']}")
+    if pc.hp < pc.hp_max and (mend := _castable(pc, "heal")):
+        commands.append(f"!dnd cast {mend}")
+    home = hexmap.direction(exp.hex, hexmap.TOWN_HEX)
+    return [*commands, f"!dnd go {home} (flee)"]
+
+
+def _onward(gs: CampaignStore, campaign: str, exp: Expedition) -> str:
     end = _usage("expedition", "end")
+    here = _site_here(gs, campaign, exp)
+    if here and not sites.cleared(here[1]):
+        return "!dnd explore"
     if exp.done:
-        return f"Next: {end} (go home and collect the bounty)"
+        return f"{end} (go home and collect the bounty)"
     if exp.target is not None and exp.target != exp.hex:
-        return f"Next: !dnd go {hexmap.direction(exp.hex, exp.target)} | {end}"
-    return f"Next: {GO} | {end}"
+        return f"!dnd go {hexmap.direction(exp.hex, exp.target)}"
+    return GO
+
+
+def _by_command(
+    gs: CampaignStore, campaign: str, exp: Expedition, handle: str, pc: Character
+) -> str:
+    """The step afield without a language model: the commands that work here."""
+    if exp.foes:
+        return "Next: " + " | ".join(_fight_commands(exp, pc))
+    onward = _onward(gs, campaign, exp)
+    commands = [onward]
+    rested = f"{REST}{handle}" in exp.spent
+    if pc.hp < pc.hp_max and pc.hit_dice and not rested:
+        commands.append("!dnd rest")
+    end = _usage("expedition", "end")
+    if not onward.startswith(end):
+        commands.append(end)
+    return "Next: " + " | ".join(commands)
 
 
 def next_step(
@@ -207,7 +243,11 @@ def next_step(
         return _in_town(gs, campaign)
     if mine.status != ACTIVE:
         return _waiting(gs, campaign, mine, handle)
-    afield = _travel_step(mine) if offline else _afield(gs, campaign, mine)
+    afield = (
+        _by_command(gs, campaign, mine, handle, pc)
+        if offline
+        else _afield(gs, campaign, mine)
+    )
     return _downed(pc) or afield
 
 
