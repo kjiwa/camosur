@@ -853,3 +853,111 @@ def test_a_contract_whose_site_was_cleared_meanwhile_cannot_start(store):
         f'the {name} is already cleared; "!dnd expedition leave", then "!dnd board"'
     ]
     assert campaign_store(store).expedition(CAMPAIGN, "0001").status == "proposed"
+
+
+def hirelings(store):
+    return campaign_store(store).expedition(CAMPAIGN, "0001").hirelings
+
+
+def test_town_hire_pays_the_wage_for_one_expedition(store):
+    party(store, "ada")
+    (line,) = as_(store, "ada", "town hire Bram wizard")
+    assert "Bram" in line and "200 cp" in line and "one expedition" in line
+    assert sheet(store, "ada").money == 800
+    (hire,) = hirelings(store).values()
+    assert (hire["name"], hire["class"], hire["hirer"]) == ("Bram", "Wizard", "ada")
+    assert as_(store, "ada", "expedition list") == [
+        "0001: find the tower [proposed] Ada, Bram (hired)"
+    ]
+
+
+def test_town_dismiss_refunds_the_wage(store):
+    party(store, "ada")
+    as_(store, "ada", "town hire Bram Fighter")
+    (line,) = as_(store, "ada", "town dismiss bram")
+    assert "Bram" in line
+    assert hirelings(store) == {}
+    assert sheet(store, "ada").money == 1000
+    assert "Bram" not in as_(store, "ada", "expedition list")[0]
+
+
+def test_town_dismiss_refuses_an_unknown_hireling(store):
+    party(store, "ada")
+    (line,) = as_(store, "ada", "town dismiss Zed")
+    assert "Zed" in line
+    assert sheet(store, "ada").money == 1000
+
+
+def test_town_hire_needs_a_proposed_expedition(store):
+    roster(store, "ada")
+    (line,) = as_(store, "ada", "town hire Bram Fighter")
+    assert "expedition" in line and "propose" in line
+    assert sheet(store, "ada").money == 1000
+
+
+def test_town_hire_and_dismiss_wait_on_an_active_expedition(store):
+    started(store, "ada")
+    for verb in ("hire Bram Fighter", "dismiss Bram"):
+        assert as_(store, "ada", f"town {verb}") == [
+            "Ada is on expedition 0001; the town waits until the party returns"
+        ]
+
+
+def test_town_hire_refuses_a_third_hireling(store):
+    party(store, "ada")
+    as_(store, "ada", "town hire Bram Fighter")
+    as_(store, "ada", "town hire Cora Fighter")
+    (line,) = as_(store, "ada", "town hire Dane Fighter")
+    assert str(expedition.MAX_HIRELINGS) in line
+    assert len(hirelings(store)) == 2
+    assert sheet(store, "ada").money == 600
+
+
+def test_town_hire_refuses_the_poor(store):
+    party(store, "ada")
+    campaign_store(store).put_pc(
+        CAMPAIGN, "ada", {**campaign_store(store).pc(CAMPAIGN, "ada"), "money": 199}
+    )
+    assert as_(store, "ada", "town hire Bram Fighter") == ["Ada cannot afford 200 cp"]
+    assert hirelings(store) == {}
+
+
+def test_town_hire_refuses_bad_names_taken_names_and_classes(store):
+    party(store, "ada", "bob")
+    assert as_(store, "ada", "town hire B@d Fighter") == [
+        "a name is 1 to 24 letters, digits, ' or -"
+    ]
+    for taken in ("bob", "ADA"):
+        (line,) = as_(store, "ada", f"town hire {taken} Fighter")
+        assert taken.lower() in line.lower()
+    as_(store, "ada", "town hire Bram Fighter")
+    assert as_(store, "bob", "town hire bram Fighter")[0] != ""
+    assert len(hirelings(store)) == 1
+    assert "unknown class" in as_(store, "ada", "town hire Cora Jester")[0]
+    assert as_(store, "ada", "town hire") != []
+    assert sheet(store, "ada").money == 800
+
+
+def test_leaving_a_proposed_expedition_refunds_the_hirelings(store):
+    party(store, "ada", "bob")
+    as_(store, "ada", "town hire Bram Fighter")
+    as_(store, "ada", "town hire Cora Fighter")
+    as_(store, "ada", "expedition leave")
+    assert sheet(store, "ada").money == 1000
+    assert hirelings(store) == {}
+
+
+def test_leaving_an_active_expedition_does_not_refund_the_hirelings(store):
+    party(store, "ada", "bob")
+    as_(store, "ada", "town hire Bram Fighter")
+    assert run_dnd(store, CONFIG, LOCAL, "expedition start").lines
+    as_(store, "ada", "expedition leave")
+    assert sheet(store, "ada").money == 800
+    assert hirelings(store) == {}
+
+
+def test_town_help_lines_stay_under_400_bytes_with_hire_and_dismiss(store):
+    lines = as_(store, "ada", "help town")
+    assert any("town hire" in line for line in lines)
+    assert any("town dismiss" in line for line in lines)
+    assert all(len(line.encode()) < 400 for line in lines)

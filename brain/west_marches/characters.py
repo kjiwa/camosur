@@ -43,6 +43,7 @@ class Character:
     death_successes: int = 0
     death_failures: int = 0
     expedition: str | None = None
+    hirer: str | None = None
 
     def item(self) -> dict:
         data = asdict(self)

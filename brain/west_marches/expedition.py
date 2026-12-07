@@ -1,7 +1,7 @@
 """Expeditions: a party's proposal, start, log and return, as pure transitions."""
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 
 from brain.memory import contains_identifier
 from brain.west_marches import characters, rules, town
@@ -14,6 +14,8 @@ DONE = "done"
 TIMEOUT_S = 3 * 3600
 LOG_MAX = 60
 GOAL_MAX = 100
+MAX_HIRELINGS = 2
+HIRE_PREFIX = "hire:"
 TUPLE_FIELDS = ("party", "hex", "log", "foes", "spent", "target")
 
 
@@ -38,6 +40,7 @@ class Expedition:
     spent: tuple = ()
     target: tuple | None = None
     done: bool = False
+    hirelings: dict = field(default_factory=dict)
 
     def item(self) -> dict:
         data = asdict(self)
@@ -99,10 +102,46 @@ def leave(exp: Expedition, handle: str, now: float) -> Expedition:
         raise ExpeditionError(f"expedition {exp.id} is done")
     _require_member(exp, handle)
     party = tuple(h for h in exp.party if h != handle)
+    kept = {k: v for k, v in exp.hirelings.items() if v["hirer"] != handle}
     if not party:
-        return replace(exp, party=party, status=DONE, ended=now)
+        return replace(exp, party=party, status=DONE, ended=now, hirelings=kept)
     leader = exp.leader if exp.leader != handle else party[0]
-    return replace(exp, party=party, leader=leader)
+    return replace(exp, party=party, leader=leader, hirelings=kept)
+
+
+def _number(key: str) -> int:
+    return int(key.removeprefix(HIRE_PREFIX))
+
+
+def hired_by(exp: Expedition, hirer: str) -> list[Character]:
+    """The hirer's hirelings in the order hired."""
+    return [
+        Character.from_item(exp.hirelings[key])
+        for key in sorted(exp.hirelings, key=_number)
+        if exp.hirelings[key]["hirer"] == hirer
+    ]
+
+
+def hire(exp: Expedition, sheet: Character, taken: set) -> Expedition:
+    """The proposed expedition with the hireling added; `taken` holds the names in use."""
+    _require_status(exp, PROPOSED)
+    if len(hired_by(exp, sheet.hirer)) >= MAX_HIRELINGS:
+        raise ExpeditionError(f"{sheet.hirer} can hire at most {MAX_HIRELINGS}")
+    if sheet.name.casefold() in {n.casefold() for n in taken}:
+        raise ExpeditionError(f"the name {sheet.name} is taken")
+    number = max(map(_number, exp.hirelings), default=0) + 1
+    hirelings = {**exp.hirelings, f"{HIRE_PREFIX}{number}": sheet.item()}
+    return replace(exp, hirelings=hirelings)
+
+
+def dismiss(exp: Expedition, hirer: str, name: str) -> Expedition:
+    _require_status(exp, PROPOSED)
+    for key, item in exp.hirelings.items():
+        if item["hirer"] == hirer and item["name"].casefold() == name.casefold():
+            return replace(
+                exp, hirelings={k: v for k, v in exp.hirelings.items() if k != key}
+            )
+    raise ExpeditionError(f"{hirer} has no hireling named {name}")
 
 
 def _require_ready(handle: str, character: Character | None) -> None:

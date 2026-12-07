@@ -5,13 +5,15 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
 from brain.west_marches import hexmap, loot, rules, sites
-from brain.west_marches.characters import DEAD, Character, armor_class
+from brain.west_marches.characters import DEAD, Character, armor_class, build
 from brain.west_marches.srd import Srd
 
 # Fixed picks, not SRD text: the SRD slice carries no lodging, temple or buy-back figures.
 INN_CP = 50
 TEMPLE_CP = 500
 SELL_PERCENT = 50
+# SRD 5.2.1 page 102: a skilled hireling, 2 GP a day; one expedition is priced as one day.
+HIRELING_CP = 200
 
 RUMOR_RADIUS = 6
 SYLLABLES = (
@@ -103,6 +105,21 @@ def sell(srd: Srd, character: Character, item: str, qty: int = 1) -> Character:
     gear = {k: v for k, v in gear.items() if v}
     pay = _price(srd, item) * SELL_PERCENT // 100 * qty
     return _with_gear(srd, character, gear, character.money + pay)
+
+
+def hire(
+    srd: Srd, hirer: Character, handle: str, name: str, class_: str
+) -> tuple[Character, Character]:
+    """The hirer after paying the wage and the Human hireling of the hirer's level."""
+    _require_in_town(hirer)
+    paid = _pay(hirer, HIRELING_CP)
+    sheet = build(srd, name, "Human", class_)
+    leveled = rules.gain_xp(srd, sheet, srd.xp["thresholds"][hirer.level - 1])
+    return paid, replace(leveled, xp=0, money=0, hirer=handle)
+
+
+def refund(character: Character, count: int) -> Character:
+    return replace(character, money=character.money + HIRELING_CP * count)
 
 
 def _hexes_by_distance() -> list:

@@ -2,14 +2,20 @@
 
 from brain.commands.parse import text
 from brain.commands.registry import PLAYER, CommandError, Context
-from brain.west_marches import town
-from brain.west_marches.characters import Character
+from brain.west_marches import expedition, town
+from brain.west_marches.characters import Character, CharacterError
 from brain.west_marches.commands import DND_REGISTRY
 from brain.west_marches.commands.play import (
+    CHANGED,
+    NOT_IN_ONE,
     campaign_of,
+    canonical,
     character,
+    my_expedition,
     refusing,
+    require_name,
 )
+from brain.west_marches.expedition import Expedition, ExpeditionError
 from brain.west_marches.store import campaign_store
 from brain.west_marches.table import srd
 from brain.west_marches.town import TownError
@@ -30,11 +36,8 @@ def _in_town(ctx: Context) -> tuple[str, Character]:
     return campaign, found
 
 
-def _canonical(item: str) -> str:
-    """The SRD spelling of an item ignoring case, or the text itself for the town to refuse."""
-    folded = " ".join(item.split()).casefold()
-    names = (name for section in srd().equipment.values() for name in section)
-    return next((n for n in names if n.casefold() == folded), item)
+def _items() -> list[str]:
+    return [name for section in srd().equipment.values() for name in section]
 
 
 def _save(ctx: Context, campaign: str, after: Character) -> None:
@@ -57,7 +60,8 @@ def show(ctx: Context) -> list[str]:
     meta = gs.campaign(campaign)
     head = (
         f"{meta['town']}: inn {town.INN_CP} cp, temple {town.TEMPLE_CP} cp, "
-        f"the market buys back at {town.SELL_PERCENT}%"
+        f"the market buys back at {town.SELL_PERCENT}%, "
+        f"a hireling costs {town.HIRELING_CP} cp for one expedition"
     )
     found = town.rumors(meta["seed"], gs.hexes(campaign))
     return [head, *(f"rumor: {r}" for r in found)] if found else [head, "no rumors"]
@@ -103,7 +107,7 @@ def temple(ctx: Context) -> list[str]:
 )
 def buy(ctx: Context, item: str) -> list[str]:
     campaign, found = _in_town(ctx)
-    item = _canonical(item)
+    item = canonical(_items(), item)
     with refusing(TownError):
         after = town.buy(srd(), found, item)
     _save(ctx, campaign, after)
@@ -122,10 +126,80 @@ def buy(ctx: Context, item: str) -> list[str]:
 )
 def sell(ctx: Context, item: str) -> list[str]:
     campaign, found = _in_town(ctx)
-    item = _canonical(item)
+    item = canonical(_items(), item)
     with refusing(TownError):
         after = town.sell(srd(), found, item)
     _save(ctx, campaign, after)
     return [
         f"{found.name} sells {item} for {after.money - found.money} cp; {after.money} cp left"
+    ]
+
+
+def _proposed(ctx: Context, campaign: str) -> Expedition:
+    exp = my_expedition(ctx, campaign)
+    if exp is None:
+        raise CommandError(NOT_IN_ONE)
+    return exp
+
+
+def _names_in_use(ctx: Context, campaign: str, exp: Expedition) -> set[str]:
+    gs = campaign_store(ctx.store)
+    party = {gs.pc(campaign, h)["name"] for h in exp.party}
+    hired = {item["name"] for item in exp.hirelings.values()}
+    return party | hired
+
+
+def _save_hiring(ctx: Context, campaign: str, exp: Expedition, paid: Character) -> None:
+    saved = campaign_store(ctx.store).save_expedition(campaign, exp, {ctx.sender: paid})
+    if not saved:
+        raise CommandError(CHANGED)
+
+
+@DND_REGISTRY.command(
+    "town",
+    "hire",
+    "<name> <class>",
+    f"hire a Human of your level into your proposed expedition for {town.HIRELING_CP} cp, "
+    f"up to {expedition.MAX_HIRELINGS}; the wage covers one expedition",
+    types=(text, text),
+    audience=PLAYER,
+)
+def hire(ctx: Context, name: str, class_: str) -> list[str]:
+    campaign, found = _in_town(ctx)
+    require_name(name)
+    exp = _proposed(ctx, campaign)
+    sheet = srd()
+    with refusing(TownError, CharacterError):
+        paid, hireling = town.hire(
+            sheet, found, ctx.sender, name, canonical(sheet.classes, class_)
+        )
+    taken = _names_in_use(ctx, campaign, exp)
+    with refusing(ExpeditionError):
+        hired = expedition.hire(exp, hireling, taken)
+    _save_hiring(ctx, campaign, hired, paid)
+    return [
+        f"{found.name} hires {name}, a level {hireling.level} {hireling.class_}, for "
+        f"{town.HIRELING_CP} cp, the wage for one expedition; {paid.money} cp left"
+    ]
+
+
+@DND_REGISTRY.command(
+    "town",
+    "dismiss",
+    "<name>",
+    f"dismiss one of your hirelings from your proposed expedition and get the {town.HIRELING_CP} cp back",
+    types=(text,),
+    audience=PLAYER,
+)
+def dismiss(ctx: Context, name: str) -> list[str]:
+    campaign, found = _in_town(ctx)
+    exp = _proposed(ctx, campaign)
+    mine = [c.name for c in expedition.hired_by(exp, ctx.sender)]
+    with refusing(ExpeditionError):
+        dismissed = expedition.dismiss(exp, ctx.sender, name)
+    paid = town.refund(found, 1)
+    _save_hiring(ctx, campaign, dismissed, paid)
+    return [
+        f"{found.name} dismisses {canonical(mine, name)} and gets {town.HIRELING_CP} cp back; "
+        f"{paid.money} cp left"
     ]
