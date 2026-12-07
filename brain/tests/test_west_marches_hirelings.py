@@ -245,3 +245,8 @@ def test_items_without_departed_hirelings_still_load():
     item = proposed("ada").item()
     del item["departed"]
     assert expedition.Expedition.from_item(item).departed == {}
+
+
+def test_the_outcome_counts_hirelings_in_the_party():
+    exp = expedition.hire(proposed("ada"), hired(), ())
+    assert expedition.outcome(srd, exp).startswith("2 in the party,")

@@ -1,6 +1,7 @@
 """The command registry: `CommandRegistry`, `@command` registration, context, lookup."""
 
 import sys
+import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -55,7 +56,9 @@ MAX_LINE = 400
 
 def ascii_lines(line: str) -> list[str]:
     clean = "".join(c if " " <= c <= "~" else "?" for c in line)
-    return [clean[i : i + MAX_LINE] for i in range(0, len(clean), MAX_LINE)]
+    return textwrap.wrap(
+        clean, MAX_LINE, break_on_hyphens=False, replace_whitespace=False
+    )
 
 
 @dataclass(frozen=True)

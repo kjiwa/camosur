@@ -87,7 +87,7 @@ def _foe(foe: dict) -> page.Foe:
     )
 
 
-def _member(item: dict) -> page.Member:
+def _member(item: dict, hirer_name: str = "") -> page.Member:
     pc = Character.from_item(item)
     return page.Member(
         pc.name,
@@ -101,6 +101,7 @@ def _member(item: dict) -> page.Member:
         pc.xp,
         pc.money,
         tuple(pc.gear.items()),
+        hirer_name,
     )
 
 
@@ -134,7 +135,12 @@ def _party(gs: CampaignStore, campaign: str, exp: Expedition | None) -> tuple:
     pcs = gs.campaign_pcs(campaign)
     handles = exp.party if exp is not None else sorted(pcs)
     members = [_member(pcs[h]) for h in handles if h in pcs]
-    return tuple(m for m in members if exp is not None or m.status == ALIVE)
+    if exp is None:
+        return tuple(m for m in members if m.status == ALIVE)
+    return (
+        *members,
+        *(_member(c.item(), pcs[c.hirer]["name"]) for c in expedition.hired(exp)),
+    )
 
 
 def _results(exp: Expedition | None) -> tuple:

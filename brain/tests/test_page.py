@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from brain.tests.commands_support import CONFIG
-from brain.tests.west_marches_support import discover_hex
+from brain.tests.west_marches_support import discover_hex, hire
 from brain.web import assets as web
 from brain.west_marches import (
     assets,
@@ -139,6 +139,22 @@ def test_idle_page_shows_every_section_and_each_empty_state(store):
         assert sentence in html
     assert "Living characters in town." in html
     assert "Mira Vale" in html
+
+
+def test_a_hireling_follows_the_players_and_names_its_hirer(store):
+    gs = campaign_store(_world(store))
+    hire(store, gs.expedition(CAMP, "0002"), hirer=HANDLES[0])
+    shown = _snapshot(store)
+    assert [(m.name, m.hirer) for m in shown.party] == [
+        (NAMES[0], ""),
+        (NAMES[1], ""),
+        ("Bram", NAMES[0]),
+    ]
+    html = page.render_page(shown)
+    assert html.count("Hired by") == 1
+    assert re.search(rf"Hired by</dt>\s*<dd[^>]*>{NAMES[0]}<", html)
+    for secret in ("hire:1", *HANDLES):
+        assert secret not in html, secret
 
 
 def _hex_list(html: str) -> list[str]:

@@ -45,11 +45,9 @@ def _member_of(ctx: Context, campaign: str) -> Expedition:
     return exp
 
 
-def _party_names(gs, campaign: str, exp: Expedition) -> str:
-    names = [gs.pc(campaign, h).get("name", h) for h in exp.party]
-    for handle in exp.party:
-        names += [f"{c.name} (hired)" for c in expedition.hired_by(exp, handle)]
-    return ", ".join(names)
+def _party_names(gs, campaign: str, exp: Expedition) -> tuple[str, ...]:
+    players = (gs.pc(campaign, h).get("name", h) for h in exp.party)
+    return (*players, *(f"{c.name} (hired)" for c in expedition.hired(exp)))
 
 
 @DND_REGISTRY.command(
@@ -65,7 +63,7 @@ def list_(ctx: Context) -> list[str]:
     campaign = campaign_of(ctx)
     open_ones = [e for e in gs.expeditions(campaign).values() if e.status != DONE]
     lines = [
-        f"{e.id}: {e.goal} [{e.status}] {_party_names(gs, campaign, e)}"
+        f"{e.id}: {e.goal} [{e.status}] {', '.join(_party_names(gs, campaign, e))}"
         for e in sorted(open_ones, key=lambda e: e.id)
     ]
     return lines or ["no open expeditions"]
@@ -263,7 +261,7 @@ def start(ctx: Context, n: int | None = None) -> Reply:
                 guide.expedition_started(
                     active,
                     meta.get("town", "town"),
-                    tuple(pcs[h].name for h in active.party if h in pcs),
+                    _party_names(gs, campaign, active),
                     guide.target_line(gs, campaign, active),
                 ),
                 activity=ACTIVITY,

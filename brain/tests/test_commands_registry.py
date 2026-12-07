@@ -1,7 +1,7 @@
 import pytest
 
 from brain.commands import ensure_activity_commands, run
-from brain.commands.registry import OWNER, OWNER_REGISTRY, listed
+from brain.commands.registry import MAX_LINE, OWNER, OWNER_REGISTRY, ascii_lines, listed
 from brain.tests.commands_support import (
     CONFIG,
     LOCAL,
@@ -301,3 +301,10 @@ def test_every_dnd_noun_has_its_own_help_summary():
     register_channel_commands()
     summaries = DND_REGISTRY.nouns
     assert len(set(summaries.values())) == len(summaries), summaries
+
+
+def test_a_long_line_splits_between_words():
+    words = ["Percival-Thistlewhistle"] * 40
+    lines = ascii_lines(" ".join(words))
+    assert all(len(line) <= MAX_LINE for line in lines)
+    assert " ".join(lines).split() == words

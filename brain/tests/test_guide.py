@@ -7,7 +7,13 @@ import pytest
 import brain.commands  # noqa: F401 - populates command registry
 from brain.commands import run
 from brain.tests.commands_support import CONFIG, ask
-from brain.tests.west_marches_support import CAMPAIGN, SRD, away, open_campaign
+from brain.tests.west_marches_support import (
+    CAMPAIGN,
+    SRD,
+    away,
+    hire,
+    open_campaign,
+)
 from brain.west_marches import expedition, guide, hexmap, sites, tools
 from brain.west_marches.characters import Character, build
 from brain.west_marches.commands import run_dnd
@@ -121,6 +127,19 @@ def test_expedition_start_posts_to_campaign_channel(store):
     assert "Expedition 0001 sets out from" in started.posts[0].lines[0]
     assert "Scout the ruins" in started.posts[0].lines[0]
     assert "Party: Aldric" in started.posts[0].lines[0]
+
+
+def test_expedition_start_post_names_the_hirelings(store):
+    open_campaign(store)
+    gs = campaign_store(store)
+    assert gs.create_pc(
+        CAMPAIGN, "ada", build(SRD, "Mira Vale", "Human", "Fighter").item()
+    )
+    exp = expedition.propose("", "ada", "Scout the ruins", [])
+    hire(store, gs.create_expedition(CAMPAIGN, exp))
+    started = run_dnd(store, CONFIG, NOW, "expedition start", sender="ada")
+    assert started.ok, started.lines
+    assert "Party: Mira Vale, Bram (hired)." in started.posts[0].lines[0]
 
 
 def test_owner_dm_campaign_create_queues_paced_channel_announcement():

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.1
+
+- Hirelings appear on the campaign page's Party card, with the character who hired them, and in the post made when an expedition sets out.
+- An expedition's outcome counts its hirelings in the party.
+- A command reply longer than 400 characters splits between words.
+
 ## 0.12.0
 
 - Hirelings play. `!dnd town hire <name> <class>` (200 cp) and `!dnd town dismiss <name>` have been available since 0.10.0 without being announced, and a hired fighter never joined the table. Now the GM plays a hireling through the same tools when its hirer speaks, and it counts in the encounter budget.

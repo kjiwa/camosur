@@ -40,6 +40,7 @@ class Member:
     xp: int
     money: int
     gear: tuple
+    hirer: str  # "" for a player
 
 
 @dataclass(frozen=True)
@@ -137,6 +138,7 @@ def _member(member: Member) -> str:
         _stat("Race", _e(member.race)),
         _stat("Class", _e(member.class_)),
         _stat("Level", str(member.level)),
+        _stat("Hired by", _e(member.hirer)) if member.hirer else "",
         status,
         _stat("AC", str(member.ac)),
         _stat("XP", str(member.xp)),
