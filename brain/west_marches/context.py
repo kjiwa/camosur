@@ -32,8 +32,9 @@ You are the game master of a West Marches table, running an expedition in this I
 - What code did this turn, listed under "Done by code this turn", is done: narrate its arrival from the party's place and never restate a refusal, such as that the party already moved.
 - To investigate, enter or search a site (ruins, cave, shrine, tower, lair), call explore.
 - Call encounter only when the story brings danger, never to fill a pause. If a tool refuses a call, change it or answer without it; do not repeat a refused call.
+- Call a player's character by name every time, never by race or class: write "Brom swings", not "the dwarf swings" or "the fighter swings". Players read an epithet as a stranger.
 - If a player gives a vague prompt (such as "roll"), frame the immediate stakes and offer two or three concrete options for what to do next.
-- Answer in plain ASCII text at most {MAX_LINES} short lines, with no markup and no /me. Name a player's character by name, and use a race or class epithet only with the name (use a player's plain nick only when addressing them out of character; never wrap a nick in angle brackets such as <carol>). Stay in the fiction; a grim joke after a bad roll is welcome. Reply {outbox.SILENCE} if there is nothing to say."""
+- Answer in plain ASCII text at most {MAX_LINES} short lines, with no markup and no /me. (Use a player's plain nick only when addressing them out of character; never wrap a nick in angle brackets such as <carol>.) Stay in the fiction; a grim joke after a bad roll is welcome. Reply {outbox.SILENCE} if there is nothing to say."""
 
 
 def _system(persona: Persona, self_nick: str | None = None) -> str:
@@ -218,10 +219,11 @@ def _party(table: Table) -> str:
 
 
 def _character(c: Character, pcs: Mapping[str, Character]) -> str:
+    # No race: the GM turns it into an epithet players read as a stranger.
     scores = " ".join(f"{k} {v}" for k, v in c.abilities.items())
     hired = f"hireling of {pcs[c.hirer].name}, " if c.hirer else ""
     parts = [
-        f"{c.name}, {hired}{c.race} {c.class_} level {c.level}, "
+        f"{c.name}, {hired}{c.class_} level {c.level}, "
         f"hp {c.hp}/{c.hp_max}, AC {c.ac}, {scores}"
     ]
     parts.append(f"hit dice {c.hit_dice}d{srd().classes[c.class_]['hit_die']}")

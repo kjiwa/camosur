@@ -52,7 +52,7 @@ def test_the_message_holds_the_party_the_place_and_the_lines(persona):
     text = message["content"]
     assert "Expedition 0001: find the tower" in text
     assert "ada plays Ada" not in text
-    assert f"{board.pcs['ada'].name}, Human Fighter level 1, hp 12/12, AC 19" in text
+    assert f"{board.pcs['ada'].name}, Fighter level 1, hp 12/12, AC 19" in text
     assert "carries Chain mail, Longsword" in text
     assert "the town hex, where the map begins" in text
     assert "Around: e unexplored, ne unexplored" in text
@@ -67,8 +67,8 @@ def test_a_hireling_is_marked_with_its_hirers_name_and_a_player_is_not(persona):
     opening = context.build_opening(persona, board, "Oakby", [])
     for _, (message,) in (build(board, persona), opening):
         text = message["content"]
-        assert "- Bram, hireling of Ada, Human Fighter level 1, hp 12/12" in text
-        assert "- Ada, Human Fighter level 1, hp 12/12" in text
+        assert "- Bram, hireling of Ada, Fighter level 1, hp 12/12" in text
+        assert "- Ada, Fighter level 1, hp 12/12" in text
 
 
 def test_the_rules_have_the_gm_play_the_speakers_hirelings_outside_a_fight():
@@ -77,8 +77,8 @@ def test_the_rules_have_the_gm_play_the_speakers_hirelings_outside_a_fight():
 
 
 def test_rules_name_characters_by_name():
-    assert "Name a player's character by name" in context.RULES
-    assert "a race or class epithet only with the name" in context.RULES
+    assert "Call a player's character by name every time" in context.RULES
+    assert "never by race or class" in context.RULES
 
 
 def test_the_gm_is_told_of_no_roll_that_code_owns():
