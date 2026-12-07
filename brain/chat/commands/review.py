@@ -24,13 +24,14 @@ def summary(ctx: Context) -> list[str]:
 
 
 def _page(ctx: Context) -> str:
-    if ctx.config.status is None:
-        return "no review page: the status page is not configured"
     key = ctx.store.runtime().get("review_report", "")
+    if not key:
+        return "no review page: that run came before pages were written"
     run = RUN_KEY.fullmatch(key)
     if not run:
-        return "no review page: that run came before pages were written"
-    return ctx.links.review_page(run["run"], LINK_SECONDS)
+        return "no review page: the stored report key is not a run page"
+    link = ctx.links.review_page(run["run"], LINK_SECONDS)
+    return link or "no review page: the status page is not configured"
 
 
 @command("review", "yes", "<n>", "save a check as a slip", types=(number,))

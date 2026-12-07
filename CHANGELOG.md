@@ -2,7 +2,7 @@
 
 ## 0.10.2
 
-- The `review` link is `<status page url>/review/<run>?t=<token>`, a one-line link signed with the status key and valid for an hour. It replaces the presigned S3 URL, which was too long for one IRC line. Without a configured status page, `review` says so. Needs terraform-aws-camosur 0.7.0.
+- The `review` link is `<status page url>/review/<run>?t=<token>`, a one-line link signed with the status key and valid for an hour. It replaces the presigned S3 URL, which was too long for one IRC line. Without a configured status page, `review` says so. Needs terraform-aws-camosur 0.7.0 applied first: until the page exists, `review` hands out a link that does not open.
 
 ## 0.10.1
 

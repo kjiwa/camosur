@@ -90,7 +90,7 @@ def test_review_run_that_is_not_a_timestamp_has_no_page(store, monkeypatch):
 
     got = ask(store, "review", config=with_page())
 
-    assert got[1] == "no review page: that run came before pages were written"
+    assert got[1] == "no review page: the stored report key is not a run page"
 
 
 def test_review_without_a_status_page_says_so(store):
