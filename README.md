@@ -95,16 +95,16 @@ uvx camosur run
 
 `camosur` routes each job to a named model slot (`banter`, `guard`, `reflection`, `west_marches`, and the optional `review`, the judge of `camosur review --config`; without it no judge runs). `guard`, `reflection` and `west_marches` use `banter`'s model unless `[routes]` names their own. Small hosted models handle the non-GM routes well; the West Marches GM route is more demanding. For local CPU models see [Ollama](#ollama).
 
-Results from the fictional public eval suite (3 runs per case, projected at 100 calls/day; `west_marches` from `brain/evals/results/2026-12-05.md`, the other routes from `brain/evals/results/2026-12-03.md`):
+Results from the fictional public eval suite (projected at 100 calls/day; `west_marches` at 15 runs per case from `brain/evals/results/2026-12-07.md`, the other routes at 3 runs from `brain/evals/results/2026-12-03.md`):
 
 | Route | Model | Limit cases (strict) | Limit cases (2/3 runs) | Contract | Est. USD/month |
 |---|---|---|---|---|---:|
 | `guard` | `us.amazon.nova-lite-v1:0` | 10/10 | 10/10 | 30/30 | 0.07 |
 | `banter` | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 9/10 | 10/10 | 36/36 | 2.34 |
 | `reflection` | `us.amazon.nova-pro-v1:0` | 6/6 | 6/6 | 18/18 | 3.12 |
-| `west_marches` | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 8/9 | 8/9 | 27/27 | 26.90 |
+| `west_marches` | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | 5/14 | 13/14 | 195/210 | 26.54 |
 
-Note: on Haiku 4.5 the `west_marches` route fails one case, `west-marches-natural-one`: the GM sometimes asks how a risky jump is made instead of calling the check. Run the suite before choosing a GM model.
+Note: a case counts only if all 15 of its `west_marches` runs pass; 13 of the 14 pass at least two thirds. The common misses are a third line, which the bot trims, and, in `west-marches-name-not-race`, a character called by class. Run the suite before choosing a GM model.
 
 Run the eval suite against any candidate model:
 
