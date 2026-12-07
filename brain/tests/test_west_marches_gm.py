@@ -230,28 +230,42 @@ def test_the_fighter_becomes_the_name():
     pcs = party_of(ada=("Human", "Fighter"), bo=("Hill Dwarf", "Cleric"))
     epithets = gm._epithets(make(pcs=pcs))
 
-    assert gm.named("The fighter swings at the dwarf.", epithets) == (
+    assert gm.named("The fighter swings at the cleric.", epithets) == (
         "Ada swings at Bo."
     )
     assert gm.named("You grab THE CLERIC's cloak.", epithets) == "You grab Bo's cloak."
-    assert gm.named("The fighters and the dwarven axe.", epithets) == (
-        "The fighters and the dwarven axe."
-    )
+    assert gm.named("The fighter in the mud.", epithets) == "Ada in the mud."
+
+
+def test_a_name_followed_by_its_epithet_is_not_doubled():
+    pcs = party_of(ada=("Human", "Fighter"), bo=("Hill Dwarf", "Cleric"))
+    epithets = gm._epithets(make(pcs=pcs))
+
+    assert gm.named("Ada the fighter swings.", epithets) == "Ada swings."
+    assert gm.named("Bo the fighter swings.", epithets) == "Bo the fighter swings."
+
+
+def test_scenery_that_shares_a_class_or_race_word_is_left():
+    pcs = party_of(ada=("Human", "Fighter"), bo=("Hill Dwarf", "Wizard"))
+    line = "The human remains lie by the wizard tower and the dwarf-made door."
+
+    assert gm.named(line, gm._epithets(make(pcs=pcs))) == line
+    assert gm.named("the fighter-pit", gm._epithets(make(pcs=pcs))) == "the fighter-pit"
 
 
 def test_an_epithet_two_members_share_is_left():
-    pcs = party_of(ada=("Human", "Fighter"), bo=("Human", "Cleric"))
-    line = "The human waves to the fighter."
+    pcs = party_of(ada=("Human", "Fighter"), bo=("Human", "Fighter"))
+    line = "The fighter waves."
 
-    assert gm.named(line, gm._epithets(make(pcs=pcs))) == "The human waves to Ada."
+    assert gm.named(line, gm._epithets(make(pcs=pcs))) == line
 
 
 def test_an_epithet_in_a_foe_name_is_left():
     pcs = party_of(ada=("Hill Dwarf", "Fighter"))
-    board = make(pcs=pcs, foes=({"name": "Dwarf Zombie"},))
-    line = "The dwarf lurches at the fighter."
+    board = make(pcs=pcs, foes=({"name": "Pit Fighter"},))
+    line = "The fighter lurches."
 
-    assert gm.named(line, gm._epithets(board)) == "The dwarf lurches at Ada."
+    assert gm.named(line, gm._epithets(board)) == line
 
 
 def test_a_typed_turn_story_names_the_character(west_marches_app, feed, db, clock):

@@ -223,13 +223,13 @@ def _places(*boards: Table) -> frozenset[tuple[int, int]]:
 
 
 def _epithets(*boards: Table) -> dict[str, str]:
-    """The class and race words that mean one party member and no foe, with its name."""
+    """The class words that mean one party member and no foe, with its name. A race is
+    left alone: the GM is not told it, so a race word is about someone or something else."""
     held: dict[str, dict[str, str]] = {}
     foes: set[str] = set()
     for board in boards:
         for key, pc in board.pcs.items():
-            for word in (pc.class_, pc.race.split()[-1]):
-                held.setdefault(word.lower(), {})[key] = pc.name
+            held.setdefault(pc.class_.lower(), {})[key] = pc.name
         for foe in board.expedition.foes:
             foes.update(foe["name"].lower().split())
     return {
@@ -239,13 +239,34 @@ def _epithets(*boards: Table) -> dict[str, str]:
     }
 
 
+# What may follow a class word used as a noun: the end, punctuation, a verb or a
+# preposition. "the wizard tower" matches none of these.
+AS_A_NOUN = (
+    r"(?=$|[^\w\s-]|\s+(?:\w+(?:s|ed)|and|at|from|in|into|on|over|to|under|with)\b)"
+)
+
+
 def named(line: str, epithets: Mapping[str, str]) -> str:
-    """The line with each "the <epithet>" replaced by the member's name."""
+    """The line with each "the <epithet>" replaced by the member's name, or dropped
+    where that name already precedes it."""
+    if not epithets:
+        return line
+    names = "|".join(map(re.escape, epithets.values()))
     for word, name in epithets.items():
         line = re.sub(
-            rf"\bthe {word}\b", lambda _, name=name: name, line, flags=re.IGNORECASE
+            rf"(?:\b(?P<before>{names}) )?\bthe {word}\b{AS_A_NOUN}",
+            partial(_by_name, name=name),
+            line,
+            flags=re.IGNORECASE,
         )
     return line
+
+
+def _by_name(found: re.Match, name: str) -> str:
+    before = found["before"]
+    if before is None:
+        return name
+    return before if before.lower() == name.lower() else found[0]
 
 
 class ByCode(NamedTuple):
@@ -355,7 +376,7 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
     )
     offline = session.app.config.offline
     code = _resolve(at, heard, offline)
-    if results(code.calls) or code.free:
+    if results(code.calls):
         code = code._replace(table=table.stamp(code.table))
     talk = [] if offline else _talk(session, exp, heard[-1].event)
     if _settle(session, Played("", code.table, code.calls, 0, False)) != "ok":
@@ -424,6 +445,8 @@ def _answer_by_gm(
         )
     except llm.Busy:
         return _busy(session, code, heard, step)
+    if results(played.calls):
+        played = played._replace(table=table.stamp(played.table))
     result = "ok" if home else _settle(session, played)
     ledger = _ledger(played.calls) if result == "ok" else []
     step = post.queue(session, session.target, ledger, step)

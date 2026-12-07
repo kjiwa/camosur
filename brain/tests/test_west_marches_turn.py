@@ -1588,11 +1588,29 @@ def test_a_free_text_turn_stamps_last_turn(west_marches_app, feed, db, clock):
     turn(
         west_marches_app,
         feed,
-        ScriptedBedrock(says("The door holds.")),
+        ScriptedBedrock(
+            calls(("check", {"pc": "alice", "test": "Athletics", "dc": 10})),
+            says("The door holds."),
+        ),
         (ALICE, "I open the door"),
     )
 
     assert last_turn(west_marches_app, exp) == clock.now
+
+
+def test_a_question_the_gm_plays_nothing_for_is_not_a_turn(
+    west_marches_app, feed, db, clock
+):
+    exp = start(west_marches_app, clock)
+
+    turn(
+        west_marches_app,
+        feed,
+        ScriptedBedrock(says("Still here.")),
+        (ALICE, "!dnd anyone there?"),
+    )
+
+    assert last_turn(west_marches_app, exp) is None
 
 
 def test_a_refused_command_is_not_a_turn(west_marches_app, feed, db, clock):

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.0
+
+West Marches only.
+
+- An expedition ends after an idle limit without a turn, not 3 hours after it starts. The limit is 3 hours unless the owner sets it with `campaign pace <name> <duration>`; `campaign show` prints it.
+- An open expedition keeps camosur out of the channel's chat only while the last turn is within the room's thread window.
+- A character brought home dying or stable wakes with 1 hit point, by any way home.
+- In a story, `the <class>` becomes the character's name when one party member has that class.
+- The stored expedition gains a field: 0.14 cannot load an expedition that 0.15.0 wrote.
+
 ## 0.14.0
 
 West Marches only.

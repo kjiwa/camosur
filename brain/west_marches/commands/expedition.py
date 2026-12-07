@@ -10,7 +10,16 @@ from brain.commands.registry import (
     Post,
     Reply,
 )
-from brain.west_marches import ACTIVITY, expedition, gm, guide, sites, table, town
+from brain.west_marches import (
+    ACTIVITY,
+    expedition,
+    gm,
+    guide,
+    rules,
+    sites,
+    table,
+    town,
+)
 from brain.west_marches.characters import DEAD, Character
 from brain.west_marches.commands import DND_REGISTRY, typed_as, usage
 from brain.west_marches.commands.play import (
@@ -193,7 +202,8 @@ def leave(ctx: Context) -> list[str]:
 def _leave_active(ctx: Context, campaign: str, exp: Expedition) -> None:
     gs = campaign_store(ctx.store)
     now = ctx.clock.timestamp()
-    home = {ctx.sender: replace(character(ctx, campaign), expedition=None)}
+    woken = rules.brought_home(character(ctx, campaign))
+    home = {ctx.sender: replace(woken, expedition=None)}
     with ctx.store.transaction():
         if exp.party == (ctx.sender,):
             mine = expedition.hirelings_of(exp, frozenset((ctx.sender,)))
