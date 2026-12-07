@@ -1,3 +1,5 @@
+import re
+import uuid
 from dataclasses import replace
 
 import pytest
@@ -534,7 +536,19 @@ def holders(db, handle):
     rows = db.conn.execute(
         "SELECT pk, sk, body FROM items WHERE pk LIKE 'CAMPAIGN#%'"
     ).fetchall()
-    return [(r[0], r[1]) for r in rows if handle in f"{r[1]} {r[2]}"]
+    # A journal key ends in random hex, which can spell a handle.
+    return [
+        (pk, sk)
+        for pk, sk, body in rows
+        if handle in f"{re.sub('#[0-9a-f]{8}$', '', sk)} {body}"
+    ]
+
+
+def test_holders_ignores_the_random_end_of_a_journal_key(store, db, monkeypatch):
+    monkeypatch.setattr(uuid, "uuid4", lambda: uuid.UUID("0ada0000" + "0" * 24))
+    open_campaign(store)
+    campaign_store(store).add_journal(CAMPAIGN, 0.0, {"text": "quiet"})
+    assert holders(db, "ada") == []
 
 
 def seed_world(store, db):
