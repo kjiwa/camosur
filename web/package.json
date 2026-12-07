@@ -1,0 +1,19 @@
+{
+  "name": "camosur-web-checks",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "lint": "cd .. && eslint --config web/eslint.config.js \"brain/**/*.js\"",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
+    "eslint": "10.16.0",
+    "globals": "17.15.0"
+  }
+}

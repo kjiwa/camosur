@@ -1,4 +1,6 @@
 (function () {
+  var PERIOD_MS = 5000;
+
   function refresh() {
     var main = document.querySelector("main.cards");
     if (!main) return;
