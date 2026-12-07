@@ -262,3 +262,41 @@ def test_forget_player_scrubs_character_name_too(store):
     assert store.expedition(CAMP, exp.id).log == ("Bob keeps watch",)
     assert store.journal(CAMP, 9) == []
     assert store.hexes(CAMP)[(1, 0)]["notes"] == ["dry"]
+
+
+def test_forget_player_removes_their_hirelings_and_scrubs_the_names(store):
+    store.create_pc(CAMP, "ada", sheet().item())
+    store.create_pc(CAMP, "bob", sheet("Bob").item())
+    exp = proposed(store, "ada", "bob")
+    exp = expedition.hire(exp, replace(sheet("Bram"), hirer="ada"), set())
+    exp = expedition.hire(exp, replace(sheet("Dane"), hirer="bob"), set())
+    exp = expedition.add_log(exp, "Bram keeps watch")
+    exp = expedition.add_log(exp, "Dane keeps watch")
+    store.save_expedition(CAMP, exp, {})
+    store.add_journal(CAMP, 1.0, journal.entry("Bob", "Bram found tracks", None))
+    store.add_journal(CAMP, 2.0, journal.entry("Bob", "Dane found a well", None))
+    discover_hex(
+        store, CAMP, 1, 0, {"terrain": "F", "notes": ["Bram marked it", "dry"]}
+    )
+    store.forget_player("ada")
+    after = store.expedition(CAMP, exp.id)
+    assert [c.name for c in expedition.hired_by(after, "ada")] == []
+    assert [c.name for c in expedition.hired_by(after, "bob")] == ["Dane"]
+    assert after.log == ("Dane keeps watch",)
+    assert [e["text"] for e in store.journal(CAMP, 9)] == ["Dane found a well"]
+    assert store.hexes(CAMP)[(1, 0)]["notes"] == ["dry"]
+
+
+def test_forget_player_removes_their_hirelings_from_every_expedition(store):
+    store.create_pc(CAMP, "ada", sheet().item())
+    store.create_pc("shut", "ada", sheet().item())
+    first = expedition.hire(
+        proposed(store, "ada"), replace(sheet("Bram"), hirer="ada"), set()
+    )
+    store.save_expedition(CAMP, first, {})
+    second = store.create_expedition("shut", expedition.propose("", "ada", "x", []))
+    second = expedition.hire(second, replace(sheet("Cora"), hirer="ada"), set())
+    store.save_expedition("shut", second, {})
+    store.forget_player("ada")
+    assert store.expedition(CAMP, first.id).hirelings == {}
+    assert store.expedition("shut", second.id).hirelings == {}

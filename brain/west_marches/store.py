@@ -220,11 +220,14 @@ class CampaignStore(Base):
         with self.db.transaction():
             for campaign in self.pc_campaigns(handle):
                 pc = self.pc(campaign, handle)
-                tokens = (handle, pc["name"]) if pc.get("name") else (handle,)
+                hired = self._hireling_names(campaign, handle)
+                tokens = (
+                    (handle, pc["name"], *hired) if pc.get("name") else (handle, *hired)
+                )
                 self.db.delete(campaign_pk(campaign), pc_sk(handle))
                 self.db.delete(person_pk(handle), pc_sk(campaign))
                 self._scrub_expeditions(campaign, handle, tokens)
-                self._scrub_journal(campaign, tokens)
+                self._scrub_journal(campaign, tokens, hired)
                 self._scrub_hexes(campaign, tokens)
 
     def _scrub_expeditions(
@@ -239,9 +242,20 @@ class CampaignStore(Base):
                     scrubbed.item(),
                 )
 
-    def _scrub_journal(self, campaign: str, tokens: tuple[str, ...]) -> None:
+    def _hireling_names(self, campaign: str, handle: str) -> tuple[str, ...]:
+        return tuple(
+            item["name"]
+            for exp in self.expeditions(campaign).values()
+            for item in exp.hirelings.values()
+            if item["hirer"] == handle
+        )
+
+    def _scrub_journal(
+        self, campaign: str, tokens: tuple[str, ...], hired: tuple[str, ...]
+    ) -> None:
         for item in self.db.prefixed(campaign_pk(campaign), JOURNAL_PREFIX):
-            if item.get("author_handle") in tokens or item["author"] in tokens:
+            by_player = item.get("author_handle") in tokens or item["author"] in tokens
+            if by_player or any(_names(n, item["text"]) for n in hired):
                 self.db.delete(item["pk"], item["sk"])
 
     def _scrub_hexes(self, campaign: str, tokens: tuple[str, ...]) -> None:
@@ -291,8 +305,8 @@ def _without(
     now: float,
     tokens: tuple[str, ...] = (),
 ) -> Expedition:
-    """The expedition with the handle out of its party, leader and log; one left with
-    no party and not done ends."""
+    """The expedition with the handle out of its party, leader, hirelings and log;
+    one left with no party and not done ends."""
     scrub_tokens = tokens or (handle,)
     party = tuple(h for h in exp.party if h != handle)
     leader = exp.leader if exp.leader != handle else next(iter(party), "")
@@ -300,6 +314,7 @@ def _without(
         exp,
         party=party,
         leader=leader,
+        hirelings={k: v for k, v in exp.hirelings.items() if v["hirer"] != handle},
         log=tuple(
             line for line in exp.log if not any(_names(t, line) for t in scrub_tokens)
         ),

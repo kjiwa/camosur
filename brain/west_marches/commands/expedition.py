@@ -14,6 +14,8 @@ from brain.west_marches import ACTIVITY, expedition, gm, guide, sites, table, to
 from brain.west_marches.characters import DEAD, Character
 from brain.west_marches.commands import DND_REGISTRY
 from brain.west_marches.commands.play import (
+    CHANGED,
+    NOT_IN_ONE,
     campaign_of,
     character,
     my_expedition,
@@ -28,10 +30,8 @@ from brain.west_marches.expedition import (
 )
 from brain.west_marches.store import CampaignStore, campaign_store
 
-NOT_IN_ONE = 'you are in no expedition; "!dnd expedition propose <goal...>" makes one'
 NOT_ALLOWED_TO_START = "only the owner or the expedition's leader can start it"
 NO_CONTRACT = 'no contract on the board with that number; "!dnd board" lists them'
-CHANGED = 'expeditions changed; "!dnd expedition list" shows them'
 
 
 def _id(n: int) -> str:
@@ -45,8 +45,11 @@ def _member_of(ctx: Context, campaign: str) -> Expedition:
     return exp
 
 
-def _party_names(gs, campaign: str, party: tuple[str, ...]) -> str:
-    return ", ".join(gs.pc(campaign, h).get("name", h) for h in party)
+def _party_names(gs, campaign: str, exp: Expedition) -> str:
+    names = [gs.pc(campaign, h).get("name", h) for h in exp.party]
+    for handle in exp.party:
+        names += [f"{c.name} (hired)" for c in expedition.hired_by(exp, handle)]
+    return ", ".join(names)
 
 
 @DND_REGISTRY.command(
@@ -62,7 +65,7 @@ def list_(ctx: Context) -> list[str]:
     campaign = campaign_of(ctx)
     open_ones = [e for e in gs.expeditions(campaign).values() if e.status != DONE]
     lines = [
-        f"{e.id}: {e.goal} [{e.status}] {_party_names(gs, campaign, e.party)}"
+        f"{e.id}: {e.goal} [{e.status}] {_party_names(gs, campaign, e)}"
         for e in sorted(open_ones, key=lambda e: e.id)
     ]
     return lines or ["no open expeditions"]
@@ -162,17 +165,20 @@ def join(ctx: Context, n: int) -> list[str]:
 def leave(ctx: Context) -> list[str]:
     campaign = campaign_of(ctx)
     exp = _member_of(ctx, campaign)
-    name = character(ctx, campaign).name
+    me = character(ctx, campaign)
     if exp.status == ACTIVE:
         _leave_active(ctx, campaign, exp)
         return [
-            f"{name} left expedition {exp.id} and is back in town with no xp from it"
+            f"{me.name} left expedition {exp.id} and is back in town with no xp from it"
         ]
     with refusing(ExpeditionError):
         left = expedition.leave(exp, ctx.sender, ctx.clock.timestamp())
-    if not campaign_store(ctx.store).save_expedition(campaign, left, {}):
+    refunded = town.refund(me, len(expedition.hired_by(exp, ctx.sender)))
+    if not campaign_store(ctx.store).save_expedition(
+        campaign, left, {ctx.sender: refunded}
+    ):
         raise CommandError(CHANGED)
-    return [f"{name} left expedition {exp.id}"]
+    return [f"{me.name} left expedition {exp.id}"]
 
 
 def _bot_nick(ctx: Context) -> str:
@@ -186,7 +192,7 @@ def _leave_active(ctx: Context, campaign: str, exp: Expedition) -> None:
     home = {ctx.sender: replace(character(ctx, campaign), expedition=None)}
     with ctx.store.transaction():
         if exp.party == (ctx.sender,):
-            empty = replace(exp, party=(), leader="")
+            empty = replace(exp, party=(), leader="", hirelings={})
             saved = gs.save_expedition(campaign, empty, home)
             if saved:
                 table.bring_home(ctx.store, campaign, empty, now, author=_bot_nick(ctx))

@@ -1,9 +1,11 @@
 """What the player commands share: the sender's campaign, character and expedition."""
 
-from collections.abc import Iterator
+import re
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 
 from brain.commands.registry import CommandError, Context
+from brain.memory import contains_identifier
 from brain.west_marches.characters import Character
 from brain.west_marches.expedition import Expedition
 from brain.west_marches.store import campaign_store
@@ -11,6 +13,21 @@ from brain.west_marches.store import campaign_store
 NO_CHARACTER = (
     'you have no character; "!dnd character new <name> <class> <race...>" makes one'
 )
+NOT_IN_ONE = 'you are in no expedition; "!dnd expedition propose <goal...>" makes one'
+CHANGED = 'expeditions changed; "!dnd expedition list" shows them'
+NAME = re.compile(r"[A-Za-z0-9'-]{1,24}")
+NAME_RULE = "a name is 1 to 24 letters, digits, ' or -"
+
+
+def require_name(name: str) -> None:
+    if not NAME.fullmatch(name) or contains_identifier(name):
+        raise CommandError(NAME_RULE)
+
+
+def canonical(known: Iterable[str], raw: str) -> str:
+    """The known spelling of `raw` ignoring case, or `raw` itself for the rules to refuse."""
+    folded = " ".join(raw.split()).casefold()
+    return next((k for k in known if k.casefold() == folded), raw)
 
 
 @contextmanager

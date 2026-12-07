@@ -1,25 +1,19 @@
 """your player character"""
 
-import re
-
 from brain.commands.parse import text
 from brain.commands.registry import PLAYER, CommandError, Context
-from brain.memory import contains_identifier
 from brain.west_marches import characters
 from brain.west_marches.characters import Character, CharacterError
 from brain.west_marches.commands import DND_REGISTRY
-from brain.west_marches.commands.play import campaign_of, character, refusing
+from brain.west_marches.commands.play import (
+    campaign_of,
+    canonical,
+    character,
+    refusing,
+    require_name,
+)
 from brain.west_marches.store import campaign_store
 from brain.west_marches.table import srd
-
-NAME = re.compile(r"[A-Za-z0-9'-]{1,24}")
-NAME_RULE = "a name is 1 to 24 letters, digits, ' or -"
-
-
-def _canonical(known, raw: str) -> str:
-    """The SRD spelling of `raw` ignoring case, or `raw` itself for the rules to refuse."""
-    folded = " ".join(raw.split()).casefold()
-    return next((k for k in known if k.casefold() == folded), raw)
 
 
 def _sheet(c: Character) -> list[str]:
@@ -81,15 +75,14 @@ def _seat(ctx: Context, campaign: str, built: Character) -> bool:
 )
 def new(ctx: Context, name: str, class_: str, race: str) -> list[str]:
     campaign = campaign_of(ctx)
-    if not NAME.fullmatch(name) or contains_identifier(name):
-        raise CommandError(NAME_RULE)
+    require_name(name)
     sheet = srd()
     with refusing(CharacterError):
         built = characters.build(
             sheet,
             name,
-            _canonical(sheet.races, race),
-            _canonical(sheet.classes, class_),
+            canonical(sheet.races, race),
+            canonical(sheet.classes, class_),
         )
     if not _seat(ctx, campaign, built):
         raise CommandError(
