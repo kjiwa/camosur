@@ -65,6 +65,26 @@ p {
   font-weight: 600;
   cursor: pointer;
 }
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--sp-touch-min);
+  min-width: var(--sp-touch-min);
+  padding: 0 var(--sp-space-3);
+  border: var(--sp-rule) solid var(--sp-border);
+  border-radius: var(--sp-radius);
+  background: var(--sp-card);
+  color: var(--sp-on-surface);
+  font: inherit;
+  font-size: var(--sp-text-sm);
+  text-decoration: none;
+  cursor: pointer;
+}
+.action:disabled {
+  color: var(--sp-muted);
+  cursor: default;
+}
 code {
   padding: 0 var(--sp-space-1);
   border-radius: var(--sp-radius-sm);

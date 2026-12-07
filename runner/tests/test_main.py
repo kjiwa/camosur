@@ -25,6 +25,12 @@ CONFIG = {
 }
 
 
+@pytest.fixture(autouse=True)
+def no_pages_port(monkeypatch):
+    """A run here binds no port."""
+    monkeypatch.setattr(runner.web, "start", lambda config, store: None)
+
+
 def write_config(tmp_path, **overrides):
     path = tmp_path / "camosur.json"
     path.write_text(json.dumps({**CONFIG, **overrides}))

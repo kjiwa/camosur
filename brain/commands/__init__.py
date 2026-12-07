@@ -1,5 +1,6 @@
 """Owner commands sent as private messages; importing a noun module registers its commands."""
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import NamedTuple
 
@@ -25,6 +26,7 @@ from brain.config import Config
 from brain.links import Links
 from brain.store import Store
 from brain.transport import fold as casefold
+from shared.config import s3_target
 from shared.keys import split_pk
 
 for _noun in ("channel", "person", "mask", "budget", "status"):
@@ -71,7 +73,7 @@ def run_in(
         store,
         config,
         now,
-        Links(config.pages, config.aws.region),
+        Links(config.pages, config.aws.region, _local_key(store, config)),
         sender,
         channel_pk,
         effective_network,
@@ -98,6 +100,12 @@ def run_in(
         for post in raw_posts
     )
     return Result(command.noun, command.verb, True, lines, posts)
+
+
+def _local_key(store: Store, config: Config) -> Callable[[], bytes] | None:
+    """The database's key when the pages are served from a directory."""
+    served = config.out and not s3_target(config.out)
+    return store.signing_key if served else None
 
 
 def ensure_activity_commands() -> None:

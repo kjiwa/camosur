@@ -8,7 +8,7 @@ from brain.web.components import code as _code
 from brain.web.components import empty as _empty
 from brain.web.components import entries as _entries
 from brain.web.components import esc as _e
-from brain.web.components import fill as _web_fill
+from brain.web.components import page as _page
 from brain.web.components import stat as _stat
 from brain.web.components import stats as _stats
 from brain.web.components import theme_toggle
@@ -310,17 +310,11 @@ def render_page(snapshot: Snapshot) -> str:
             _past(snapshot.past),
         )
     )
-    theme_light, theme_dark = web.palette()["surface"]
-    page = _web_fill(
-        "page.html",
-        theme_light=theme_light,
-        theme_dark=theme_dark,
-        title=_e(f"{snapshot.campaign}: {snapshot.town}"),
-        style=web.text("tokens.css") + web.text("base.css") + assets.text("page.css"),
-        sprite=assets.text("emblems.svg"),
-        head=_head(snapshot),
-        cards=cards,
-        foot="",
+    return _page(
+        f"{snapshot.campaign}: {snapshot.town}",
+        _head(snapshot),
+        cards,
         script=web.text("theme.js") + assets.text("page.js"),
+        style=assets.text("page.css"),
+        sprite=assets.text("emblems.svg"),
     )
-    return f"{page}\n"

@@ -63,11 +63,13 @@ tls = true
 # SHA-256 of the server certificate, to pin it instead of verifying its chain.
 #fingerprint = ""
 
-# Where owner links point. url defaults to http://<listen> and is required when out is s3://.
+# The owner's pages. When out is a directory, the bot serves them over HTTP on listen.
+# url is where links point: it defaults to http://<listen> and is required when out is s3://.
 #[pages]
 #url = "http://127.0.0.1:8000"
 #listen = "127.0.0.1:8000"
-# ssm:<name> signs links with that SSM parameter; without it no page links are sent.
+# Links are signed with a key made once in the db, or with the SSM parameter of ssm:<name>,
+# which an s3:// out needs.
 #key = ""
 
 # masks and accounts apply to a single network; with more, set owner_masks per network.

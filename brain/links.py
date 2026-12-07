@@ -1,10 +1,15 @@
-"""Links the brain issues to the owner's pages."""
+"""Links the brain issues to the owner's pages, and the token they carry. Importing it
+needs the standard library only, so an AWS Lambda can verify a token."""
 
 import hmac
 import time
+from collections.abc import Callable
+from typing import TYPE_CHECKING
 
-from brain.config import Pages
 from shared import aws
+
+if TYPE_CHECKING:
+    from brain.config import Pages
 
 TOKEN_TTL_SECONDS = 7 * 86400
 PAGE_UNAVAILABLE = (
@@ -14,23 +19,71 @@ PAGE_UNAVAILABLE = (
 
 
 def issue(key: bytes, now: float, ttl_seconds: int, scope: str = "") -> str:
-    """The token the status page checks: "<expiry>.<hex HMAC-SHA256 of the message>".
+    """A token, "<expiry>.<hex HMAC-SHA256 of the message>".
 
-    The message is "<scope>\\n<expiry>", or just "<expiry>" with an empty scope.
+    The message is "<scope>\\n<expiry>", or just "<expiry>" with an empty scope, so an
+    unscoped token never opens a scope.
     """
     expiry = str(int(now) + ttl_seconds)
+    return f"{expiry}.{_sign(key, expiry, scope)}"
+
+
+def valid(key: bytes, token: str, now: float, scope: str = "") -> bool:
+    expiry, _, signature = token.partition(".")
+    # isascii first: str.isdigit() is true for characters int() rejects, and
+    # compare_digest raises on a non-ASCII str.
+    if not (expiry.isascii() and expiry.isdigit() and signature.isascii()):
+        return False
+    return (
+        hmac.compare_digest(signature, _sign(key, expiry, scope)) and int(expiry) > now
+    )
+
+
+def review_scope(run: str) -> str:
+    return f"review/{run}"
+
+
+def _sign(key: bytes, expiry: str, scope: str) -> str:
     message = f"{scope}\n{expiry}" if scope else expiry
-    return f"{expiry}.{hmac.new(key, message.encode(), 'sha256').hexdigest()}"
+    return hmac.new(key, message.encode(), "sha256").hexdigest()
+
+
+def ssm_key(parameter: str, region: str = "") -> bytes | None:
+    """The signing key in an SSM SecureString, None if it cannot be read."""
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    try:
+        client = aws.client("ssm", region_name=region or None)
+        value = client.get_parameter(Name=parameter, WithDecryption=True)
+    except (BotoCoreError, ClientError):
+        return None
+    return value["Parameter"]["Value"].strip().encode()
+
+
+def signing_key(
+    pages: "Pages", region: str, local_key: Callable[[], bytes]
+) -> bytes | None:
+    """The key of `[pages] key` when set, else the database's own."""
+    return ssm_key(pages.parameter, region) if pages.parameter else local_key()
 
 
 class Links:
-    def __init__(self, pages: Pages, region: str = ""):
+    def __init__(
+        self,
+        pages: "Pages",
+        region: str = "",
+        local_key: Callable[[], bytes] | None = None,
+    ):
+        """`local_key` signs links the local pages server checks; None when there is no
+        such server."""
         self.pages = pages
         self.region = region
+        self.local_key = local_key
 
     def status_page(self) -> str | None:
-        """The sign-in link, `PAGE_UNAVAILABLE` if the key cannot be read, None without a key."""
-        if not self.pages.parameter:
+        """The sign-in link, `PAGE_UNAVAILABLE` if the key cannot be read, None without
+        a page."""
+        if not self._served():
             return None
         key = self._key()
         if key is None:
@@ -40,23 +93,16 @@ class Links:
 
     def review_page(self, run: str, ttl_seconds: int) -> str | None:
         """The link to a review run's page, `PAGE_UNAVAILABLE` or None as `status_page`."""
-        if not self.pages.parameter:
+        if not self._served():
             return None
         key = self._key()
         if key is None:
             return PAGE_UNAVAILABLE
-        token = issue(key, time.time(), ttl_seconds, scope=f"review/{run}")
+        token = issue(key, time.time(), ttl_seconds, scope=review_scope(run))
         return f"{self.pages.url}/review/{run}?t={token}"
 
-    def _key(self) -> bytes | None:
-        """The signing key, None if it cannot be read."""
-        from botocore.exceptions import BotoCoreError, ClientError
+    def _served(self) -> bool:
+        return bool(self.pages.url and (self.pages.parameter or self.local_key))
 
-        try:
-            client = aws.client("ssm", region_name=self.region or None)
-            value = client.get_parameter(
-                Name=self.pages.parameter, WithDecryption=True
-            )["Parameter"]["Value"]
-        except (BotoCoreError, ClientError):
-            return None
-        return value.strip().encode()
+    def _key(self) -> bytes | None:
+        return signing_key(self.pages, self.region, self.local_key)

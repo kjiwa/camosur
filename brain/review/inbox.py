@@ -10,9 +10,10 @@ from brain.app import App
 from brain.commands.registry import CommandError
 from brain.lines import epoch_of, local_time
 from brain.outbox import COMMAND_STEP
-from brain.review import answer, artifact, calibrate, digest, thermostat
+from brain.review import answer, calibrate, digest, thermostat
 from brain.review.digest import Item
 from brain.review.page import Live, render_page
+from brain.web.protocol import answer_of, report_key
 from shared.events import NOTICE
 
 LOG = logging.getLogger(__name__)
@@ -52,12 +53,10 @@ def answers(app: App) -> None:
 
 
 def _parse(body: object) -> tuple[int, str]:
-    if not isinstance(body, dict):
-        raise ValueError("not an object")
-    check, verdict = body.get("check"), body.get("verdict")
-    if type(check) is not int or verdict not in ("yes", "no"):
+    found = answer_of(body)
+    if found is None:
         raise ValueError("bad check or verdict")
-    return check, verdict
+    return found
 
 
 def refresh(app: App) -> None:
@@ -145,7 +144,7 @@ def _import(app: App, document: dict) -> None:
         {
             "review_imported": document["run"],
             "review_facts": facts,
-            "review_report": artifact.report_key(document["run"]),
+            "review_report": report_key(document["run"]),
             "review_stale": True,
         }
     )

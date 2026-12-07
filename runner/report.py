@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from brain.config import CHATTINESS_NAMES, ROUTE_SHAPES, Route
 from relay.config import FAMILIES, NetworkConfig
 from runner.config import RunSpec
+from shared.config import s3_target
 
 INDENT = "    "
 MIN_WIDTH = 20
@@ -66,7 +67,8 @@ def _top(spec: RunSpec, source: str) -> Section:
 
 def _settings(spec: RunSpec) -> Iterator[Section]:
     brain = spec.brain
-    yield "pages", vars(brain.pages)
+    made = "" if s3_target(brain.out) else "made in the db"
+    yield "pages", {**vars(brain.pages), "key": brain.pages.key or made}
     yield "owner", {"handle": brain.owner_handle}
     yield "routes", {name: _route(brain.routes.get(name)) for name in ROUTE_SHAPES}
     yield "budget", vars(brain.budget)

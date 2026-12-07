@@ -27,8 +27,10 @@ from brain.config import Config as BrainConfig
 from brain.review import artifact, judge
 from brain.review.load import open_db, parse_since, read
 from brain.store import Store as BrainStore
+from brain.web.protocol import STATUS_OBJECT
 from relay.store import Store as RelayStore
 from relay.supervisor import Relay
+from runner import web
 from runner.cloudwatch import FORMAT, CloudWatchHandler, metric_publisher, ship_logs
 from runner.config import (
     DEFAULT_CONFIG,
@@ -55,7 +57,6 @@ from shared.config import ConfigError
 from shared.sqlite import Db
 
 SIDES = ("relay", "brain")
-STATUS_OBJECT = "status/sections.json"
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
@@ -334,7 +335,7 @@ async def serve(options: argparse.Namespace) -> int:
         default_chattiness=spec.brain.default_chattiness_for,
     )
     wake = asyncio.Event()
-    relay = app = None
+    relay = app = pages = None
     shippers = []
     if options.only != "brain":
         relay, shipper = load_relay(spec, db, wake)
@@ -343,6 +344,7 @@ async def serve(options: argparse.Namespace) -> int:
         app, shipper = load_app(spec.brain, db, persona_path=spec.persona_path)
         shippers.append(shipper)
         ensure_claim_code(BrainStore(db), spec.brain)
+        pages = web.start(spec.brain, BrainStore(db))
     stop = relay.stop if relay else asyncio.Event()
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGTERM, signal.SIGINT):
@@ -350,6 +352,8 @@ async def serve(options: argparse.Namespace) -> int:
     try:
         return await run(db, stop, relay, app, wake)
     finally:
+        if pages:
+            pages.stop()
         for shipper in filter(None, shippers):
             shipper.close()
 

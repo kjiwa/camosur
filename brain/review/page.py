@@ -1,7 +1,5 @@
 """The review page: one self-contained HTML file built from the last runs' artifacts."""
 
-import base64
-import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -11,10 +9,19 @@ from brain.review.calibrate import CHECK, SLIP, agreement
 from brain.review.properties import LABELS
 from brain.transport import display_name
 from brain.web import assets as web
-from brain.web.components import card, empty, entries, stat, stats, theme_toggle
+from brain.web.components import (
+    card,
+    empty,
+    entries,
+    header,
+    inline_source,
+    page,
+    stat,
+    stats,
+)
 from brain.web.components import esc as _e
-from brain.web.components import fill as _web_fill
 
+TITLE = "Camosur review"
 MAX_SLIPS = 20
 MAX_MOVES = 10
 EXCERPT_BEFORE = 5
@@ -594,7 +601,7 @@ def _head(newest: Run | None) -> str:
     meta = (
         f"Newest run: {_scope(newest)}." if newest else "Nothing has been measured yet."
     )
-    return _fill("head.html", meta=_e(meta), toggle=theme_toggle())
+    return header(TITLE, meta)
 
 
 def _cards(runs: list[Run]) -> str:
@@ -613,12 +620,6 @@ def _cards(runs: list[Run]) -> str:
     )
 
 
-def _script_hash(script: str) -> str:
-    """The CSP source of an inline script, as the browser hashes its text."""
-    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
-    return f"'sha256-{digest}'"
-
-
 def render_page(
     documents: list[dict], unreadable: int, live: Live
 ) -> tuple[str, tuple[str, ...]]:
@@ -628,21 +629,13 @@ def render_page(
     counted with the `unreadable` earlier ones."""
     runs = _readable(documents, live)
     skipped = unreadable + len(documents) - len(runs)
-    theme_light, theme_dark = web.palette()["surface"]
     script = web.text("theme.js") + assets.text("answer.js")
-    page = _web_fill(
-        "page.html",
-        theme_light=theme_light,
-        theme_dark=theme_dark,
-        title="Camosur review",
-        style=web.text("tokens.css") + web.text("base.css") + assets.text("review.css"),
-        sprite="",
-        head=_head(runs[-1] if runs else None),
-        cards=_cards(runs),
-        foot=_foot(len(runs), skipped),
+    html = page(
+        TITLE,
+        _head(runs[-1] if runs else None),
+        _cards(runs),
         script=script,
+        style=assets.text("review.css"),
+        foot=_foot(len(runs), skipped),
     )
-    html = f"{page}\n"
-    return html, (
-        _script_hash(f"\n{script}"),
-    )  # page.html breaks the line after <script>
+    return html, (inline_source(script),)

@@ -10,12 +10,22 @@
       .join("");
   }
 
+  // CloudFront needs the body hash. Plain HTTP off localhost has no crypto.subtle.
+  function headers(body) {
+    var plain = { "content-type": "application/json" };
+    if (!window.crypto || !crypto.subtle) return Promise.resolve(plain);
+    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)).then(function (digest) {
+      plain["x-amz-content-sha256"] = hex(digest);
+      return plain;
+    });
+  }
+
   function send(check, verdict) {
     var body = JSON.stringify({ check: check, verdict: verdict });
-    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)).then(function (digest) {
+    return headers(body).then(function (sent) {
       return fetch("/review/" + encodeURIComponent(run) + "/answer" + location.search, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-amz-content-sha256": hex(digest) },
+        headers: sent,
         body: body,
       });
     });

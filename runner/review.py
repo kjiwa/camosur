@@ -8,11 +8,11 @@ from collections.abc import Callable
 from brain.app import ignore, no_answers, no_history, no_reviews
 from brain.config import Config
 from brain.review import artifact
+from brain.web.protocol import ANSWERS_PREFIX, report_key
 from runner.store import ObjectStore, open_store
 
 PREFIX = artifact.PREFIX
 HISTORY = 30  # runs the page draws on, the newest included
-ANSWERS = f"{PREFIX}answers/"
 RUN_NAME = re.compile(r"\d{4}-\d{2}-\d{2}(?:T\d{4}Z)?")
 
 
@@ -52,7 +52,7 @@ def review_publisher(config: Config) -> Callable[[str, str, tuple[str, ...]], No
 
     def publish(run: str, html: str, hashes: tuple[str, ...]) -> None:
         store.put(
-            artifact.report_key(run),
+            report_key(run),
             html.encode(),
             "text/html; charset=utf-8",
             metadata={"script-hashes": " ".join(hashes)},
@@ -69,7 +69,7 @@ def review_answers(config: Config) -> Callable[[], list[tuple[str, object]]]:
         return no_answers
 
     def fetch() -> list[tuple[str, object]]:
-        return [(key, _parse(store, key)) for key in store.keys(ANSWERS)]
+        return [(key, _parse(store, key)) for key in store.keys(ANSWERS_PREFIX)]
 
     return fetch
 

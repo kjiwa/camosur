@@ -1,5 +1,7 @@
 """Global, per-network, and per-pk state items: runtime, budget, presence, auth, schedules, locks."""
 
+import secrets
+
 from brain.store.base import Base
 from brain.store.common import LOCK_SECONDS, LockBusy, strip
 from shared.keys import (
@@ -7,6 +9,7 @@ from shared.keys import (
     COMMANDS_KEY,
     LINK_SK,
     NICK_SK,
+    PAGE_KEY,
     RUNTIME_KEY,
     net_pk,
 )
@@ -18,6 +21,12 @@ class State(Base):
 
     def update_runtime(self, fields: dict, remove: tuple[str, ...] = ()) -> None:
         self.db.update(*RUNTIME_KEY, fields, remove)
+
+    def signing_key(self) -> bytes:
+        """The key the local pages' links are signed with, made on first use."""
+        with self.db.transaction():
+            self.db.put_new(*PAGE_KEY, {"key": secrets.token_hex(32)})
+            return self.db.get(*PAGE_KEY)["key"].encode()
 
     def budget_state(self) -> dict:
         return strip(self.db.get(*BUDGET_KEY))

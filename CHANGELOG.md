@@ -18,6 +18,9 @@ One config schema. A `.toml` or `.json` file is read the same way everywhere, ev
 - A directory `out` holds what an `s3://` one does: `status/sections.json`, `map/` and `review/`. The brain imports review runs from it, publishes the review page there and takes answers from `review/answers/`.
 - Breaking: `camosur review --out` takes the same value as `out` and writes `review/<run>/artifact.json` under it. Drop a trailing `/review` from it.
 - A `tls = false` server without a port is dialled on 6667, not 6697.
+- With a directory `out`, the brain serves the status, review and map pages over HTTP on `[pages] listen`. `status` and `review` hand out links to them with no configuration, signed with a key made once in the database; `[pages] key = "ssm:<name>"` still replaces it. A port already taken is a warning, not a failure.
+- The review page's answer buttons work over plain HTTP on any host.
+- Breaking for code that imports camosur: `brain.review.artifact.report_key` and `REPORT` are in `brain.web.protocol`. That module and `brain.links` import with the standard library alone.
 
 ## 0.12.1
 

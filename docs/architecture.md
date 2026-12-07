@@ -33,6 +33,7 @@ flowchart LR
   ProxyLambda --> Bedrock
   Brain -.->|"aws.converse_function unset"| LocalLLM
   Brain -->|"sections JSON, map HTML/SVG (on change), review pages"| Out
+  Out -.->|"directory: runner/web.py on [pages] listen"| Browser["Owner's browser"]
   Out --> StatusLambda
   StatusLambda --> CloudFront
   Out -->|"OAC /map/*"| CloudFront
