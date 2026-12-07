@@ -471,6 +471,13 @@ def test_loot_names_the_half_share_a_hireling_takes():
     assert [after.pcs[h].money for h in party] == [1200, 1200, 1100]
 
 
+def test_loot_with_only_hirelings_alive_names_no_player_share():
+    party = {"ada": pc(status="dead", hp=0), "hire:1": pc(name="Bram", hirer="ada")}
+    t = make(ScriptedRng(2, 3, sides=ANY_DIE), pcs=party, loots=1, here=(1, 0))
+    _, line, ok = run(t, "loot")
+    assert ok and line == "loot 500 cp, 500 cp each to 1 hired"
+
+
 def test_a_short_rest_spends_hit_dice_and_is_refused_while_foes_stand():
     hurt = pc(hp=1)
     t = make(ScriptedRng(5), pcs={"ada": hurt})

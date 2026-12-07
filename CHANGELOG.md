@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0
+
+- Hirelings play. `!dnd town hire <name> <class>` (200 cp) and `!dnd town dismiss <name>` have been available since 0.10.0 without being announced, and a hired fighter never joined the table. Now the GM plays a hireling through the same tools when its hirer speaks, and it counts in the encounter budget.
+- A hireling takes half a player's share of coin and XP. Its XP share is not paid out, it gains no levels, and it leaves when the party returns. A contract pays only when a player comes home alive.
+
 ## 0.11.1
 
 - After an upgrade from 0.10.2, the newest imported run's page is published and `review` lists its open checks at once. Before, `review` said no review had run until the next daily run.

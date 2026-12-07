@@ -155,7 +155,7 @@ def _member(
 
 
 def _actor(table: Table, args: dict, states=(ALIVE,)) -> tuple[str, Character]:
-    """The speaker's own character: acting for another player's is refused."""
+    """A speaker's own character or hireling: acting for anyone else's is refused."""
     handle, character = _member(table, _text(args, "pc"), tuple(STATUSES))
     if handle not in table.actors:
         raise ToolError(
@@ -724,10 +724,12 @@ def _pay_loot(table: Table) -> tuple[Table, str]:
     split = loot.share(table.pcs, total)
     if not (split.heirs or split.hired):
         raise ToolError("no one is alive to share the loot")
-    line = f"loot {total} cp, {split.each} cp each to {split.heirs}"
+    paid = [f"loot {total} cp"]
+    if split.heirs:
+        paid.append(f"{split.each} cp each to {split.heirs}")
     if split.hired:
-        line += f", {split.half} cp each to {split.hired} hired"
-    return replace(table, pcs=split.pcs), line
+        paid.append(f"{split.half} cp each to {split.hired} hired")
+    return replace(table, pcs=split.pcs), ", ".join(paid)
 
 
 def _approach(table: Table, handle: str, character: Character, severity: int):

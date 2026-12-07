@@ -64,8 +64,8 @@ class Expect:
 @dataclass(frozen=True)
 class Setup:
     """A game case's table: map seed, the party's hex, its characters by handle (`name`,
-    `race`, `class` and optionally `hp` and `status`), the foes by monster name, and
-    the seed of the dice."""
+    `race`, `class` and optionally `hp` and `status`; a hireling is keyed `hire:<n>`
+    and names its `hirer`), the foes by monster name, and the seed of the dice."""
 
     seed: int
     hex: tuple[int, int]
@@ -271,16 +271,18 @@ def board(case: Case) -> table.Table:
     for name in setup.foes:
         counted[name] += 1
         foes.append(tools.spawn(name, counted[name]))
+    players = tuple(h for h, c in pcs.items() if c.hirer is None)
     exp = expedition.Expedition(
         id="0001",
-        leader=next(iter(pcs)),
-        party=tuple(pcs),
+        leader=players[0],
+        party=players,
         goal=setup.goal,
         status=expedition.ACTIVE,
         hex=setup.hex,
         started=GAME_NOW,
         foes=tuple(foes),
     )
+    exp = expedition.with_sheets(exp, pcs)
     here = {}
     if setup.hex != hexmap.TOWN_HEX:
         item = hexmap.hex_item(setup.seed, *setup.hex, TODAY.isoformat(), exp.id)
@@ -294,13 +296,13 @@ def board(case: Case) -> table.Table:
         expedition=exp,
         pcs=pcs,
         hexes=here,
-        actors=speakers,
+        actors=speakers | expedition.hirelings_of(exp, speakers),
     )
 
 
 def _character(spec: dict) -> characters.Character:
     built = characters.build(table.srd(), spec["name"], spec["race"], spec["class"])
-    changes = {k: spec[k] for k in ("hp", "status") if k in spec}
+    changes = {k: spec[k] for k in ("hp", "status", "hirer") if k in spec}
     return replace(built, **changes)
 
 
