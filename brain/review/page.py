@@ -2,7 +2,6 @@
 
 import base64
 import hashlib
-import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -614,14 +613,10 @@ def _cards(runs: list[Run]) -> str:
     )
 
 
-def _script_hashes(html: str) -> tuple[str, ...]:
-    """The CSP source of each inline script, as the browser hashes its text."""
-    return tuple(
-        "'sha256-"
-        + base64.b64encode(hashlib.sha256(body.encode()).digest()).decode()
-        + "'"
-        for body in re.findall(r"<script>(.*?)</script>", html, re.DOTALL)
-    )
+def _script_hash(script: str) -> str:
+    """The CSP source of an inline script, as the browser hashes its text."""
+    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    return f"'sha256-{digest}'"
 
 
 def render_page(
@@ -634,6 +629,7 @@ def render_page(
     runs = _readable(documents, live)
     skipped = unreadable + len(documents) - len(runs)
     theme_light, theme_dark = web.palette()["surface"]
+    script = web.text("theme.js") + assets.text("answer.js")
     page = _web_fill(
         "page.html",
         theme_light=theme_light,
@@ -644,7 +640,9 @@ def render_page(
         head=_head(runs[-1] if runs else None),
         cards=_cards(runs),
         foot=_foot(len(runs), skipped),
-        script=web.text("theme.js") + assets.text("answer.js"),
+        script=script,
     )
     html = f"{page}\n"
-    return html, _script_hashes(html)
+    return html, (
+        _script_hash(f"\n{script}"),
+    )  # page.html breaks the line after <script>

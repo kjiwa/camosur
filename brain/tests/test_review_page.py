@@ -280,7 +280,8 @@ def test_long_nicks_and_reasons_are_escaped_in_the_checks_card():
 def test_the_returned_hash_is_the_inline_scripts_sha256():
     html, hashes = page.render_page([run_document()], 0, live_of())
 
-    (script,) = re.findall(r"<script>(.*?)</script>", html, re.S)
+    start = html.index("<script>") + len("<script>")
+    script = html[start : html.index("</script>", start)]
     digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     assert hashes == (f"'sha256-{digest}'",)
 
