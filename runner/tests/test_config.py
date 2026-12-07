@@ -656,3 +656,8 @@ def test_naming_the_configured_model_by_flag_keeps_its_settings(tmp_path):
 
     assert banter.max_context_tokens == 4096
     assert (banter.input_usd_per_mtok, banter.output_usd_per_mtok) == (1.5, 2.5)
+
+
+def test_local_timezone_accepts_the_posix_leading_colon(monkeypatch):
+    monkeypatch.setenv("TZ", ":Europe/Oslo")
+    assert runner_config.local_timezone() == "Europe/Oslo"

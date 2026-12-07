@@ -148,7 +148,7 @@ def _model_vendor(model_id: str) -> str:
 
 
 def local_timezone() -> str:
-    tz = os.environ.get("TZ", "").strip()
+    tz = os.environ.get("TZ", "").strip().removeprefix(":")
     if tz:
         return tz
     localtime = Path("/etc/localtime")
