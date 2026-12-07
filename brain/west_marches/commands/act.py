@@ -52,7 +52,7 @@ def _play(ctx: Context, build: Builder, words: str) -> list[str]:
     results = gm.results(calls)
     if not results:
         raise CommandError(refused[0])
-    if not table.settle(ctx.store, board, bot_nick(ctx)):
+    if not table.settle(ctx.store, table.stamp(board), bot_nick(ctx)):
         raise CommandError(changed())
     after = guide.after_turn(ctx.store, board, ctx.sender, ctx.config.offline)
     return [*results, *refused, after]

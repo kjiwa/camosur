@@ -223,17 +223,23 @@ class WestMarches:
         return step
 
     def holds(self, session: Session) -> bool:
+        """True while an expedition is in play: its last turn is in the thread window."""
         campaign = campaign_store(session.store).campaign_at(session.pk)
-        return campaign is not None and gm.active(session.store, campaign) is not None
+        exp = gm.active(session.store, campaign) if campaign else None
+        if exp is None:
+            return False
+        return session.now - expedition.idle_since(exp) < session.rhythm.thread
 
     def tick(self, session: Session) -> None:
         gs = campaign_store(session.store)
         campaign = gs.campaign_at(session.pk)
         if campaign is None:
             return
-        town_name = gs.campaign(campaign).get("town", "town")
+        meta = gs.campaign(campaign)
+        town_name = meta.get("town", "town")
+        limit = expedition.idle_limit(meta)
         for exp in gs.expeditions(campaign).values():
-            if expedition.timed_out(exp, session.now):
+            if expedition.timed_out(exp, session.now, limit):
                 table.bring_home(
                     session.store, campaign, exp, session.now, author=session.nick
                 )
@@ -241,7 +247,8 @@ class WestMarches:
                     session,
                     session.target,
                     [
-                        f"Expedition {exp.id} timed out and returned to {town_name}; "
+                        f"Expedition {exp.id} went {expedition.idle_text(limit)} "
+                        f"without a turn and returned to {town_name}; "
                         f"{typed_as('status')} shows how it went."
                     ],
                     0,

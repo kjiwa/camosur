@@ -1563,3 +1563,41 @@ def test_a_hireling_with_a_healing_slot_heals_the_fallen_at_the_rounds_end(
     assert any(x.startswith("Bram Mace vs ") for x in log) != heals
     bob = Character.from_item(gs.pc(CAMPAIGN, "bob"))
     assert (bob.hp > 0) == heals
+
+
+def last_turn(app, exp):
+    return campaign_store(app.store).expedition(CAMPAIGN, exp.id).last_turn
+
+
+def test_a_typed_turn_stamps_last_turn(west_marches_app, feed, db, clock):
+    exp = start(west_marches_app, clock)
+
+    turn(
+        west_marches_app,
+        feed,
+        ScriptedBedrock(says("You rest a while.")),
+        (ALICE, "!dnd short rest"),
+    )
+
+    assert last_turn(west_marches_app, exp) == clock.now
+
+
+def test_a_free_text_turn_stamps_last_turn(west_marches_app, feed, db, clock):
+    exp = start(west_marches_app, clock)
+
+    turn(
+        west_marches_app,
+        feed,
+        ScriptedBedrock(says("The door holds.")),
+        (ALICE, "I open the door"),
+    )
+
+    assert last_turn(west_marches_app, exp) == clock.now
+
+
+def test_a_refused_command_is_not_a_turn(west_marches_app, feed, db, clock):
+    exp = start(west_marches_app, clock)
+
+    turn(west_marches_app, feed, ScriptedBedrock(), (ALICE, "!dnd death save"))
+
+    assert last_turn(west_marches_app, exp) is None

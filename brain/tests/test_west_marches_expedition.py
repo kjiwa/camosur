@@ -106,12 +106,30 @@ def test_end_only_an_active_expedition():
         expedition.end(proposed("ada"), NOW)
 
 
-def test_timed_out_at_exactly_three_hours():
+def test_an_expedition_ends_after_the_idle_limit_without_a_turn():
     exp, _ = active("ada")
-    assert not expedition.timed_out(exp, NOW + 3 * HOUR - 1)
-    assert expedition.timed_out(exp, NOW + 3 * HOUR)
-    assert not expedition.timed_out(proposed("ada"), NOW + 99 * HOUR)
-    assert not expedition.timed_out(expedition.end(exp, NOW), NOW + 99 * HOUR)
+    idle = expedition.DEFAULT_IDLE_S
+    assert idle == 3 * HOUR
+    assert not expedition.timed_out(exp, NOW + idle - 1, idle)
+    assert expedition.timed_out(exp, NOW + idle, idle)
+    assert not expedition.timed_out(proposed("ada"), NOW + 99 * HOUR, idle)
+    assert not expedition.timed_out(expedition.end(exp, NOW), NOW + 99 * HOUR, idle)
+
+
+def test_a_party_turn_resets_the_idle_clock():
+    exp, _ = active("ada", now=NOW - 5 * HOUR)
+    exp = replace(exp, last_turn=NOW - HOUR)
+    assert not expedition.timed_out(exp, NOW, 3 * HOUR)
+    assert expedition.timed_out(exp, NOW + 2 * HOUR, 3 * HOUR)
+
+
+def test_an_expedition_stored_by_0_14_loads():
+    exp, _ = active("ada")
+    item = exp.item()
+    del item["last_turn"]
+    loaded = expedition.Expedition.from_item(item)
+    assert loaded.last_turn is None
+    assert expedition.idle_since(loaded) == NOW
 
 
 def test_log_is_capped_at_sixty_keeping_the_newest():

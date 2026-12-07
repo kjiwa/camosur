@@ -355,6 +355,8 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
     )
     offline = session.app.config.offline
     code = _resolve(at, heard, offline)
+    if results(code.calls) or code.free:
+        code = code._replace(table=table.stamp(code.table))
     talk = [] if offline else _talk(session, exp, heard[-1].event)
     if _settle(session, Played("", code.table, code.calls, 0, False)) != "ok":
         mark_answered(session, sk_of(heard[-1].event))

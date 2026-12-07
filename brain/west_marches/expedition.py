@@ -11,7 +11,7 @@ from brain.west_marches.srd import Srd
 PROPOSED = "proposed"
 ACTIVE = "active"
 DONE = "done"
-TIMEOUT_S = 3 * 3600
+DEFAULT_IDLE_S = 3 * 3600
 LOG_MAX = 60
 GOAL_MAX = 100
 MAX_HIRELINGS = 2
@@ -43,6 +43,7 @@ class Expedition:
     hirelings: dict = field(default_factory=dict)
     departed: dict = field(default_factory=dict)  # kept for `forget` to find the names
     camped: tuple = ()  # who has had a long rest on this expedition
+    last_turn: float | None = None
 
     def item(self) -> dict:
         data = asdict(self)
@@ -199,8 +200,23 @@ def end(exp: Expedition, now: float) -> Expedition:
     return replace(exp, status=DONE, ended=now)
 
 
-def timed_out(exp: Expedition, now: float) -> bool:
-    return exp.status == ACTIVE and now - exp.started >= TIMEOUT_S
+def idle_since(exp: Expedition) -> float:
+    """When an expedition that has started last saw a party turn, or started."""
+    return exp.last_turn or exp.started
+
+
+def idle_limit(meta: Mapping) -> int:
+    """The seconds a campaign's expedition may go without a turn, from its META."""
+    return meta.get("idle_s", DEFAULT_IDLE_S)
+
+
+def idle_text(seconds: int) -> str:
+    hours, rest = divmod(seconds, 3600)
+    return f"{seconds // 60}m" if rest else f"{hours}h"
+
+
+def timed_out(exp: Expedition, now: float, idle_s: int) -> bool:
+    return exp.status == ACTIVE and now - idle_since(exp) >= idle_s
 
 
 def add_xp(exp: Expedition, amount: int) -> Expedition:
