@@ -141,7 +141,14 @@ def test_review_without_a_review_route_leaves_the_judge_off(
     assert "status" not in doc["findings"][0]
 
 
+class Missing(Exception):
+    pass
+
+
 class FakeS3:
+    exceptions = SimpleNamespace(ClientError=Missing)
+    prefix = "review/"
+
     def __init__(self, listing=(), bodies=None):
         self.puts = []
         self.listing = listing
@@ -152,9 +159,13 @@ class FakeS3:
 
     def list_objects_v2(self, **kwargs):
         self.listed = kwargs
-        return {"CommonPrefixes": [{"Prefix": f"review/{r}/"} for r in self.listing]}
+        return {
+            "CommonPrefixes": [{"Prefix": f"{self.prefix}{r}/"} for r in self.listing]
+        }
 
     def get_object(self, Bucket, Key):
+        if Key not in self.bodies:
+            raise Missing(Key)
         return {"Body": io.BytesIO(json.dumps(self.bodies[Key]).encode())}
 
 
@@ -169,7 +180,7 @@ def test_review_puts_the_artifact_in_the_run_prefix_of_an_s3_out(
     )
 
     assert code == 0
-    (put,) = s3.puts
+    put = s3.puts[0]
     run = time.strftime("%Y-%m-%d", time.gmtime())
     assert (put["Bucket"], put["Key"]) == (
         "data-bucket",
@@ -236,3 +247,72 @@ def test_without_a_review_bucket_the_source_finds_nothing():
     fetch = runner.review_source(SimpleNamespace(review=SimpleNamespace(bucket="")))
 
     assert fetch("") == []
+
+
+def stored(run, bot_lines=3):
+    return {
+        "schema": 1,
+        "run": run,
+        "window": {"since": f"{run}T00:00:00.000Z", "until": f"{run}T23:00:00.000Z"},
+        "channels": {"efnet/#lobby": {"bot_lines": bot_lines}},
+        "findings": [],
+        "rates": {},
+    }
+
+
+def test_review_writes_report_html_beside_the_artifact(db_path, tmp_path):
+    runner.main(["review", "--db", db_path, "--out", str(tmp_path)])
+
+    (artifact_path,) = tmp_path.glob("*/artifact.json")
+    report = (artifact_path.parent / "report.html").read_text()
+    assert "<h1" in report
+    assert artifact_path.parent.name in report
+
+
+def test_the_local_report_reads_earlier_runs_and_counts_the_unreadable(
+    db_path, tmp_path
+):
+    for run in ("2026-01-01", "2026-01-02"):
+        (tmp_path / run).mkdir()
+        (tmp_path / run / "artifact.json").write_text(json.dumps(stored(run)))
+    (tmp_path / "2026-01-03").mkdir()
+    (tmp_path / "2026-01-03" / "artifact.json").write_text("{not json")
+    (tmp_path / "2099-01-01").mkdir()  # a later run is not an earlier one
+
+    runner.main(["review", "--db", db_path, "--out", str(tmp_path)])
+
+    run = time.strftime("%Y-%m-%d", time.gmtime())
+    report = (tmp_path / run / "report.html").read_text()
+    assert "2026-01-02" in report
+    assert "1 run could not be read and was skipped" in report
+
+
+def test_the_s3_report_reads_the_newest_earlier_runs_and_skips_a_missing_one(
+    db_path, monkeypatch
+):
+    runs = [f"2025-{m:02d}-{d:02d}" for m in (1, 2, 3) for d in range(1, 11)]
+    bodies = {f"review/prod/{r}/artifact.json": stored(r) for r in runs[1:]}
+    s3 = FakeS3(runs, bodies)
+    s3.prefix = "review/prod/"
+    monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
+
+    runner.main(["review", "--db", db_path, "--out", "s3://data-bucket/review/prod"])
+
+    assert s3.listed["Prefix"] == "review/prod/"
+    keys = [p["Key"] for p in s3.puts]
+    assert keys[-1].endswith("/report.html")
+    report = s3.puts[-1]
+    assert report["ContentType"] == "text/html; charset=utf-8"
+    body = report["Body"].decode()
+    assert "2025-03-10" in body
+    assert "2025-01-01" not in body
+    assert "2025-01-11" not in body
+
+
+def test_the_s3_report_counts_a_missing_earlier_artifact(db_path, monkeypatch):
+    s3 = FakeS3(["2025-03-01"], {})
+    monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
+
+    runner.main(["review", "--db", db_path, "--out", "s3://data-bucket/review"])
+
+    assert "1 run could not be read and was skipped" in s3.puts[-1]["Body"].decode()

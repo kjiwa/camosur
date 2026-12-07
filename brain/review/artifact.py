@@ -27,6 +27,9 @@ from brain.review.share import SHARE_SECONDS, room_share
 from shared.keys import iso
 
 SCHEMA = 1
+PREFIX = "review/"
+OBJECT = "artifact.json"
+REPORT = "report.html"
 DETECTORS = {
     ANSWERED_OTHER: detect.answered_other,
     UNHEARD_STREAK: detect.unheard_streak,
@@ -186,9 +189,13 @@ def render(document: dict) -> str:
     return json.dumps(document, indent=2) + "\n"
 
 
+def report_key(run: str) -> str:
+    return f"{PREFIX}{run}/{REPORT}"
+
+
 def write(out: str, document: dict) -> Path:
     """Writes `document` to <out>/<run>/artifact.json and returns that path."""
-    path = Path(out) / document["run"] / "artifact.json"
+    path = Path(out) / document["run"] / OBJECT
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(render(document))
     return path

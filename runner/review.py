@@ -3,15 +3,25 @@ brain from the data bucket."""
 
 import json
 from collections.abc import Callable
+from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from brain.app import no_reviews
 from brain.config import Config
-from brain.review import artifact
+from brain.review import artifact, page
 from shared import aws
 
-PREFIX = "review/"
-OBJECT = "artifact.json"
+PREFIX = artifact.PREFIX
+OBJECT = artifact.OBJECT
+HISTORY = 30  # runs the page draws on, the new one included
+
+
+def _split(out: str) -> tuple[str, str]:
+    """The bucket and the key prefix, empty or ending in a slash, of an `s3://` out."""
+    target = urlsplit(out)
+    prefix = target.path.strip("/")
+    return target.netloc, f"{prefix}/" if prefix else ""
 
 
 def write(out: str, document: dict) -> str:
@@ -19,15 +29,77 @@ def write(out: str, document: dict) -> str:
     where it went."""
     if not out.startswith("s3://"):
         return str(artifact.write(out, document))
-    target = urlsplit(out)
-    key = "/".join(p for p in (target.path.strip("/"), document["run"], OBJECT) if p)
+    bucket, prefix = _split(out)
+    key = f"{prefix}{document['run']}/{OBJECT}"
     aws.client("s3").put_object(
-        Bucket=target.netloc,
+        Bucket=bucket,
         Key=key,
         Body=artifact.render(document).encode(),
         ContentType="application/json",
     )
-    return f"s3://{target.netloc}/{key}"
+    return f"s3://{bucket}/{key}"
+
+
+class Earlier(NamedTuple):
+    documents: list[dict]
+    unreadable: int
+
+
+def write_report(out: str, document: dict) -> str:
+    """Writes report.html beside the run's artifact, drawn from the run and the earlier
+    ones under the same `out`, and returns where it went."""
+    if out.startswith("s3://"):
+        return _put_report(out, document)
+    earlier = _earlier_local(Path(out), document["run"])
+    path = Path(out) / document["run"] / artifact.REPORT
+    path.write_text(_render(earlier, document))
+    return str(path)
+
+
+def _render(earlier: Earlier, document: dict) -> str:
+    return page.render_page([*earlier.documents, document], earlier.unreadable)
+
+
+def _earlier_local(out: Path, run: str) -> Earlier:
+    runs = sorted(p.name for p in out.iterdir() if p.is_dir() and p.name < run)
+
+    def read(name: str) -> dict:
+        return json.loads((out / name / OBJECT).read_text())
+
+    return _load(runs[-(HISTORY - 1) :], read, (OSError, ValueError))
+
+
+def _put_report(out: str, document: dict) -> str:
+    bucket, prefix = _split(out)
+    client = aws.client("s3")
+    listed = client.list_objects_v2(Bucket=bucket, Prefix=prefix, Delimiter="/")
+    names = (p["Prefix"][len(prefix) : -1] for p in listed.get("CommonPrefixes", ()))
+    runs = sorted(n for n in names if n < document["run"])
+
+    def read(name: str) -> dict:
+        body = client.get_object(Bucket=bucket, Key=f"{prefix}{name}/{OBJECT}")
+        return json.loads(body["Body"].read())
+
+    errors = (client.exceptions.ClientError, ValueError)
+    earlier = _load(runs[-(HISTORY - 1) :], read, errors)
+    key = f"{prefix}{document['run']}/{artifact.REPORT}"
+    client.put_object(
+        Bucket=bucket,
+        Key=key,
+        Body=_render(earlier, document).encode(),
+        ContentType="text/html; charset=utf-8",
+    )
+    return f"s3://{bucket}/{key}"
+
+
+def _load(names: list[str], read: Callable[[str], dict], errors: tuple) -> Earlier:
+    documents, unreadable = [], 0
+    for name in names:
+        try:
+            documents.append(read(name))
+        except errors:
+            unreadable += 1
+    return Earlier(documents, unreadable)
 
 
 def review_source(config: Config) -> Callable[[str], list[dict]]:

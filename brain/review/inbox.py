@@ -7,7 +7,7 @@ from brain import identity, outbox
 from brain.app import App
 from brain.lines import epoch_of, local_time
 from brain.outbox import COMMAND_STEP
-from brain.review import calibrate, digest, thermostat
+from brain.review import artifact, calibrate, digest, thermostat
 from brain.review.digest import Item
 from shared.events import NOTICE
 
@@ -56,7 +56,11 @@ def _import(app: App, document: dict) -> None:
     )
     store.queue_digest(document["run"], lines)
     store.update_runtime(
-        {"review_imported": document["run"], "review_summary": lines[0]}
+        {
+            "review_imported": document["run"],
+            "review_summary": lines[0],
+            "review_report": artifact.report_key(document["run"]),
+        }
     )
 
 

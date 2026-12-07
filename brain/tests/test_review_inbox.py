@@ -103,6 +103,7 @@ def test_the_digest_is_queued_with_ids_from_the_import(store):
     assert queued["lines"][1].endswith("saved as case 1")
     assert queued["lines"][2].startswith("check 1: #lobby")
     assert store.runtime()["review_summary"] == queued["lines"][0]
+    assert store.runtime()["review_report"] == "review/2026-12-14/report.html"
 
 
 def seat(store, nick, host):

@@ -45,6 +45,10 @@
   --sp-emblem-stroke: 1.5;
   --sp-swatch: 1.75rem;
   --sp-legend-min: 8.5rem;
+  --sp-spark-h: 2.5rem;
+  --sp-band-h: 1.25rem;
+  --sp-spark-stroke: 2;
+  --sp-weight-strong: 600;
   --sp-font: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
   --sp-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color-scheme: light dark;

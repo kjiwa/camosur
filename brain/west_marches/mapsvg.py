@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from html import escape
 from math import cos, radians, sin, sqrt
 
+from brain.web import assets as web
 from brain.west_marches import assets, sites
 from brain.west_marches.hexmap import FEATURES, TERRAIN, TOWN_HEX
 
@@ -164,7 +165,7 @@ def _render_party(q: int, r: int) -> str:
 
 
 def _svg_style() -> str:
-    return assets.text("tokens.css") + assets.text("map.css")
+    return web.text("tokens.css") + assets.text("map.css")
 
 
 def drawn_hex(item: dict) -> tuple[str, str | None]:

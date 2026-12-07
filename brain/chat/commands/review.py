@@ -6,6 +6,9 @@ from brain.commands.registry import CommandError, Context, command
 from brain.review import calibrate
 from brain.review.case import build_case
 from brain.review.properties import LABELS
+from shared import aws
+
+LINK_SECONDS = 3600
 
 
 @command("review", "summary", "", "latest review summary", default=True)
@@ -13,7 +16,22 @@ def summary(ctx: Context) -> list[str]:
     line = ctx.store.runtime().get("review_summary")
     if not line:
         return ["no review has run yet"]
-    return [line, "the review page arrives in a later release"]
+    return [line, _page(ctx)]
+
+
+def _page(ctx: Context) -> str:
+    bucket = ctx.config.review.bucket
+    if not bucket:
+        return "no review page: review.bucket is not set"
+    key = ctx.store.runtime().get("review_report")
+    if not key:
+        return "no review page: that run came before pages were written"
+    url = aws.client("s3").generate_presigned_url(
+        "get_object",
+        Params={"Bucket": bucket, "Key": key},
+        ExpiresIn=LINK_SECONDS,
+    )
+    return f"page (valid 1 hour): {url}"
 
 
 @command("review", "yes", "<n>", "save a check as a slip", types=(number,))

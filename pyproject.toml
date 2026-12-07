@@ -47,6 +47,8 @@ brain = [
   "persona.example.toml",
   "west_marches/srd/*.json",
   "west_marches/web/*",
+  "web/files/*",
+  "review/web/*",
 ]
 runner = ["camosur.example.toml"]
 

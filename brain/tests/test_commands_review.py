@@ -1,6 +1,15 @@
+import dataclasses
+
+from brain.chat.commands import review
 from brain.review.properties import LABELS, TALKED_OVER
-from brain.tests.commands_support import ask
+from brain.tests.commands_support import CONFIG, ask
 from brain.tests.review_support import finding
+
+
+def with_bucket(bucket):
+    return dataclasses.replace(
+        CONFIG, review=dataclasses.replace(CONFIG.review, bucket=bucket)
+    )
 
 
 def seed_check(store, number=1, run="2026-12-14", judge="unsure"):
@@ -16,14 +25,58 @@ def test_review_without_a_run_says_so(store):
     assert ask(store, "review") == ["no review has run yet"]
 
 
-def test_review_prints_the_summary_and_that_the_page_comes_later(store):
+class StubS3:
+    def __init__(self):
+        self.calls = []
+
+    def generate_presigned_url(self, operation, Params, ExpiresIn):
+        self.calls.append((operation, Params, ExpiresIn))
+        return "https://data.example/report?sig=1"
+
+
+def seed_run(store):
+    store.update_runtime(
+        {
+            "review_summary": "review dec 14 (24h): 41 lines of mine",
+            "review_report": "review/2026-12-14/report.html",
+        }
+    )
+
+
+def test_review_links_the_newest_report_for_one_hour(store, monkeypatch):
+    s3 = StubS3()
+    monkeypatch.setattr(review.aws, "client", lambda service: s3)
+    seed_run(store)
+
+    got = ask(store, "review", config=with_bucket("data-bucket"))
+
+    assert got == [
+        "review dec 14 (24h): 41 lines of mine",
+        "page (valid 1 hour): https://data.example/report?sig=1",
+    ]
+    assert s3.calls == [
+        (
+            "get_object",
+            {"Bucket": "data-bucket", "Key": "review/2026-12-14/report.html"},
+            3600,
+        )
+    ]
+
+
+def test_review_without_a_bucket_says_the_page_is_off(store):
+    seed_run(store)
+
+    got = ask(store, "review", config=with_bucket(""))
+
+    assert got[1] == "no review page: review.bucket is not set"
+
+
+def test_review_whose_run_has_no_page_says_so(store):
     store.update_runtime({"review_summary": "review dec 14 (24h): 41 lines of mine"})
 
-    got = ask(store, "review")
+    got = ask(store, "review", config=with_bucket("data-bucket"))
 
-    assert got[0] == "review dec 14 (24h): 41 lines of mine"
-    assert "http" not in got[1]
-    assert "later" in got[1]
+    assert got[1] == "no review page: that run came before pages were written"
 
 
 def test_yes_saves_the_check_as_a_slip_and_a_case(store):
