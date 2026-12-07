@@ -364,7 +364,7 @@ def _answer_by_gm(
     if playing:
         fighting = bool(code.table.expedition.foes)
         close = partial(rounds.end_free, speakers=code.speakers, fighting=fighting)
-    ask = _ask(session, _specs_for(code.calls, playing))
+    ask = _ask(session, specs_for(code.calls, playing))
     try:
         played = play(code.table, system, messages, ask, close, narrate=not playing)
     except llm.Busy:
@@ -435,7 +435,7 @@ def active(store: Store, campaign: str) -> Expedition | None:
     return active[0] if active else None
 
 
-def _specs_for(calls: tuple[Call, ...], free: bool) -> list[llm.ToolSpec]:
+def specs_for(calls: tuple[Call, ...], free: bool) -> list[llm.ToolSpec]:
     """None for a turn code played alone. Otherwise all but what code rolls itself, and
     a move it already tried."""
     if not free:

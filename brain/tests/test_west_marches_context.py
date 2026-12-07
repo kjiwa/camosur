@@ -1,8 +1,10 @@
 from dataclasses import replace
 
+import pytest
+
 from brain.limits import LIMITS
 from brain.tests.test_west_marches_tools import KOBOLD, make, pc
-from brain.west_marches import context, hexmap, sites
+from brain.west_marches import context, gm, hexmap, sites, tools
 
 HEARD = [
     {
@@ -69,9 +71,45 @@ def test_a_hireling_is_marked_with_its_hirers_name_and_a_player_is_not(persona):
         assert "- Ada, Human Fighter level 1, hp 12/12" in text
 
 
-def test_the_rules_have_the_gm_play_the_speakers_hirelings():
-    assert "for their hirelings, whom you play" in context.RULES
+def test_the_rules_have_the_gm_play_the_speakers_hirelings_outside_a_fight():
+    assert "for their hirelings, whom you play outside a fight" in context.RULES
     assert "Never decide what a player's character does." in context.RULES
+
+
+def test_rules_name_characters_by_name():
+    assert "Name a player's character by name" in context.RULES
+    assert "a race or class epithet only with the name" in context.RULES
+
+
+def test_the_gm_is_told_of_no_roll_that_code_owns():
+    offered = gm.specs_for((), free=True)
+    texts = [context.RULES, *(s.description for s in offered)]
+    for text in texts:
+        for name in gm.CODE_ROLLED:
+            assert name not in text
+        assert "on its turn" not in text
+    assert "Code rolls the foes' attacks and the death saves" in context.RULES
+    assert "In a fight code attacks for the hirelings" in context.RULES
+    for spec in tools.SPECS:
+        if spec.name in gm.CODE_ROLLED:
+            assert "Code rolls" in spec.description
+
+
+@pytest.mark.parametrize(
+    ("name", "args"),
+    [
+        ("attack", {"weapon": "Longsword", "foe": "goblin-1"}),
+        ("cast", {"spell": "Fire Bolt", "foes": ["goblin-1"]}),
+    ],
+)
+def test_a_tool_that_refuses_a_hireling_in_a_fight_says_so(name, args):
+    party = {"ada": pc(), "hire:1": pc(name="Bram", hirer="ada")}
+    board = make(pcs=party, foes=(tools.spawn("Goblin", 1),))
+    board = replace(board, actors=frozenset(party))
+    _, made = tools.call(board, name, {"pc": "Bram", **args})
+    assert "fights when the round ends" in made.line
+    (spec,) = (s for s in tools.SPECS if s.name == name)
+    assert "While foes stand a hireling is refused" in spec.description
 
 
 def test_a_hex_the_party_has_entered_shows_its_terrain_feature_and_notes(persona):

@@ -393,8 +393,8 @@ def _foe_ac(foe: dict) -> int:
 
 @tool(
     "attack",
-    "A weapon attack by the speaker's character or hireling on a foe: rolls to hit and, on a "
-    "hit, damage.",
+    "A weapon attack by the speaker's character on a foe: rolls to hit and, on a hit, damage. "
+    "While foes stand a hireling is refused: code attacks for it when the round ends.",
     {
         "pc": PC,
         "weapon": _prop("string", "a weapon the character carries"),
@@ -461,7 +461,7 @@ def _spell_damage(table: Table, spell: dict, result: rules.Cast, foes: list[dict
 @tool(
     "cast",
     "The speaker's character or hireling casts a spell they know: attack and save spells name foes, "
-    "healing spells name a target.",
+    "healing spells name a target. While foes stand a hireling is refused.",
     {
         "pc": PC,
         "spell": _prop("string", "a spell the character knows"),
@@ -576,7 +576,7 @@ def _rider_line(character: Character, rider: rules.Rider) -> str:
 
 @tool(
     "foe_attack",
-    "A foe attacks a party member. Use it for every foe on its turn.",
+    "A foe attacks a party member. Code rolls it when the round ends.",
     {
         "foe": FOE,
         "attack": _prop("string", "one of the foe's attacks, as listed in the prompt"),
@@ -643,7 +643,8 @@ def _damage(table: Table, args: dict) -> tuple[Table, str]:
 
 @tool(
     "death_save",
-    "The death saving throw of the speaker's character or hireling when it is dying.",
+    "The death saving throw of the speaker's character or hireling when it is dying. Code "
+    "rolls it.",
     {"pc": PC},
     ["pc"],
 )

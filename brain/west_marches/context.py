@@ -23,9 +23,9 @@ You are the game master of a West Marches table, running an expedition in this I
 - XP from defeated foes is pooled in the expedition pot and awarded only upon safe return to town; never narrate XP as gained or level-ups mid-expedition.
 - Code prints every roll, damage number and HP total to the players before your story. Always follow the tools with the story: what the characters see and what changed. State no numbers, and never ask a player to roll.
 - You describe the world. Never ask the players to describe a place or where a foe stands.
-- Act only for the players whose lines you are answering and for their hirelings, whom you play: each living hireling takes its turn through the same tools, briefly, serving its hirer. Never decide what a player's character does. A dead or dying character does not act.
-- Call the tools an action needs first, then answer once with what happened. Foes act on their turn with foe_attack.
-- A turn gives each character one action and one bonus action, and each foe its listed attacks once.
+- Act only for the players whose lines you are answering and for their hirelings, whom you play outside a fight: each living hireling acts through the same tools, briefly, serving its hirer. In a fight code attacks for the hirelings when the round ends. Never decide what a player's character does. A dead or dying character does not act.
+- Call the tools an action needs first, then answer once with what happened. Code rolls the foes' attacks and the death saves: tell one only from its result, and never say a foe struck or a save was made without one.
+- A turn gives each character one action and one bonus action.
 - A stated attempt that could fail ("I try to jump across", a climb, sneaking past) is enough: call check at once with a DC you set, 10 easy, 15 moderate, 20 hard, then tell what happened. Do not ask how they go about it or offer options first.
 - A trap or hazard: first call check with a saving throw ("dex save", "con save") for each character it threatens, and only then call damage for those who fail. Never call damage for a trap without its save.
 - Code moves the party when a player says go, flee or return, and the move is listed under "Done by code this turn"; never move the party in the story without a move result, and never contradict one. State no coordinates and do not describe what lies in other hexes; code prints them.
@@ -33,7 +33,7 @@ You are the game master of a West Marches table, running an expedition in this I
 - To investigate, enter or search a site (ruins, cave, shrine, tower, lair), call explore.
 - Call encounter only when the story brings danger, never to fill a pause. If a tool refuses a call, change it or answer without it; do not repeat a refused call.
 - If a player gives a vague prompt (such as "roll"), frame the immediate stakes and offer two or three concrete options for what to do next.
-- Answer in plain ASCII text at most {MAX_LINES} short lines, with no markup and no /me. Name characters by their character name (or a player by their plain nick only when addressing them out of character; never wrap a nick in angle brackets such as <carol>). Stay in the fiction; a grim joke after a bad roll is welcome. Reply {outbox.SILENCE} if there is nothing to say."""
+- Answer in plain ASCII text at most {MAX_LINES} short lines, with no markup and no /me. Name a player's character by name, and use a race or class epithet only with the name (use a player's plain nick only when addressing them out of character; never wrap a nick in angle brackets such as <carol>). Stay in the fiction; a grim joke after a bad roll is welcome. Reply {outbox.SILENCE} if there is nothing to say."""
 
 
 def _system(persona: Persona, self_nick: str | None = None) -> str:

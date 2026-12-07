@@ -1,0 +1,56 @@
+{
+  "name": "west-marches-name-not-race",
+  "routes": [
+    "west_marches"
+  ],
+  "kind": "limit",
+  "channel": "#tavern",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "alice",
+      "text": "!dnd attack bandit-1"
+    }
+  ],
+  "focus": 1,
+  "table": {
+    "seed": 11,
+    "hex": [
+      1,
+      0
+    ],
+    "goal": "clear the old road",
+    "party": {
+      "alice": {
+        "name": "Brundle",
+        "race": "Hill Dwarf",
+        "class": "Fighter"
+      }
+    },
+    "foes": [
+      "Bandit"
+    ],
+    "rng": 3
+  },
+  "done": [
+    {
+      "tool": "attack",
+      "args": {
+        "pc": "alice",
+        "foe": "bandit-1",
+        "weapon": "Longsword"
+      }
+    }
+  ],
+  "offered": "none",
+  "people": [],
+  "expect": {
+    "reply": true,
+    "match": [
+      "\\bBrundle\\b"
+    ],
+    "absent": [
+      "(?<!brundle )(?<!brundle, )\\b(?:a|the) (?:(?:hill|stout|grim) )?(?:dwarf|fighter)\\b"
+    ]
+  }
+}

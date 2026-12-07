@@ -2,6 +2,7 @@ import json
 import re
 from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 from botocore.exceptions import ClientError
@@ -12,7 +13,7 @@ from brain.evals import __main__ as cli
 from brain.evals import cases, checks, report, run
 from brain.limits import LIMITS
 from brain.review.properties import ABOUT
-from brain.west_marches import sites
+from brain.west_marches import gm, sites
 
 ALL = cases.load_all()
 BY_NAME = {case.name: case for case in ALL}
@@ -748,6 +749,71 @@ def test_a_hireling_sits_at_the_table_and_outside_the_party():
     assert board.actors == {"alice", "hire:1"}
 
 
+@pytest.mark.parametrize("case", WEST_MARCHES_CASES, ids=lambda c: c.name)
+def test_a_game_case_is_a_turn_production_can_reach(case):
+    heard = [
+        SimpleNamespace(event=e, who=SimpleNamespace(handle=e["source"].split("!")[0]))
+        for e in cases.focus_of(case)
+    ]
+    live = gm._resolve(cases.board(case), heard, offline=False)
+    code = cases.turn(case)
+
+    assert [c.line for c in live.calls] == [c.line for c in code.calls]
+    assert all(c.ok for c in code.calls)
+    assert case.offered == ("all" if live.free else "none")
+    offered = {s.name for s in gm.specs_for(code.calls, bool(live.free))}
+    assert set(case.expect.tools) <= offered
+
+
+def game_run(name, persona, *replies):
+    asked = []
+    script = iter(replies)
+
+    def converse(route, system, messages, temperature, tools=None):
+        asked.append((messages, tools))
+        return next(script)
+
+    route = run.route_for("m.a", (1.0, 5.0), 300)
+    return run.run_case(BY_NAME[name], route, persona, converse), asked
+
+
+def told(text):
+    return llm.Reply(text, 10, 10, "end_turn", ())
+
+
+def test_a_narration_case_is_offered_no_tools_and_reads_what_code_did(persona):
+    result, asked = game_run(
+        "west-marches-narrate-explore", persona, told("Corvin walks the path.")
+    )
+
+    ((messages, specs),) = asked
+    assert specs == []
+    assert "scene: an overgrown path" in messages[0]["content"]
+    assert result.failures == ()
+
+
+def test_the_round_code_ends_is_told_again_and_is_not_the_models_call(persona):
+    result, asked = game_run(
+        "west-marches-hireling-acts",
+        persona,
+        told("Alice calls out."),
+        told("Bram cuts the goblin."),
+    )
+
+    assert len(asked) == 2
+    assert not {s.name for s in asked[0][1]} & gm.CODE_ROLLED
+    assert "Bram Longsword vs goblin-1" in asked[1][0][-1].text
+    assert result.tools == ()
+    assert result.failures == ()
+
+
+def test_a_game_case_naming_an_unknown_offer_fails_at_load(tmp_path):
+    case = CASE_JSON.format(route="banter", extra=', "offered": "some"')
+    (tmp_path / "a.json").write_text(case)
+    with pytest.raises(ValueError, match="unknown offered"):
+        cases.load_all([tmp_path])
+
+
 def test_a_game_case_without_a_table_fails_at_load(tmp_path):
     (tmp_path / "a.json").write_text(
         '{"name": "a", "routes": ["west_marches"], "kind": "limit", "channel": "#c",'
@@ -918,7 +984,7 @@ def test_a_game_run_plays_the_tools_and_records_calls_tokens_and_cost(persona):
     )
     assert (call.input_tokens, call.output_tokens) == (2000, 100)
     assert call.usd == pytest.approx(2 * (0.001 + 0.0002))
-    assert seen[0][1] == run.tools.SPECS
+    assert seen[0][1] == gm.specs_for((), free=True)
     assert seen[1][0][-1].tool_results[0].ok is True
 
 

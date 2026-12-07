@@ -1211,7 +1211,8 @@ def test_explore_is_refused_when_every_player_is_dead():
 
 
 def test_every_speaker_bound_tool_includes_the_hireling():
-    bound = {"attack", "check", "cast", "use", "death_save", "explore"}
+    # `attack` needs a foe, and a hireling's attack in a fight is code's.
+    bound = {"check", "cast", "use", "death_save", "explore"}
     bound |= {"rest", "long_rest"}
     phrase = "speaker's character or hireling"
     assert {s.name for s in tools.SPECS if phrase in s.description} == bound

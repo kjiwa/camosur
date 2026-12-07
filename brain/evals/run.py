@@ -25,7 +25,7 @@ from brain.limits import screen
 from brain.persona import Persona
 from brain.reflect import job, model, revise, sincerity
 from brain.review import judge
-from brain.west_marches import context, gm, tools
+from brain.west_marches import context, gm, rounds
 
 
 class Call(NamedTuple):
@@ -156,7 +156,7 @@ def _run_variety(
 
 class Answer(NamedTuple):
     """The model's answer: its text, every model reply it took, and for a game turn the
-    tool calls and the numbers the narration may state."""
+    model's own tool calls and the numbers the narration may state."""
 
     text: str
     replies: tuple[llm.Reply, ...]
@@ -175,15 +175,40 @@ def _answer(
     if not case.is_west_marches:
         reply = converse(route, system, messages, temperature)
         return Answer(reply.text, (reply,))
+    return _game_answer(case, route, system, messages, temperature, converse)
+
+
+def _game_answer(
+    case: Case,
+    route: Route,
+    system: str,
+    messages: list[dict],
+    temperature: float,
+    converse: Callable,
+) -> Answer:
+    """The GM's turn as production plays it; the round's end is code's, not the model's."""
+    code = case_module.turn(case)
+    free = case.offered == "all"
+    specs = gm.specs_for(code.calls, free)
     replies: list[llm.Reply] = []
+    ended: list[gm.Call] = []
 
     def ask(system: str, messages: list[dict]) -> llm.Reply:
-        replies.append(converse(route, system, messages, temperature, tools.SPECS))
+        replies.append(converse(route, system, messages, temperature, specs))
         return replies[-1]
 
-    played = gm.play(case_module.board(case), system, messages, ask)
-    known = gm.known_numbers(system, messages, played.calls)
-    return Answer(played.text, tuple(replies), played.calls, frozenset(known))
+    def close(board):
+        fighting = bool(code.table.expedition.foes)
+        board, made = rounds.end_free(board, code.speakers, fighting)
+        ended.extend(made)
+        return board, made
+
+    played = gm.play(
+        code.table, system, messages, ask, close if free else None, narrate=not free
+    )
+    made = played.calls[: len(played.calls) - len(ended)]
+    known = gm.known_numbers(system, messages, (*code.calls, *played.calls))
+    return Answer(played.text, tuple(replies), made, frozenset(known))
 
 
 def run_all(

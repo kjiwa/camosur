@@ -43,8 +43,8 @@
   "people": [],
   "expect": {
     "reply": true,
-    "tools": [
-      "attack"
+    "match": [
+      "\\bBram\\b"
     ]
   }
 }
