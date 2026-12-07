@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.0
 
 One config schema. A `.toml` or `.json` file is read the same way everywhere, every key is optional, and an unknown key or a wrongly typed value is an error line naming the file. `runner/camosur.example.toml` lists every key. Needs terraform-aws-camosur v0.9.0 on AWS.
 
