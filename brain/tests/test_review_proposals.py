@@ -39,3 +39,12 @@ def test_a_room_without_people_or_without_a_word_from_camosur_proposes_nothing()
     )
 
     assert got == []
+
+
+def test_a_room_with_one_human_proposes_nothing_but_two_humans_outside_the_band_do():
+    one = room(0.56, 0.44, 0.44, 0.44, people=1)
+    two = room(0.56, 0.22, 0.2, 0.24, people=2)
+
+    got = propose({"a/#pair": one, "a/#trio": two})
+
+    assert [(p["channel"], p["step"]) for p in got] == [("#trio", -1)]

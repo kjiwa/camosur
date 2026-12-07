@@ -5,7 +5,7 @@ from brain.review import artifact
 from brain.review.case import build_case
 from brain.review.judge import Verdict
 from brain.review.properties import PROPERTIES, SAMPLE, TALKED_OVER
-from brain.tests.review_support import ADA, EPOCH, own, say, turn, window
+from brain.tests.review_support import ADA, BOB, EPOCH, own, say, turn, window
 from shared.keys import iso
 
 SINCE, UNTIL = EPOCH - 86400, EPOCH + 3600
@@ -14,7 +14,14 @@ SINCE, UNTIL = EPOCH - 86400, EPOCH + 3600
 def talked_over_room():
     heard = say(0, ADA, "so then")
     return window(
-        [say(-600, ADA, "earlier"), heard, own(5, "haha"), say(12, ADA, "and then")],
+        [
+            say(-700, BOB, "hi"),
+            say(-650, BOB, "yo"),
+            say(-600, ADA, "earlier"),
+            heard,
+            own(5, "haha"),
+            say(12, ADA, "and then"),
+        ],
         [turn(3, heard)],
     )
 
@@ -124,7 +131,7 @@ def test_the_share_over_seven_days_is_recorded_per_channel():
 
     share = doc["channels"]["efnet/#lobby"]["share"]
     assert set(share) == {"bot", "median", "low", "high", "people"}
-    assert share["people"] == 1
+    assert share["people"] == 2
 
 
 def judged(verdict, answers=(), checks=3):
