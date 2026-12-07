@@ -357,6 +357,7 @@ def test_review_config_defaults_and_validation():
     assert (cfg.review.max_calls, cfg.review.requests_per_minute) == (30, 10)
     assert "review" not in cfg.routes
     assert cfg.review.bucket == ""
+    assert (cfg.review.chattiness_floor, cfg.review.chattiness_ceiling) == (2, 5)
 
     custom = Config.from_dict(
         {
@@ -368,9 +369,12 @@ def test_review_config_defaults_and_validation():
                 "max_calls": 8,
                 "requests_per_minute": 4,
                 "bucket": "data-bucket",
+                "chattiness_floor": "shy",
+                "chattiness_ceiling": 4,
             },
         }
     )
+    assert (custom.review.chattiness_floor, custom.review.chattiness_ceiling) == (1, 4)
     assert custom.review.bucket == "data-bucket"
     assert custom.review.trust == 1.0
     assert (custom.review.checks_per_day, custom.review.max_calls) == (5, 8)
@@ -384,6 +388,9 @@ def test_review_config_defaults_and_validation():
         {"max_calls": 0},
         {"requests_per_minute": 0},
         {"bucket": 3},
+        {"chattiness_floor": "loud"},
+        {"chattiness_ceiling": 9},
+        {"chattiness_floor": "lively", "chattiness_ceiling": "quiet"},
         {"unknown": 1},
     ):
         with pytest.raises(ValueError, match="review"):

@@ -1,5 +1,6 @@
 """The owner's digest of a run: one line per item, each with the command that changes it."""
 
+from collections.abc import Sequence
 from typing import NamedTuple
 
 from brain.review.properties import LABELS
@@ -18,7 +19,7 @@ MONTHS = (
     "nov",
     "dec",
 )
-SLIP_LINES = 2  # the digest is the header, these, and one line per check
+EVENT_LINES = 2  # the digest is the header, these, and one line per check
 
 
 class Item(NamedTuple):
@@ -30,17 +31,32 @@ class Item(NamedTuple):
     number: int
 
 
+class Tuned(NamedTuple):
+    """A channel the review moved, with the number of the move."""
+
+    channel: str
+    old: str
+    new: str
+    reason: str
+    number: int
+
+
 def compose(
     run: str,
     window_hours: int,
     bot_lines: dict[str, int],
     slips: list[Item],
     checks: list[Item],
+    tuned: Sequence[Tuned] = (),
 ) -> list[str]:
-    """Header, slips and checks as ASCII lines; slips past `SLIP_LINES` fold into one."""
+    """Header, tuned channels, slips and checks as ASCII lines. Tuned and slip lines share
+    `EVENT_LINES`; each group past its share folds into one line."""
+    tuned_room = EVENT_LINES - (1 if slips else 0)
+    shown = _fold(tuned, _tuned, _tuned_more, tuned_room)
     lines = [
         _header(run, window_hours, bot_lines, len(slips), len(checks)),
-        *_slips(slips),
+        *shown,
+        *_fold(slips, _slip, _slips_more, EVENT_LINES - len(shown)),
         *(_check(c) for c in checks),
     ]
     return ["".join(c if " " <= c <= "~" else "?" for c in line) for line in lines]
@@ -58,14 +74,33 @@ def _header(run, hours, bot_lines, slips, checks) -> str:
     )  # fmt: skip
 
 
-def _slips(slips: list[Item]) -> list[str]:
-    if len(slips) <= SLIP_LINES:
-        return [_slip(s) for s in slips]
-    rest = slips[SLIP_LINES - 1 :]
-    return [
-        _slip(slips[0]),
-        f"slip: {len(rest)} more saved as cases {rest[0].number} to {rest[-1].number}",
-    ]
+def _fold(items, line, more, room: int) -> list[str]:
+    """A line each when they fit in `room`, else `room` - 1 of them and one line for the rest."""
+    if len(items) <= room:
+        return [line(i) for i in items]
+    kept = items[: room - 1]
+    return [*(line(i) for i in kept), more(items[room - 1 :], bool(kept))]
+
+
+def _slips_more(rest: list[Item], after: bool) -> str:
+    return (
+        f"slip: {len(rest)} {'more ' if after else ''}saved as cases "
+        f"{rest[0].number} to {rest[-1].number}"
+    )
+
+
+def _tuned(item: Tuned) -> str:
+    return (
+        f"tuned {item.channel} {item.old} -> {item.new}: {item.reason}; "
+        f'"review undo {item.number}" reverts'
+    )
+
+
+def _tuned_more(rest: list[Tuned], after: bool) -> str:
+    return (
+        f"tuned: {len(rest)} {'more ' if after else ''}channels, "
+        f'"review undo {rest[0].number}" to "review undo {rest[-1].number}"'
+    )
 
 
 def _slip(item: Item) -> str:

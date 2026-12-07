@@ -18,7 +18,10 @@ def make_app(store, runs=()):
         owner_for=lambda network: SimpleNamespace(
             handle="erin", masks=("*!erin@*",), accounts=()
         ),
-        review=SimpleNamespace(checks_per_day=3),
+        review=SimpleNamespace(
+            checks_per_day=3, chattiness_floor=2, chattiness_ceiling=5
+        ),
+        default_chattiness_for=lambda network: 3,
     )
     asked = []
 
@@ -139,3 +142,106 @@ def test_a_member_who_is_not_the_owner_gets_nothing(store):
 
     assert store.db.between("OUTBOX") == []
     assert store.digests() != []
+
+
+def proposal(step, channel="#lobby", network="efnet"):
+    return {
+        "network": network,
+        "channel": channel,
+        "knob": "chattiness",
+        "step": step,
+        "share": 0.09,
+        "band": [0.03, 0.07],
+        "reason": "I made 9% of lines, a typical person 5% (3-7%) over 7d",
+    }
+
+
+def tune(store, *proposals, level=5, run="2026-12-14", **fields):
+    store.put_channel(
+        "efnet", "#lobby", {"joined": True, "chattiness": level, **fields}
+    )
+    app = make_app(store, [{**run_of(run=run), "proposals": list(proposals)}])
+    inbox.import_new(app)
+    return store.channel_items()[0]
+
+
+def test_a_proposal_moves_the_channel_one_level_and_keeps_the_move(store, caplog):
+    item = tune(store, proposal(-1))
+
+    assert item["chattiness"] == 4
+    (move,) = store.knobs()
+    assert (move["old"], move["new"], move["source"]) == (5, 4, "review")
+    assert move["reason"].startswith("I made 9% of lines")
+    assert "action=thermostat" in caplog.text
+    assert "channel=efnet/#lobby" in caplog.text
+
+
+def test_the_digest_says_what_moved_and_how_to_undo_it(store):
+    tune(store, proposal(-1))
+
+    (queued,) = store.digests()
+    assert queued["lines"][1] == (
+        "tuned #lobby lively -> chatty: I made 9% of lines, a typical person 5% "
+        '(3-7%) over 7d; "review undo 1" reverts'
+    )
+
+
+def test_a_pinned_channel_is_left_alone(store):
+    item = tune(store, proposal(-1), pinned=True)
+
+    assert item["chattiness"] == 5
+    assert store.knobs() == []
+
+
+def test_a_channel_moves_once_a_day(store, clock):
+    store.add_knob("efnet", "#lobby", 4, 5, "review", "earlier")
+    clock.now += 86400 - 1
+
+    item = tune(store, proposal(-1))
+
+    assert item["chattiness"] == 5
+    assert len(store.knobs()) == 1
+
+
+def test_the_next_run_after_a_day_may_move_it_again(store, clock):
+    store.add_knob("efnet", "#lobby", 4, 5, "review", "earlier")
+    clock.now += 86400
+
+    item = tune(store, proposal(-1))
+
+    assert item["chattiness"] == 4
+
+
+def test_an_owner_move_does_not_hold_back_the_thermostat(store):
+    store.add_knob("efnet", "#lobby", 4, 5, "owner", "")
+
+    assert tune(store, proposal(-1))["chattiness"] == 4
+
+
+def test_the_floor_and_ceiling_stop_a_move(store):
+    assert tune(store, proposal(-1), level=2)["chattiness"] == 2
+    assert tune(store, proposal(1), level=5)["chattiness"] == 5
+    assert store.knobs() == []
+    assert store.digests()[0]["lines"] == store.digests()[0]["lines"][:1]
+
+
+def test_a_channel_outside_the_bounds_is_not_pulled_the_wrong_way(store):
+    assert tune(store, proposal(-1), level=0)["chattiness"] == 0
+
+
+def test_a_channel_with_no_stored_level_starts_from_the_default(store):
+    store.put_channel("efnet", "#lobby", {"joined": True})
+    app = make_app(store, [{**run_of(), "proposals": [proposal(-1)]}])
+
+    inbox.import_new(app)
+
+    assert store.channel_items()[0]["chattiness"] == 2
+
+
+def test_a_channel_the_brain_does_not_know_is_skipped(store):
+    app = make_app(store, [{**run_of(), "proposals": [proposal(-1)]}])
+
+    inbox.import_new(app)
+
+    assert store.knobs() == []
+    assert store.channel_items() == []

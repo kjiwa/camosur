@@ -33,7 +33,9 @@ def test_the_artifact_has_the_versioned_top_level_shape():
     assert doc["run"] == "2027-01-15"
     assert doc["window"] == {"since": iso(SINCE), "until": iso(UNTIL)}
     assert doc["judge"] is None
-    assert doc["proposals"] == []
+    assert [(p["network"], p["channel"], p["step"]) for p in doc["proposals"]] == [
+        ("efnet", "#lobby", 1)
+    ]
     assert len(doc["rubric"]) == 64
     assert json.loads(json.dumps(doc)) == doc
 

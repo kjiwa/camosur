@@ -22,6 +22,7 @@ from brain.review.properties import (
     UNHEARD_STREAK,
     rubric_hash,
 )
+from brain.review.proposal import propose
 from brain.review.share import SHARE_SECONDS, room_share
 from shared.keys import iso
 
@@ -62,6 +63,7 @@ def build(
     found = {w.key: _hits(w, span, rng, samples) for w in windows}
     lines = {w.key: _bot_lines(w, span) for w in windows}
     dropped = [h for h in detect.guard_drop(drops) if span.holds(h.anchor_sk)]
+    shares = {w.key: room_share(_week(w, until)) for w in windows}
     counts = Counter(h.property for hits in found.values() for h in hits)
     counts[GUARD_DROP] = len(dropped)
     findings = [_finding(w, hit) for w in windows for hit in found[w.key]] + [
@@ -76,7 +78,7 @@ def build(
         "channels": {
             w.key: {
                 "bot_lines": lines[w.key],
-                "share": room_share(_week(w, until))._asdict(),
+                "share": shares[w.key]._asdict(),
                 "rates": _rates(
                     Counter(h.property for h in found[w.key]), lines[w.key]
                 ),
@@ -85,7 +87,7 @@ def build(
         },
         "rates": _rates(counts, sum(lines.values()), GUARD_DROP),
         "findings": findings,
-        "proposals": [],
+        "proposals": propose(shares),
     }
 
 

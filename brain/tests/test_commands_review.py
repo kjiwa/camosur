@@ -88,3 +88,41 @@ def test_flag_list_shows_each_flags_status_and_property(store):
         "1: #a 2026-12-14 19:05 [owner] -- too terse",
         f"2: #lobby t [check {TALKED_OVER}] -- about",
     ]
+
+
+def seed_move(store, source="review", old=5, new=4, level=4):
+    store.put_channel("efnet", "#lobby", {"joined": True, "chattiness": level})
+    return store.add_knob("efnet", "#lobby", old, new, source, "why")
+
+
+def test_undo_puts_the_channel_back_pins_it_and_marks_the_move(store):
+    seed_move(store)
+
+    got = ask(store, "review undo 1")
+
+    assert got == [
+        '#lobby back to lively and pinned; "channel set #lobby auto" lets it tune again'
+    ]
+    (item,) = store.channel_items()
+    assert (item["chattiness"], item["pinned"]) == (5, True)
+    assert store.knob(1)["undone"] is True
+
+
+def test_undo_of_an_unknown_move_is_an_error(store):
+    assert ask(store, "review undo 7") == ['no move 7; "review" shows the latest run']
+
+
+def test_undo_of_an_owner_move_is_an_error(store):
+    seed_move(store, source="owner")
+
+    assert ask(store, "review undo 1") == [
+        'move 1 was your own "channel set"; set the level you want with "channel set"'
+    ]
+    assert store.channel_items()[0]["chattiness"] == 4
+
+
+def test_undo_twice_is_an_error(store):
+    seed_move(store)
+    ask(store, "review undo 1")
+
+    assert ask(store, "review undo 1") == ["move 1 was already undone"]

@@ -43,7 +43,15 @@ DEFAULT_LINK_TITLES = True
 SLAP_KEYS = frozenset({"trout_chance", "cooldown_seconds"})
 REFLECTION_KEYS = frozenset({"enabled", "at", "lookback_hours", "max_events"})
 REVIEW_KEYS = frozenset(
-    {"checks_per_day", "trust", "max_calls", "requests_per_minute", "bucket"}
+    {
+        "checks_per_day",
+        "trust",
+        "max_calls",
+        "requests_per_minute",
+        "bucket",
+        "chattiness_floor",
+        "chattiness_ceiling",
+    }
 )
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
@@ -201,6 +209,10 @@ class Review:
     requests_per_minute: int = 10
     # The private bucket whose `review/` prefix holds the runs; empty turns the import off.
     bucket: str = ""
+    # The lowest level the review may tune a channel to.
+    chattiness_floor: int = _CHATTINESS_BY_NAME["quiet"]
+    # The highest level the review may tune a channel to.
+    chattiness_ceiling: int = _CHATTINESS_BY_NAME["lively"]
 
 
 def _positive_int(section: dict, key: str, default: int) -> int:
@@ -232,6 +244,10 @@ def _load_review(raw: dict) -> Review:
     bucket = section.get("bucket", Review.bucket)
     if not isinstance(bucket, str):
         raise ValueError("review.bucket must be a string")
+    floor = _review_level(section, "chattiness_floor", Review.chattiness_floor)
+    ceiling = _review_level(section, "chattiness_ceiling", Review.chattiness_ceiling)
+    if floor > ceiling:
+        raise ValueError("review.chattiness_floor must not exceed chattiness_ceiling")
     return Review(
         checks_per_day=checks,
         trust=float(trust),
@@ -240,7 +256,17 @@ def _load_review(raw: dict) -> Review:
             section, "requests_per_minute", Review.requests_per_minute
         ),
         bucket=bucket,
+        chattiness_floor=floor,
+        chattiness_ceiling=ceiling,
     )
+
+
+def _review_level(section: dict, key: str, default: int) -> int:
+    try:
+        return parse_chattiness(section.get(key, default))
+    except ValueError:
+        names = ", ".join(CHATTINESS_NAMES)
+        raise ValueError(f"review.{key} must be one of {names}") from None
 
 
 def _load_chattiness(raw: dict, label: str) -> int | None:

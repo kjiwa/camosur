@@ -1,5 +1,5 @@
 from brain.review import digest
-from brain.review.digest import Item
+from brain.review.digest import Item, Tuned
 from brain.review.properties import ANSWERED_OTHER, LABELS, TALKED_OVER
 
 
@@ -46,3 +46,40 @@ def test_every_line_is_ascii():
     got = lines(channels={"#café": 3})
 
     assert all(line.isascii() for line in got)
+
+
+def moves(count):
+    return [Tuned(f"#c{n}", "lively", "chatty", "r", n) for n in range(1, count + 1)]
+
+
+def slips_of(count):
+    return [Item(TALKED_OVER, "#lobby", f"21:1{n}", 10 + n) for n in range(count)]
+
+
+def test_a_tuned_line_names_the_move_and_the_command_that_reverts_it():
+    got = digest.compose("2026-12-14", 24, {"#lobby": 4}, [], [], moves(1))
+
+    assert got[1] == 'tuned #c1 lively -> chatty: r; "review undo 1" reverts'
+
+
+def test_tuned_lines_beyond_the_budget_fold_into_one_line():
+    got = digest.compose("2026-12-14", 24, {"#lobby": 4}, [], [], moves(3))
+
+    assert len(got) == 3
+    assert got[2] == 'tuned: 2 more channels, "review undo 2" to "review undo 3"'
+
+
+def test_tuned_lines_share_the_budget_with_slips():
+    got = digest.compose("2026-12-14", 24, {"#lobby": 4}, slips_of(3), [], moves(3))
+
+    assert len(got) == 3
+    assert got[1] == 'tuned: 3 channels, "review undo 1" to "review undo 3"'
+    assert got[2] == "slip: 3 saved as cases 10 to 12"
+
+
+def test_one_tuned_line_leaves_one_for_slips():
+    got = digest.compose("2026-12-14", 24, {"#lobby": 4}, slips_of(2), [], moves(1))
+
+    assert len(got) == 3
+    assert got[1].startswith("tuned #c1")
+    assert got[2] == "slip: 2 saved as cases 10 to 11"

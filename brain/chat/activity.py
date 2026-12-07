@@ -161,6 +161,8 @@ class Chat:
 
     def channel_summary(self, item: dict, config: Config | None = None) -> str:
         parts = [f"chattiness {chattiness.label(channel_level(item, config))}"]
+        if item.get("pinned"):
+            parts.append("pinned")
         if "calendars" in item:
             parts.append(f"calendars {','.join(item['calendars']) or 'none'}")
         if item.get("timezone"):

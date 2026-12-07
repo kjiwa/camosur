@@ -7,7 +7,7 @@ from brain import identity, outbox
 from brain.app import App
 from brain.lines import epoch_of, local_time
 from brain.outbox import COMMAND_STEP
-from brain.review import calibrate, digest
+from brain.review import calibrate, digest, thermostat
 from brain.review.digest import Item
 from shared.events import NOTICE
 
@@ -52,6 +52,7 @@ def _import(app: App, document: dict) -> None:
         {c: v["bot_lines"] for c, v in document["channels"].items()},
         slips,
         checks,
+        thermostat.apply(store, app.config, document.get("proposals", ())),
     )
     store.queue_digest(document["run"], lines)
     store.update_runtime(

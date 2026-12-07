@@ -1,5 +1,6 @@
 """answer the review's checks and read its summary"""
 
+from brain.chat import chattiness
 from brain.commands.parse import number
 from brain.commands.registry import CommandError, Context, command
 from brain.review import calibrate
@@ -49,3 +50,31 @@ def _agreement(ctx: Context, flag: dict, owner_verdict: str) -> str:
     ctx.store.add_answer(name, flag["judge_verdict"], owner_verdict)
     rate = calibrate.agreement(name, ctx.store.answers(), ctx.config.review.trust)
     return f"{LABELS[name]}: judge agrees {rate.agree}/{rate.answers}"
+
+
+@command(
+    "review",
+    "undo",
+    "<n>",
+    "revert a move the review made and pin the channel",
+    types=(number,),
+)
+def undo(ctx: Context, move: int) -> list[str]:
+    knob = ctx.store.knob(move)
+    if knob is None:
+        raise CommandError(f'no move {move}; "review" shows the latest run')
+    if knob["source"] != "review":
+        raise CommandError(
+            f'move {move} was your own "channel set"; set the level you want with "channel set"'
+        )
+    if knob["undone"]:
+        raise CommandError(f"move {move} was already undone")
+    network, name = knob["network"], knob["channel"]
+    with ctx.store.transaction():
+        ctx.store.put_channel(network, name, {"chattiness": knob["old"]})
+        ctx.store.pin_channel(network, name, True)
+        ctx.store.undo_knob(move)
+    return [
+        f"{name} back to {chattiness.NAMES[knob['old']]} and pinned; "
+        f'"channel set {name} auto" lets it tune again'
+    ]
