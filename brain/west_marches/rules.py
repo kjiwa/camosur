@@ -338,6 +338,13 @@ def heal(character: Character, amount: int) -> Character:
     return replace(_revived(character), hp=hp)
 
 
+def brought_home(character: Character) -> Character:
+    # SRD 5.1 "Stabilizing a Creature": first aid stabilizes, then 1 hp after 1d4 hours.
+    if character.status not in (DYING, STABLE):
+        return character
+    return replace(_revived(character), hp=1)
+
+
 def death_save(character: Character, rng: Random) -> tuple[Character, DeathSave]:
     if character.status != DYING:
         raise RulesError(f"{character.name} is not dying")

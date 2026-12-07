@@ -1,5 +1,6 @@
 # ruff: noqa: F401, F811
 import contextlib
+from dataclasses import replace
 
 import pytest
 from botocore.exceptions import ClientError
@@ -36,7 +37,7 @@ from brain.tests.west_marches_support import (
 )
 from brain.turn.people import observe
 from brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_session
-from brain.west_marches import expedition, gm, guide
+from brain.west_marches import characters, expedition, gm, guide
 from brain.west_marches.activity import WEST_MARCHES
 from brain.west_marches.characters import Character, build
 from brain.west_marches.store import campaign_store
@@ -319,6 +320,46 @@ def test_tick_ends_a_timed_out_expedition_and_brings_the_party_home(app, here, c
     assert entry["expedition"] == exp.id
 
 
+def test_a_dying_solo_pc_at_timeout_is_ready_for_a_new_expedition(app, here, clock):
+    open_campaign(app.store)
+    away(app.store, clock.now - 3 * HOUR, party=("ada",))
+    gs = campaign_store(app.store)
+    dying = replace(
+        Character.from_item(gs.pc("west", "ada")), hp=0, status=characters.DYING
+    )
+    gs.put_pc("west", "ada", dying.item())
+    WEST_MARCHES.tick(session(app))
+    back = Character.from_item(gs.pc("west", "ada"))
+    again = expedition.propose("0002", "ada", "again", gs.expeditions("west").values())
+    assert expedition.start(again, {"ada": back}, clock.now)[0].status == "active"
+
+
+def test_the_tick_uses_the_campaign_pace(app, here, clock):
+    open_campaign(app.store)
+    exp = away(app.store, clock.now - 5 * HOUR)
+    gs = campaign_store(app.store)
+    gs.set_pace("west", int(48 * HOUR))
+    WEST_MARCHES.tick(session(app))
+    assert gs.expedition("west", exp.id).status == expedition.ACTIVE
+    gs.set_pace("west", int(HOUR))
+    WEST_MARCHES.tick(session(app))
+    assert gs.expedition("west", exp.id).status == expedition.DONE
+
+
+def test_an_idle_expedition_does_not_hold_chat(app, here, clock):
+    open_campaign(app.store)
+    away(app.store, clock.now - HOUR)
+    assert not WEST_MARCHES.holds(session(app))
+
+
+def test_a_recent_party_turn_holds_chat(app, here, clock):
+    open_campaign(app.store)
+    exp = away(app.store, clock.now - HOUR)
+    gs = campaign_store(app.store)
+    assert gs.save_expedition("west", replace(exp, last_turn=clock.now - 60), {})
+    assert WEST_MARCHES.holds(session(app))
+
+
 def test_tick_leaves_a_recent_expedition_alone(app, here, clock):
     open_campaign(app.store)
     exp = away(app.store, clock.now - 2 * HOUR)
@@ -422,7 +463,9 @@ def test_tick_announces_timed_out_expedition(west_marches_app, here, clock, db):
     exp = away(west_marches_app.store, clock.now - 12 * 3600)
     WEST_MARCHES.tick(held(west_marches_app))
     lines = [i["text"] for i in outbox(db)]
-    assert any(exp.id in line and "timed out" in line for line in lines)
+    assert any(
+        line.startswith(f"Expedition {exp.id} went 3h without a turn") for line in lines
+    )
 
 
 def test_tick_replays_unanswered_dnd_commands_after_batch_failure(
@@ -557,7 +600,7 @@ def test_the_timeout_notice_is_queued_without_the_attendance_delay(
     opened.notice = 120.0
     WEST_MARCHES.tick(opened)
     (item,) = outbox(db)
-    assert item["text"].startswith("Expedition 0001 timed out")
+    assert item["text"].startswith("Expedition 0001 went 3h without a turn")
     assert item["text"].endswith("; !dnd status shows how it went.")
     assert outbox_epoch(item["sk"]) - opened.now == pytest.approx(0, abs=1e-3)
 

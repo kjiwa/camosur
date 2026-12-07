@@ -1,8 +1,9 @@
 """West Marches campaigns and their channels"""
 
 import secrets
+from datetime import timedelta
 
-from brain.commands.parse import known_channel, lowered, new_name
+from brain.commands.parse import duration, known_channel, lowered, new_name
 from brain.commands.registry import (
     CommandError,
     CommandRegistry,
@@ -11,7 +12,14 @@ from brain.commands.registry import (
     Reply,
 )
 from brain.transport import fold as casefold
-from brain.west_marches import ACTIVITY, ROUTE, guide, speaking_route, town
+from brain.west_marches import (
+    ACTIVITY,
+    ROUTE,
+    expedition,
+    guide,
+    speaking_route,
+    town,
+)
 from brain.west_marches.store import CampaignStore, campaign_store
 from shared.keys import channel_id, split_id
 
@@ -46,11 +54,16 @@ def _list(ctx: Context) -> list[str]:
     return open_lines + closed_lines
 
 
-def _show(ctx: Context, name: str) -> list[str]:
-    gs = campaign_store(ctx.store)
+def _require_campaign(gs: CampaignStore, name: str) -> dict:
     meta = gs.campaign(name)
     if not meta:
         raise CommandError(f'no campaign "{name}"; "campaign list" shows them')
+    return meta
+
+
+def _show(ctx: Context, name: str) -> list[str]:
+    gs = campaign_store(ctx.store)
+    meta = _require_campaign(gs, name)
     chan = _channel_name(ctx, meta.get("channel", ""))
     pcs = len(gs.campaign_pcs(name))
     exps = len(gs.expeditions(name))
@@ -58,7 +71,8 @@ def _show(ctx: Context, name: str) -> list[str]:
     status = f"closed {meta['closed']}" if meta.get("closed") else "open"
     return [
         f"{name} ({status}): {chan}, town {meta.get('town', 'unknown')}, "
-        f"created {meta.get('created', '?')}",
+        f"created {meta.get('created', '?')}, "
+        f"idle limit {expedition.idle_text(expedition.idle_limit(meta))}",
         f"characters: {pcs}, expeditions: {exps}, journal entries: {journal}",
     ]
 
@@ -112,6 +126,19 @@ def _create(ctx: Context, name: str, channel: dict) -> Reply:
     )
 
 
+def _pace(ctx: Context, name: str, limit: timedelta) -> list[str]:
+    gs = campaign_store(ctx.store)
+    _require_campaign(gs, name)
+    seconds = int(limit.total_seconds())
+    if not seconds:
+        raise CommandError("the idle limit must be more than zero")
+    gs.set_pace(name, seconds)
+    return [
+        f"campaign {name}: an expedition ends after "
+        f"{expedition.idle_text(seconds)} without a turn"
+    ]
+
+
 def _close(ctx: Context, name: str) -> list[str]:
     gs = campaign_store(ctx.store)
     channel = next(
@@ -132,9 +159,7 @@ def _close(ctx: Context, name: str) -> list[str]:
 
 def _delete(ctx: Context, name: str) -> list[str]:
     gs = campaign_store(ctx.store)
-    meta = gs.campaign(name)
-    if not meta:
-        raise CommandError(f'no campaign "{name}"; "campaign list" shows them')
+    meta = _require_campaign(gs, name)
     if not meta.get("closed"):
         raise CommandError(
             f'campaign "{name}" is still open; run "campaign close {name}" first'
@@ -163,6 +188,13 @@ def register(registry: CommandRegistry) -> None:
         "open a campaign on a channel",
         types=(new_name, known_channel),
     )(_create)
+    registry.command(
+        "campaign",
+        "pace",
+        "<name> <duration>",
+        "set how long an expedition may go without a turn",
+        types=(lowered, duration),
+    )(_pace)
     registry.command(
         "campaign", "close", "<name>", "close and free the channel", types=(lowered,)
     )(_close)

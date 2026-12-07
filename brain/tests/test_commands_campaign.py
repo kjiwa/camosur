@@ -6,6 +6,7 @@ from brain.tests.commands_support import (
     LOCAL,
     ask,
 )
+from brain.west_marches.commands import run_dnd
 from brain.west_marches.store import campaign_store
 
 
@@ -73,3 +74,42 @@ def test_campaign_create_stores_a_seed_and_names_the_town(store):
     assert reply == (
         f"created campaign marches on #west, town {meta['town']}; announced in #west"
     )
+
+
+def create(store):
+    ask(store, "channel join #west")
+    ask(store, "campaign create marches #west")
+
+
+def test_campaign_pace_sets_the_idle_limit(store):
+    create(store)
+    assert ask(store, "campaign show marches")[0].endswith(", idle limit 3h")
+    assert ask(store, "campaign pace marches 48h") == [
+        "campaign marches: an expedition ends after 48h without a turn"
+    ]
+    assert campaign_store(store).campaign("marches")["idle_s"] == 48 * 3600
+    assert ask(store, "campaign show marches")[0].endswith(", idle limit 48h")
+    ask(store, "campaign pace marches 90m")
+    assert ask(store, "campaign show marches")[0].endswith(", idle limit 90m")
+    assert ask(store, "campaign pace nope 1h") == [
+        'no campaign "nope"; "campaign list" shows them'
+    ]
+
+
+def test_campaign_pace_is_owner_only(store):
+    create(store)
+    (refused,) = ask(store, "campaign pace marches 48h", sender="bob")
+    assert refused.startswith('no command "campaign"')
+    in_channel = run_dnd(
+        store, CONFIG, LOCAL, "campaign pace marches 48h", sender="bob"
+    )
+    assert not in_channel.ok
+    assert "idle_s" not in campaign_store(store).campaign("marches")
+
+
+def test_campaign_pace_refuses_zero(store):
+    create(store)
+    assert ask(store, "campaign pace marches 0h") == [
+        "the idle limit must be more than zero"
+    ]
+    assert "idle_s" not in campaign_store(store).campaign("marches")

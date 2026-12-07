@@ -106,12 +106,30 @@ def test_end_only_an_active_expedition():
         expedition.end(proposed("ada"), NOW)
 
 
-def test_timed_out_at_exactly_three_hours():
+def test_an_expedition_ends_after_the_idle_limit_without_a_turn():
     exp, _ = active("ada")
-    assert not expedition.timed_out(exp, NOW + 3 * HOUR - 1)
-    assert expedition.timed_out(exp, NOW + 3 * HOUR)
-    assert not expedition.timed_out(proposed("ada"), NOW + 99 * HOUR)
-    assert not expedition.timed_out(expedition.end(exp, NOW), NOW + 99 * HOUR)
+    idle = expedition.DEFAULT_IDLE_S
+    assert idle == 3 * HOUR
+    assert not expedition.timed_out(exp, NOW + idle - 1, idle)
+    assert expedition.timed_out(exp, NOW + idle, idle)
+    assert not expedition.timed_out(proposed("ada"), NOW + 99 * HOUR, idle)
+    assert not expedition.timed_out(expedition.end(exp, NOW), NOW + 99 * HOUR, idle)
+
+
+def test_a_party_turn_resets_the_idle_clock():
+    exp, _ = active("ada", now=NOW - 5 * HOUR)
+    exp = replace(exp, last_turn=NOW - HOUR)
+    assert not expedition.timed_out(exp, NOW, 3 * HOUR)
+    assert expedition.timed_out(exp, NOW + 2 * HOUR, 3 * HOUR)
+
+
+def test_an_expedition_stored_by_0_14_loads():
+    exp, _ = active("ada")
+    item = exp.item()
+    del item["last_turn"]
+    loaded = expedition.Expedition.from_item(item)
+    assert loaded.last_turn is None
+    assert expedition.idle_since(loaded) == NOW
 
 
 def test_log_is_capped_at_sixty_keeping_the_newest():
@@ -141,6 +159,29 @@ def test_returned_gives_the_dead_no_xp_and_needs_a_finished_expedition():
     assert back["bo"].xp == 0
     assert back["bo"].expedition is None
     assert back["ada"].xp == 100
+
+
+def came_home(status, **changes):
+    exp, pcs = active("ada")
+    pcs["ada"] = replace(pcs["ada"], status=status, **changes)
+    return expedition.returned(srd, expedition.end(exp, NOW), pcs)["ada"]
+
+
+def test_a_dying_character_brought_home_wakes_with_1_hp():
+    back = came_home(characters.DYING, hp=0, death_successes=1, death_failures=2)
+    assert (back.status, back.hp) == (characters.ALIVE, 1)
+    assert (back.death_successes, back.death_failures) == (0, 0)
+
+
+def test_a_stable_character_brought_home_wakes_with_1_hp():
+    back = came_home(characters.STABLE, hp=0, death_successes=3)
+    assert (back.status, back.hp) == (characters.ALIVE, 1)
+    assert back.death_successes == 0
+
+
+def test_the_dead_stay_dead_at_home():
+    back = came_home(characters.DEAD, hp=0)
+    assert (back.status, back.hp) == (characters.DEAD, 0)
 
 
 def test_returned_weighs_a_hireling_as_half_a_share_and_gives_it_no_xp():

@@ -624,14 +624,14 @@ def test_coming_home_pays_only_a_finished_contract(store, clock, done):
     assert list(stored(store).hirelings) == ["hire:1"]
 
 
-def test_a_dying_member_carried_home_stays_dying(store, clock):
+def test_a_dying_member_carried_home_wakes_with_1_hp(store, clock):
     afield(store, clock, party=("ada", "bob"))
     change(store, "bob", hp=0, status="dying")
 
     play(store, "ada", "flee")
 
     bob = sheet(store, "bob")
-    assert (bob.status, bob.hp, bob.expedition) == ("dying", 0, None)
+    assert (bob.status, bob.hp, bob.expedition) == ("alive", 1, None)
 
 
 def hurt(store, handle="ada", **changes):
@@ -746,3 +746,12 @@ def test_forgetting_a_player_scrubs_their_camp_mark(store, clock):
     campaign_store(store).forget_player("ada")
 
     assert stored(store).camped == ()
+
+
+def test_a_command_turn_stamps_last_turn_and_a_refusal_does_not(store, clock):
+    afield(store, clock)
+
+    assert not play(store, "ada", "death save").ok
+    assert stored(store).last_turn is None
+    assert play(store, "ada", "short rest").ok
+    assert stored(store).last_turn == LOCAL.timestamp()

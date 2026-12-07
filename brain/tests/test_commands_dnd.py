@@ -9,7 +9,7 @@ from brain.llm import OFFLINE
 from brain.tests.commands_support import CONFIG, LOCAL, ask
 from brain.tests.west_marches_support import CAMPAIGN, SRD, discover_hex, open_campaign
 from brain.west_marches import expedition, guide, hexmap, journal, sites
-from brain.west_marches.characters import Character
+from brain.west_marches.characters import ALIVE, DYING, Character
 from brain.west_marches.commands import (
     DND_REGISTRY,
     GUEST,
@@ -411,6 +411,21 @@ def test_the_last_member_leaving_brings_the_expedition_home(store):
     assert (sheet(store, "ada").expedition, sheet(store, "ada").xp) == (None, 0)
     (entry,) = campaign_store(store).journal(CAMPAIGN, 5)
     assert entry["author"] == "camosur"
+
+
+@pytest.mark.parametrize("party", [("ada",), ("ada", "bob")])
+def test_a_dying_member_who_leaves_wakes_with_1_hp(store, party):
+    started(store, *party)
+    campaign_store(store).save_expedition(
+        CAMPAIGN,
+        campaign_store(store).expedition(CAMPAIGN, "0001"),
+        {"ada": replace(sheet(store, "ada"), status=DYING, hp=0)},
+    )
+
+    as_(store, "ada", "expedition leave")
+
+    ada = sheet(store, "ada")
+    assert (ada.status, ada.hp, ada.expedition) == (ALIVE, 1, None)
 
 
 def test_end_brings_the_party_home_by_any_member(store):

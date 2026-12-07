@@ -65,6 +65,10 @@ class CampaignStore(Base):
             self.db.update(pk, "META", {"campaign": name})
         return True
 
+    def set_pace(self, name: str, seconds: int) -> None:
+        """Sets how long the campaign's expedition may go without a turn."""
+        self.db.update(campaign_pk(name), "META", {"idle_s": seconds})
+
     def close_campaign(self, name: str, channel: str, closed: str) -> bool:
         """Marks the campaign closed and frees its channel; False if it is not open there."""
         with self.db.transaction():
