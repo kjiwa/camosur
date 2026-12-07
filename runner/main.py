@@ -4,7 +4,7 @@ Usage:
   camosur init [--dir .] [--force]
   camosur check [--config camosur.toml]
   camosur review --db PATH --out DIR|s3://BUCKET/PREFIX [--since 24h] [--samples 3] [--config camosur.toml]
-  camosur run [url ...] [--config camosur.toml] [--persona PATH] [--model PROVIDER:MODEL] [--nick NICK] [--fingerprint SHA256] [--only relay|brain] [--db camosur.db]
+  camosur run [network ...] [--config camosur.toml] [--persona PATH] [--model PROVIDER:MODEL] [--nick NICK] [--fingerprint SHA256] [--only relay|brain] [--db camosur.db]
 Logs carry counts and states, never message text or masks.
 """
 
@@ -19,6 +19,7 @@ import sqlite3
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from brain import activities, identity, llm, worker
@@ -28,6 +29,7 @@ from brain.review import artifact, judge
 from brain.review.load import open_db, parse_since, read
 from brain.store import Store as BrainStore
 from brain.web.protocol import STATUS_OBJECT
+from relay.config import Config as RelayConfig
 from relay.store import Store as RelayStore
 from relay.supervisor import Relay
 from runner import web
@@ -42,7 +44,7 @@ from runner.config import (
     seed_startup,
 )
 from runner.maps import map_publisher
-from runner.report import render
+from runner.report import banner, render
 from runner.review import (
     review_answer_dropper,
     review_answers,
@@ -57,6 +59,7 @@ from shared.config import ConfigError
 from shared.sqlite import Db
 
 SIDES = ("relay", "brain")
+LOG = logging.getLogger("brain")
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
@@ -99,7 +102,10 @@ def parse(argv: list[str]) -> argparse.Namespace:
 
     run_parser = commands.add_parser("run", help="run the relay, the brain or both")
     run_parser.add_argument(
-        "urls", nargs="*", help="IRC URL(s), e.g. ircs://host/#channel"
+        "urls",
+        nargs="*",
+        metavar="network",
+        help="a host (TLS, port 6697) or ircs://host/#channel, irc://host:port/#channel",
     )
     run_parser.add_argument("--config", default=None, help="camosur.toml or .json")
     run_parser.add_argument("--persona", default=None, help="path to persona.toml")
@@ -115,7 +121,10 @@ def parse(argv: list[str]) -> argparse.Namespace:
 
 
 def chat_model(config: BrainConfig) -> llm.ChatModel:
-    """Uses the Converse proxy Lambda when configured, else Pydantic AI."""
+    """No model when offline, else the Converse proxy Lambda when configured, else
+    Pydantic AI."""
+    if config.offline:
+        return llm.OfflineChatModel()
     if not config.aws.converse_function:
         return llm.PydanticAIChatModel(bedrock_region=config.aws.region)
     import boto3
@@ -249,10 +258,8 @@ def load_relay(
     return Relay(spec.relay, RelayStore(db), site_up, written=wake.set), shipper
 
 
-def ensure_claim_code(
-    store: BrainStore, config: BrainConfig, stream=None
-) -> str | None:
-    """Generates and prints a one-time claim code when no owner masks or accounts exist."""
+def ensure_claim_code(store: BrainStore, config: BrainConfig) -> str | None:
+    """A new one-time claim code when no owner masks or accounts exist."""
     runtime = store.runtime()
     if any(
         owner.masks or owner.accounts
@@ -262,15 +269,27 @@ def ensure_claim_code(
         return None
     code, code_hash = identity.generate_claim_code()
     store.update_runtime({"claim_hash": code_hash})
-    out = sys.stderr if stream is None else stream
-    nicks = config.nicks_for(config.default_network)
-    nick = nicks[0] if nicks else "camosur"
-    print(
-        f"No owner configured. Claim ownership by sending a private message:\n"
-        f"  /msg {nick} claim {code}",
-        file=out,
-    )
     return code
+
+
+def serve_pages(
+    config: BrainConfig, store: BrainStore
+) -> tuple[BrainConfig, web.PagesServer | None]:
+    """The pages server, and the config marked when it should run and cannot."""
+    server = web.start(config, store)
+    return replace(config, pages_down=web.serves(config) and server is None), server
+
+
+def announce(relay: RelayConfig, config: BrainConfig, store: BrainStore) -> None:
+    channels: dict[str, list[str]] = {}
+    for item in store.joined_items(config.networks):
+        channels.setdefault(item["network"], []).append(item["name"])
+    claim = ensure_claim_code(store, config)
+    width = shutil.get_terminal_size().columns
+    text = banner(relay, config, channels, claim, width)
+    print(text, file=sys.stderr, flush=True)
+    if config.offline:
+        LOG.info("model=none: no language model is configured, running offline")
 
 
 def config_path(explicit: str | None) -> str | None:
@@ -281,7 +300,13 @@ def config_path(explicit: str | None) -> str | None:
 
 
 def resolve_spec(options: argparse.Namespace) -> RunSpec:
-    overrides = Options(options.persona, options.model, options.nick, options.db)
+    overrides = Options(
+        options.persona,
+        options.model,
+        options.nick,
+        options.db,
+        relay_only=options.only == "relay",
+    )
     if options.urls:
         return from_urls(options.urls, overrides, options.fingerprint)
     path = config_path(options.config)
@@ -341,10 +366,10 @@ async def serve(options: argparse.Namespace) -> int:
         relay, shipper = load_relay(spec, db, wake)
         shippers.append(shipper)
     if options.only != "relay":
-        app, shipper = load_app(spec.brain, db, persona_path=spec.persona_path)
+        config, pages = serve_pages(spec.brain, BrainStore(db))
+        app, shipper = load_app(config, db, persona_path=spec.persona_path)
         shippers.append(shipper)
-        ensure_claim_code(BrainStore(db), spec.brain)
-        pages = web.start(spec.brain, BrainStore(db))
+        announce(spec.relay, config, BrainStore(db))
     stop = relay.stop if relay else asyncio.Event()
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGTERM, signal.SIGINT):

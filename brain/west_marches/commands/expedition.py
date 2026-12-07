@@ -263,6 +263,7 @@ def start(ctx: Context, n: int | None = None) -> Reply:
                     meta.get("town", "town"),
                     _party_names(gs, campaign, active),
                     guide.target_line(gs, campaign, active),
+                    ctx.config.offline,
                 ),
                 activity=ACTIVITY,
             ),

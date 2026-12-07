@@ -79,8 +79,9 @@ tls = true
 #accounts = []
 
 # Models, as "provider:model" or a table. Without banter, one is detected from
-# ANTHROPIC_API_KEY, OPENAI_API_KEY, Ollama or AWS. guard, reflection and west_marches use
-# banter's model unless set; review runs only when set.
+# ANTHROPIC_API_KEY, OPENAI_API_KEY, Ollama or AWS; with no routes and none found, the bot
+# runs offline. guard, reflection and west_marches use banter's model unless set; review
+# runs only when set.
 #[routes]
 #banter = "anthropic:claude-haiku-4-5"
 #guard = "anthropic:claude-haiku-4-5"

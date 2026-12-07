@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from brain import pricing
 from brain.calendar import parse_calendars
+from brain.llm import OFFLINE
 from shared.config import s3_target
 from shared.keys import check_network
 from shared.version import package_version
@@ -87,6 +88,8 @@ def _load_route(name: str, raw: str | dict) -> Route:
     if max_context is not None and max_context <= 0:
         raise ValueError(f"route {name} max_context_tokens must be a positive integer")
     prices = (entry.get("input_usd_per_mtok"), entry.get("output_usd_per_mtok"))
+    if model_id == OFFLINE:
+        prices = (0.0, 0.0)
     if None in prices:
         resolved = pricing.prices_for(model_id)
         if resolved is None:
@@ -366,6 +369,14 @@ class Config:
     default_chattiness: int = DEFAULT_CHATTINESS
     link_titles: bool = DEFAULT_LINK_TITLES
     calendars: tuple[str, ...] = ()
+    # Set by the run when `[pages] listen` cannot be bound: no link may point there.
+    pages_down: bool = False
+
+    @property
+    def offline(self) -> bool:
+        """True without a language model."""
+        banter = self.routes.get("banter")
+        return banter is not None and banter.model_id == OFFLINE
 
     @property
     def zone(self) -> ZoneInfo:

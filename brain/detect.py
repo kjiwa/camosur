@@ -7,8 +7,10 @@ import os
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
+from importlib.util import find_spec
 from typing import NamedTuple
 
+from brain.llm import split_model
 from shared.config import ConfigError
 
 DEFAULT_ANTHROPIC_MODEL = "anthropic:claude-haiku-4-5"
@@ -17,6 +19,18 @@ DEFAULT_BEDROCK_MODEL = "us.amazon.nova-pro-v1:0"
 DEFAULT_BEDROCK_GUARD_MODEL = "us.amazon.nova-lite-v1:0"
 DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
 OLLAMA_CONTEXT_TOKENS = 8192
+NO_PROVIDER = (
+    "no LLM provider found; set ANTHROPIC_API_KEY, set OPENAI_API_KEY, "
+    "start Ollama on port 11434, configure AWS credentials, or pass --model PROVIDER:MODEL"
+)
+# The camosur extra each provider needs, and the client library it brings.
+EXTRAS = {
+    "anthropic": ("anthropic", "anthropic"),
+    "openai": ("openai", "openai"),
+    "openai-chat": ("openai", "openai"),
+    "ollama": ("openai", "openai"),
+    "bedrock": ("bedrock", "boto3"),
+}
 
 
 class Detected(NamedTuple):
@@ -90,12 +104,23 @@ def probe_aws(env: Mapping[str, str] | None = None) -> str | None:
     return aws_region(env) or None
 
 
+def require_extra(model_id: str) -> None:
+    """Raises `ConfigError` when `model_id`'s provider is not installed."""
+    needed = EXTRAS.get(split_model(model_id)[0])
+    if needed is None:
+        return
+    extra, library = needed
+    if find_spec("pydantic_ai") is None or find_spec(library) is None:
+        raise ConfigError(f"{model_id} needs: pip install 'camosur[{extra}]'")
+
+
 def detect_routes(
     env: Mapping[str, str] | None = None,
     ollama_probe: Callable[[str], list[str] | None] | None = None,
     aws_probe: Callable[[Mapping[str, str]], str | None] | None = None,
-) -> Detected:
-    """Detects a working LLM provider in order: Anthropic, OpenAI, Ollama, AWS Bedrock."""
+) -> Detected | None:
+    """Detects a working LLM provider in order: Anthropic, OpenAI, Ollama, AWS Bedrock;
+    None when there is none."""
     source = os.environ if env is None else env
     if source.get("ANTHROPIC_API_KEY", "").strip():
         return Detected("anthropic", {"banter": DEFAULT_ANTHROPIC_MODEL})
@@ -123,7 +148,4 @@ def detect_routes(
             {"banter": DEFAULT_BEDROCK_MODEL, "guard": DEFAULT_BEDROCK_GUARD_MODEL},
         )
 
-    raise ConfigError(
-        "no LLM provider found; set ANTHROPIC_API_KEY, set OPENAI_API_KEY, "
-        "start Ollama on port 11434, configure AWS credentials, or pass --model PROVIDER:MODEL"
-    )
+    return None

@@ -238,10 +238,15 @@ class PagesServer(ThreadingHTTPServer):
         self.thread.join()
 
 
+def serves(config: Config) -> bool:
+    """True when the pages are this process's to serve: `out` is a directory."""
+    return bool(config.out) and not s3_target(config.out)
+
+
 def start(config: Config, store: Store) -> PagesServer | None:
     """The pages served on `[pages] listen`; None without a directory `out`, or when the
     address cannot be bound, which the bot runs on without."""
-    if not config.out or s3_target(config.out):
+    if not serves(config):
         return None
     listen = config.pages.listen
     host, _, port = listen.rpartition(":")
@@ -259,5 +264,5 @@ def start(config: Config, store: Store) -> PagesServer | None:
         )
         return None
     server.thread.start()
-    LOG.info("pages served on %s", listen)
+    LOG.debug("pages served on %s", listen)
     return server

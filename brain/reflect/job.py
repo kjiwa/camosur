@@ -52,6 +52,10 @@ def all_pks(app: App) -> list[str]:
 
 def reflect_pk(app: App, pk: str) -> None:
     fresh = unreflected(app, pk)
+    if app.config.offline:
+        # Not marked reflected: a run with a model reads what is still in the lookback.
+        log(pk, len(fresh), "skipped=offline")
+        return
     chat = chat_lines(app, pk, fresh)
     network = split_pk(pk)[0]
     active = app.store.active_nick(network)

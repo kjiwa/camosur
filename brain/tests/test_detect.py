@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from brain import detect
+from shared.config import ConfigError
 
 
 def test_detect_prefers_anthropic_then_openai_then_ollama_then_aws():
@@ -47,16 +48,26 @@ def test_detect_ollama_with_no_models_gives_fix_it_error():
         )
 
 
-def test_detect_nothing_available_lists_options():
-    with pytest.raises(ValueError) as exc:
-        detect.detect_routes(
-            env={}, ollama_probe=lambda h: None, aws_probe=lambda e: None
-        )
-    msg = str(exc.value)
-    assert "ANTHROPIC_API_KEY" in msg
-    assert "OPENAI_API_KEY" in msg
-    assert "Ollama" in msg
-    assert "--model" in msg
+def test_detect_nothing_available_finds_none():
+    got = detect.detect_routes(
+        env={}, ollama_probe=lambda h: None, aws_probe=lambda e: None
+    )
+    assert got is None
+
+
+@pytest.mark.parametrize(
+    ("model", "extra"),
+    [
+        ("anthropic:claude-haiku-4-5", "anthropic"),
+        ("openai:gpt-4o-mini", "openai"),
+        ("ollama:llama3.2", "openai"),
+        ("us.amazon.nova-pro-v1:0", "bedrock"),
+    ],
+)
+def test_a_provider_without_its_extra_names_the_install(model, extra, monkeypatch):
+    monkeypatch.setattr(detect, "find_spec", lambda name: None)
+    with pytest.raises(ConfigError, match=rf"pip install 'camosur\[{extra}\]'"):
+        detect.require_extra(model)
 
 
 def test_ollama_host_and_base_url():

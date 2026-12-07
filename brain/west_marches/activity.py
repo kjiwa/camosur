@@ -79,7 +79,12 @@ def _tell_senders(
             session.target,
             [
                 f"{nick}: {refusal(h)}",
-                guide.next_step(session.store, campaign, _sender_handle(session, h)),
+                guide.next_step(
+                    session.store,
+                    campaign,
+                    _sender_handle(session, h),
+                    session.app.config.offline,
+                ),
             ],
             step,
         )

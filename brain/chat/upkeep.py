@@ -22,7 +22,7 @@ def tick(session: Session) -> None:
 
 def serve_pending(session: Session) -> None:
     decision = decide(situate(session, []), TICK)
-    if not decision:
+    if not decision or decision.action == "offline":
         return
     if decision.action == "backlog":
         _answer_backlog(session)

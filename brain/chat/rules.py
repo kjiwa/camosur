@@ -14,6 +14,7 @@ from brain.lines import OTHER, ROOM
 
 @dataclass(frozen=True)
 class Situation:
+    offline: bool
     here: bool
     addressed: int
     owed: bool
@@ -46,6 +47,11 @@ class Rule:
 
 
 TURN = (
+    Rule(
+        "offline",
+        "there is no language model: whoever addresses camosur is told so once a run, and it says nothing else",
+        lambda s: s.offline,
+    ),
     Rule(
         "away",
         "away, with nothing addressed to camosur, a hard budget or no window to arrive in",
@@ -95,6 +101,11 @@ TURN = (
 )
 
 TICK = (
+    Rule(
+        "offline",
+        "there is no language model: nothing to say unprompted",
+        lambda s: s.offline,
+    ),
     Rule("backlog", "lines are owed to camosur: answer them", lambda s: s.owed),
     Rule(
         "catchup",

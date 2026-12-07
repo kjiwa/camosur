@@ -1,16 +1,20 @@
-"""What `camosur check` prints: every setting as resolved, derived values included."""
+"""What the CLI prints about a configuration: `camosur check`'s every resolved setting,
+and the few lines `camosur run` opens with."""
 
 import textwrap
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 
-from brain.config import CHATTINESS_NAMES, ROUTE_SHAPES, Route
+from brain.config import CHATTINESS_NAMES, ROUTE_SHAPES, Config, Route
 from relay.config import FAMILIES, NetworkConfig
+from relay.config import Config as RelayConfig
 from runner.config import RunSpec
 from shared.config import s3_target
 
 INDENT = "    "
 MIN_WIDTH = 20
 FAMILY_NAMES = {value: name for name, value in FAMILIES.items()}
+
+OFFLINE_MODEL = "none: no language model is configured (offline)"
 
 Section = tuple[str, dict[str, object]]
 
@@ -70,7 +74,10 @@ def _settings(spec: RunSpec) -> Iterator[Section]:
     made = "" if s3_target(brain.out) else "made in the db"
     yield "pages", {**vars(brain.pages), "key": brain.pages.key or made}
     yield "owner", {"handle": brain.owner_handle}
-    yield "routes", {name: _route(brain.routes.get(name)) for name in ROUTE_SHAPES}
+    if brain.offline:
+        yield "routes", {"banter": OFFLINE_MODEL}
+    else:
+        yield "routes", {name: _route(brain.routes.get(name)) for name in ROUTE_SHAPES}
     yield "budget", vars(brain.budget)
     yield "catchup", vars(brain.catchup)
     yield "slap", vars(brain.slap)
@@ -137,3 +144,42 @@ def render(spec: RunSpec, source: str, width: int) -> str:
         *(_network(spec, name) for name in spec.relay.networks),
     ]
     return "\n".join(line for s in sections for line in _lines(s, width))
+
+
+def _status_address(config: Config, nick: str) -> str:
+    if config.pages_down:
+        return (
+            f"unavailable, cannot listen on {config.pages.listen}; set [pages] listen"
+        )
+    return f"{config.pages.url}/status (sign in: /msg {nick} status)"
+
+
+def banner(
+    relay: RelayConfig,
+    config: Config,
+    channels: Mapping[str, Sequence[str]],
+    claim: str | None,
+    width: int,
+) -> str:
+    """What is running: `channels` are the joined ones per network, `claim` the one-time
+    code of a bot nobody owns yet."""
+    nick = config.nicks_for(config.default_network)[0]
+    lines = _wrap(f"camosur {config.version}", width)
+    for network in config.networks:
+        joined = channels.get(network)
+        own = config.nicks_for(network)[0]
+        none = f"none; once yours: /msg {own} channel join #name"
+        net = relay.networks[network]
+        rows = {
+            "network": f"{network} ({_server(net, net.servers[0])})",
+            "nick": own,
+            "channels": joined or none,
+        }
+        lines += _lines(("", rows), width)
+    model = OFFLINE_MODEL if config.offline else config.routes["banter"].model_id
+    rows = {"model": model, "status": _status_address(config, nick)}
+    lines += _lines(("", rows), width)
+    if claim is None:
+        return "\n".join([*lines, *_wrap("owner = already set", width)])
+    lines += _wrap("No owner yet. To claim the bot, send:", width)
+    return "\n".join([*lines, f"  /msg {nick} claim {claim}"])

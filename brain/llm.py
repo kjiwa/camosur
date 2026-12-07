@@ -1,4 +1,5 @@
-"""Model port and adapters: Converse proxy (prod) and Pydantic AI (multi-provider).
+"""Model port and adapters: Converse proxy (prod), Pydantic AI (multi-provider) and
+offline (no model).
 
 `pydantic_ai` is imported lazily so production deployments without it can still run
 `ConverseChatModel` over `ProxyClient`.
@@ -16,6 +17,8 @@ if TYPE_CHECKING:
 
 LOG = logging.getLogger(__name__)
 TEMPERATURE = 0.8
+# The model id of a run with no language model.
+OFFLINE = "offline"
 REASONING = re.compile(r"<thinking>.*?(?:</thinking>|\Z)", re.DOTALL | re.IGNORECASE)
 FILTERED_STOPS = frozenset({"content_filtered", "guardrail_intervened"})
 KNOWN_PROVIDERS = frozenset(
@@ -145,6 +148,21 @@ def converse(
 def _code(error: Exception) -> str:
     code = getattr(error, "response", {}).get("Error", {}).get("Code")
     return f" code={code}" if code else ""
+
+
+class OfflineChatModel:
+    """Answers every call with nothing. Callers check `Config.offline` first; this is what
+    one that did not gets: no line, no verdict of yes and no spend."""
+
+    def complete(
+        self,
+        route: Route,
+        system: str,
+        messages: Sequence[Turn | dict],
+        temperature: float = TEMPERATURE,
+        tools: Sequence[ToolSpec] | None = None,
+    ) -> Reply:
+        return Reply(text="", input_tokens=0, output_tokens=0, stop=OFFLINE)
 
 
 class ConverseChatModel:

@@ -1,4 +1,7 @@
 import xml.etree.ElementTree as ET
+from math import sqrt
+
+import pytest
 
 from brain.west_marches import mapsvg, sites
 from brain.west_marches.hexmap import FEATURES, TERRAIN
@@ -105,3 +108,49 @@ def test_attribute_values_with_quotes_stay_well_formed():
     town = """The "Gilded" Wren's Rest"""
     root = ET.fromstring(mapsvg.render({}, None, town))
     assert root.get("aria-label") == f"Hex map of {town}"
+
+
+def _texts(svg):
+    return list(ET.fromstring(svg).iter(f"{SVG}text"))
+
+
+@pytest.mark.parametrize(
+    "town",
+    ["Ashford", "Greyhollow", "Lower Wickering-upon-the-Marsh", "Q" * 48],
+)
+def test_the_town_label_holds_the_whole_name(town):
+    svg = mapsvg.render({}, (0, 0), town)
+    label = ET.fromstring(svg).find(f".//{SVG}text[@class='town-name']")
+    shown = "".join(label.itertext())
+    assert shown.replace(" ", "") == town.replace(" ", "")
+
+
+def test_the_party_marker_in_town_stands_beside_the_house():
+    root = ET.fromstring(mapsvg.render({}, (0, 0), "Ashford"))
+    marker = root.find(f".//{SVG}g[@class='party-marker']/{SVG}circle")
+    house = root.find(f".//{SVG}use[@href='#map-town-house']")
+    roof = root.find(f".//{SVG}g[@id='map-town-house']/{SVG}polygon")
+    half = max(abs(float(x)) for x in roof.get("points").split()[::2])
+    left = float(marker.get("cx")) - float(marker.get("r"))
+    assert left >= float(house.get("x")) + half
+
+
+def test_no_map_text_straddles_user_space_zero():
+    """Chrome reports a box for such text, which reads as an overflow."""
+    hexes = {(1, 0): {"terrain": "F", "feature": "cave", "stage": 0}}
+    for text in _texts(mapsvg.render(hexes, (1, 0), "Ashford")):
+        assert float(text.get("x", "0")) > mapsvg.ORIGIN / 2
+
+
+@pytest.mark.parametrize(
+    "town", ["Ashford", "Greyhollow", "Lower Wickering-upon-the-Marsh", "Q" * 48]
+)
+def test_the_town_label_stays_inside_its_hex(town):
+    """The hexes drawn after the town's would cover whatever spills out of it."""
+    root = ET.fromstring(mapsvg.render({}, None, town))
+    rect = root.find(f".//{SVG}rect[@class='town-name-box']")
+    x, y, width, height = (float(rect.get(k)) for k in ("x", "y", "width", "height"))
+    below = y + height - mapsvg.ORIGIN
+    half = sqrt(3) * (mapsvg.HEX_RADIUS - below)
+    assert x >= mapsvg.ORIGIN - half - 0.1
+    assert x + width <= mapsvg.ORIGIN + half + 0.1

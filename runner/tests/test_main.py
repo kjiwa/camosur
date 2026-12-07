@@ -186,7 +186,7 @@ def aws_config(**settings):
         "log_group": "",
         **settings,
     }
-    return SimpleNamespace(aws=SimpleNamespace(**aws), out="")
+    return SimpleNamespace(aws=SimpleNamespace(**aws), out="", offline=False)
 
 
 def test_chat_model_uses_pydantic_ai_without_a_function():

@@ -243,6 +243,9 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
     board_for_play, auto_calls = _auto_death_saves(at)
     board_for_play, moves = _auto_move(board_for_play, playable)
     auto_calls = [*auto_calls, *moves]
+    if session.app.config.offline:
+        played = Played("", board_for_play, tuple(auto_calls), 0, False)
+        return _play_by_code(session, at, played, playable, step)
     talk = _talk(session, exp, heard[-1].event)
     system, messages = context.build(
         session.app.persona,
@@ -293,6 +296,37 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
     return step
 
 
+def _play_by_code(
+    session: Session,
+    before: Table,
+    played: Played,
+    heard: list[Heard],
+    step: int,
+) -> int:
+    """A turn without a language model: the results code already rolled, a word to
+    anyone whose action it cannot play, and the `Next:` line."""
+    result = _settle(session, played)
+    ledger = _ledger(played.calls) if result == "ok" else []
+    step = post.queue(session, session.target, ledger, step)
+    mark_answered(session, sk_of(heard[-1].event))
+    if not ledger or _unplayed(before, played.calls, heard):
+        step = post.say(session, session.target, [guide.travel_only()], step)
+    LOG.info(
+        "west_marches turn rounds=0 tools=%d lines=%d result=offline",
+        len(played.calls),
+        len(ledger),
+    )
+    return _close(session, before.campaign, heard[-1].who.handle, step)
+
+
+def _unplayed(before: Table, calls: tuple[Call, ...], heard: list[Heard]) -> bool:
+    """True when a line asked for more than a death save or a move."""
+    saved = {c.args["pc"] for c in calls if c.name == "death_save" and c.ok}
+    return any(
+        h.who.handle not in saved and _travel_order(before, h) is None for h in heard
+    )
+
+
 def _busy(session: Session, heard: list[Heard], step: int) -> int:
     """Nothing was saved, so the party is told to send the action again; the lines are
     answered, or the next tick would replay them as one stale batch."""
@@ -305,7 +339,7 @@ def _busy(session: Session, heard: list[Heard], step: int) -> int:
 def _close(session: Session, campaign: str, handle: str, step: int) -> int:
     """The `Next:` line, written by code from the stored state; it never meets the model
     or the guard."""
-    line = guide.next_step(session.store, campaign, handle)
+    line = guide.next_step(session.store, campaign, handle, session.app.config.offline)
     return post.say(session, session.target, [line], step)
 
 
@@ -373,6 +407,8 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
     meta = gs.campaign(campaign) if campaign else {}
     if not campaign or speaking_route(session.app.config) is None:
         return step
+    if session.app.config.offline:
+        return _close(session, campaign, exp.leader, step)
     at = table.load(
         store,
         campaign,

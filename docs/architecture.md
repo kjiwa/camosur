@@ -18,7 +18,7 @@ flowchart LR
   DataBucket["S3 Data Bucket (Litestream replica)"]
   ProxyLambda["Converse Proxy Lambda (dual-stack)"]
   Bedrock["Amazon Bedrock"]
-  LocalLLM["Local LLM Fallback (PydanticAIChatModel: Anthropic, OpenAI, Ollama, Bedrock)"]
+  LocalLLM["Local LLM Fallback (PydanticAIChatModel: Anthropic, OpenAI, Ollama, Bedrock; OfflineChatModel: none)"]
   Out["out: directory or S3 prefix (status/, map/, review/)"]
   StatusLambda["Status Page Lambda (terraform-aws-camosur)"]
   CloudFront["CloudFront / Route 53"]
@@ -95,7 +95,7 @@ flowchart TD
 
   subgraph Local["Local (camosur run)"]
     Inputs["camosur run [url...] or camosur.toml + persona.toml"]
-    Detect["brain/detect.py (Anthropic -> OpenAI -> Ollama -> AWS Bedrock)"]
+    Detect["brain/detect.py (Anthropic -> OpenAI -> Ollama -> AWS Bedrock -> offline)"]
     Inputs --> InMem["runner/config.py: RelayConfig and BrainConfig"]
     Detect --> InMem
     InMem --> SingleProc["Single-process runner on local SQLite"]

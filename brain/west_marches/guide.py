@@ -15,6 +15,7 @@ from brain.west_marches.table import srd
 
 JOURNAL_SHOWN = 2
 START = "!dnd expedition start"
+GO = f"!dnd go <{'|'.join(hexmap.DIRECTIONS)}>"
 
 GUIDE_COMMANDS = (
     ("character", "new"),
@@ -55,16 +56,31 @@ def announcement(name: str, town: str, nick: str) -> list[str]:
     ]
 
 
+def travel_only() -> str:
+    """What a table without a language model can play."""
+    return (
+        f"No language model, so the GM only moves the party: {GO} | "
+        f"{_usage('expedition', 'end')}"
+    )
+
+
 def expedition_started(
-    exp, town: str, names: tuple[str, ...] = (), target: str | None = None
+    exp,
+    town: str,
+    names: tuple[str, ...] = (),
+    target: str | None = None,
+    offline: bool = False,
 ) -> list[str]:
     """Posted to the channel when an expedition sets out."""
     party = ", ".join(names or exp.party)
+    pointers = f"{_usage('status', '')} shows where you stand; {_usage('board', '')} lists the contracts."
+    act = (
+        "Act by typing !dnd followed by what you do; the GM tracks rolls, hexes and HP."
+    )
     return [
         f"Expedition {exp.id} sets out from {town}: {exp.goal}. Party: {party}.",
         *([target] if target else []),
-        "Act by typing !dnd followed by what you do; the GM tracks rolls, hexes and HP. "
-        f"{_usage('status', '')} shows where you stand; {_usage('board', '')} lists the contracts.",
+        *([travel_only(), pointers] if offline else [f"{act} {pointers}"]),
     ]
 
 
@@ -80,12 +96,14 @@ def table_note(campaign: str, town: str, nick: str) -> str:
     )
 
 
-def map_url(config: Config, meta: dict, campaign: str, network: str) -> str | None:
-    """The campaign's published map page, when pages have a URL."""
+def map_link(config: Config, meta: dict, campaign: str, network: str) -> str | None:
+    """`Map:` and the campaign's published page, when pages have a URL."""
     if not config.pages.url:
         return None
+    if config.pages_down:
+        return "Map: unavailable, the pages server is not listening."
     channel_network = str(meta.get("channel", "")).split("#", 1)[0] or network
-    return f"{config.pages.url}/map/{quote(channel_network, safe='')}/{quote(campaign, safe='')}/map.html"
+    return f"Map: {config.pages.url}/map/{quote(channel_network, safe='')}/{quote(campaign, safe='')}/map.html"
 
 
 def _usage(noun: str, verb: str) -> str:
@@ -158,7 +176,19 @@ def _afield(gs: CampaignStore, campaign: str, exp: Expedition) -> str:
     return "Next: act with !dnd followed by what you do, for example !dnd look around"
 
 
-def next_step(store: Store, campaign: str, handle: str | None) -> str:
+def _travel_step(exp: Expedition) -> str:
+    """The step afield without a language model, which cannot fight or explore."""
+    end = _usage("expedition", "end")
+    if exp.done:
+        return f"Next: {end} (go home and collect the bounty)"
+    if exp.target is not None and exp.target != exp.hex:
+        return f"Next: !dnd go {hexmap.direction(exp.hex, exp.target)} | {end}"
+    return f"Next: {GO} | {end}"
+
+
+def next_step(
+    store: Store, campaign: str, handle: str | None, offline: bool = False
+) -> str:
     """One `Next:` line of runnable commands for the player's stored state; `handle` is
     None for a sender with no registered identity."""
     if handle is None:
@@ -177,7 +207,8 @@ def next_step(store: Store, campaign: str, handle: str | None) -> str:
         return _in_town(gs, campaign)
     if mine.status != ACTIVE:
         return _waiting(gs, campaign, mine, handle)
-    return _downed(pc) or _afield(gs, campaign, mine)
+    afield = _travel_step(mine) if offline else _afield(gs, campaign, mine)
+    return _downed(pc) or afield
 
 
 def _campaign_line(
@@ -188,8 +219,8 @@ def _campaign_line(
         f"Campaign {campaign}: town {meta.get('town', 'town')}, "
         f"{hexmap.explored(len(gs.hexes(campaign)))}."
     )
-    url = map_url(config, meta, campaign, network)
-    return f"{line} Map: {url}" if url else line
+    link = map_link(config, meta, campaign, network)
+    return f"{line} {link}" if link else line
 
 
 def _where(gs: CampaignStore, campaign: str, handle: str) -> str:
@@ -286,4 +317,4 @@ def status(
     lines = [_campaign_line(gs, config, campaign, network)]
     if handle is not None:
         lines += _player_lines(gs, config, campaign, handle)
-    return [*lines, next_step(store, campaign, handle)]
+    return [*lines, next_step(store, campaign, handle, config.offline)]

@@ -12,6 +12,10 @@ if TYPE_CHECKING:
     from brain.config import Pages
 
 TOKEN_TTL_SECONDS = 7 * 86400
+PAGE_NOT_SERVED = (
+    "page: unavailable; the pages server could not listen on {listen}, set [pages] "
+    "listen and restart"
+)
 PAGE_UNAVAILABLE = (
     "page: unavailable; the signing key could not be read, check the [pages] key "
     "SecureString and the brain role's ssm:GetParameter and kms:Decrypt"
@@ -73,18 +77,22 @@ class Links:
         pages: "Pages",
         region: str = "",
         local_key: Callable[[], bytes] | None = None,
+        down: bool = False,
     ):
         """`local_key` signs links the local pages server checks; None when there is no
-        such server."""
+        such server. `down` says that server could not listen."""
         self.pages = pages
         self.region = region
         self.local_key = local_key
+        self.down = down
 
     def status_page(self) -> str | None:
-        """The sign-in link, `PAGE_UNAVAILABLE` if the key cannot be read, None without
-        a page."""
+        """The sign-in link, `PAGE_NOT_SERVED` or `PAGE_UNAVAILABLE` if there is none to
+        give, None without a page."""
         if not self._served():
             return None
+        if self.down:
+            return PAGE_NOT_SERVED.format(listen=self.pages.listen)
         key = self._key()
         if key is None:
             return PAGE_UNAVAILABLE
@@ -92,9 +100,11 @@ class Links:
         return f"page: {self.pages.url}/signin#token={token}"
 
     def review_page(self, run: str, ttl_seconds: int) -> str | None:
-        """The link to a review run's page, `PAGE_UNAVAILABLE` or None as `status_page`."""
+        """The link to a review run's page, or what `status_page` gives instead."""
         if not self._served():
             return None
+        if self.down:
+            return PAGE_NOT_SERVED.format(listen=self.pages.listen)
         key = self._key()
         if key is None:
             return PAGE_UNAVAILABLE

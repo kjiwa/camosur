@@ -73,7 +73,12 @@ def run_in(
         store,
         config,
         now,
-        Links(config.pages, config.aws.region, _local_key(store, config)),
+        Links(
+            config.pages,
+            config.aws.region,
+            _local_key(store, config),
+            down=config.pages_down,
+        ),
         sender,
         channel_pk,
         effective_network,

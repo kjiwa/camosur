@@ -48,11 +48,70 @@ def test_parse_irc_url_handles_tls_plain_ports_channels_and_fingerprint():
     assert plain.channels == ("#dev",)
 
 
-def test_parse_irc_url_rejects_bad_scheme_or_missing_channel():
+def test_parse_irc_url_rejects_a_bad_scheme():
     with pytest.raises(ValueError, match="unsupported URL scheme"):
         runner_config.parse_irc_url("https://example.com/#test")
-    with pytest.raises(ValueError, match="missing channel"):
-        runner_config.parse_irc_url("ircs://irc.example.com")
+
+
+@pytest.mark.parametrize(
+    ("given", "port", "channels"),
+    [
+        ("irc.example.com", 6697, ()),
+        ("irc.example.com:7000", 7000, ()),
+        ("irc.example.com/#a,b", 6697, ("#a", "#b")),
+        ("irc.example.com#a", 6697, ("#a",)),
+        ("ircs://irc.example.com", 6697, ()),
+    ],
+)
+def test_a_bare_host_is_ircs_and_needs_no_channel(given, port, channels):
+    parsed = runner_config.parse_irc_url(given)
+    assert (parsed.host, parsed.port, parsed.tls) == ("irc.example.com", port, True)
+    assert parsed.channels == channels
+
+
+def test_a_network_run_without_a_persona_needs_a_nick(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    options = runner_config.Options(probes=ANTHROPIC)
+    with pytest.raises(ValueError, match="--nick"):
+        runner_config.from_urls(["irc.example.com"], options)
+
+    runner_config.init_dir(tmp_path)
+    spec = runner_config.from_urls(["irc.example.com"], options)
+    assert spec.brain.nicks_for("example")[0] == "wren"
+
+
+NOTHING = runner_config.Probes(
+    env={}, ollama_probe=lambda host: None, aws_probe=lambda env: None
+)
+
+
+def test_a_run_with_no_routes_and_no_provider_is_offline(tmp_path):
+    options = runner_config.Options(nick="demo", probes=NOTHING)
+    spec = runner_config.from_urls(["irc.example.com"], options)
+    assert spec.brain.offline
+    assert spec.brain.routes["west_marches"].input_usd_per_mtok == 0
+
+
+def test_a_route_set_without_banter_and_no_provider_is_an_error(tmp_path):
+    path = tmp_path / "camosur.toml"
+    path.write_text('[routes]\nguard = "anthropic:claude-haiku-4-5"\n')
+    with pytest.raises(ValueError, match="no LLM provider found"):
+        runner_config.load(path, runner_config.Options(probes=NOTHING))
+
+
+def test_the_relay_alone_detects_nothing_and_discloses(tmp_path):
+    def probed(*args):
+        raise AssertionError("the relay probed for a model")
+
+    path = tmp_path / "camosur.toml"
+    path.write_text(
+        'disclosure = "auto"\n[networks.efnet]\nservers = ["irc.example.org"]\n'
+    )
+    probes = runner_config.Probes(env={}, ollama_probe=probed, aws_probe=probed)
+    spec = runner_config.load(
+        path, runner_config.Options(probes=probes, relay_only=True)
+    )
+    assert "AI bot" in spec.relay.networks["efnet"].realname
 
 
 def test_effective_realname_disclosure_on_and_auto():
@@ -68,7 +127,7 @@ def test_effective_realname_disclosure_on_and_auto():
 def test_from_urls_uses_detected_model_and_disclosure_on(tmp_path):
     spec = runner_config.from_urls(
         ["irc://127.0.0.1:6667/#test"],
-        runner_config.Options(db=str(tmp_path / "c.db"), probes=ANTHROPIC),
+        runner_config.Options(db=str(tmp_path / "c.db"), nick="demo", probes=ANTHROPIC),
     )
     net = spec.relay.networks["127"]
     assert net.ports == {"127.0.0.1": 6667}
@@ -86,7 +145,7 @@ def test_from_urls_supports_multiple_networks_and_merges_same_network(tmp_path):
             "ircs://irc.efnet.org/#b",
             "ircs://irc.tilde.chat/#bots",
         ],
-        runner_config.Options(db=str(tmp_path / "c.db"), probes=ANTHROPIC),
+        runner_config.Options(db=str(tmp_path / "c.db"), nick="demo", probes=ANTHROPIC),
     )
     assert set(spec.relay.networks) == {"efnet", "tilde"}
     assert set(spec.brain.networks) == {"efnet", "tilde"}
@@ -95,7 +154,7 @@ def test_from_urls_supports_multiple_networks_and_merges_same_network(tmp_path):
     with pytest.raises(ValueError, match="conflicting servers"):
         runner_config.from_urls(
             ["ircs://irc.efnet.org/#a", "irc://irc.efnet.org:6667/#b"],
-            runner_config.Options(probes=ANTHROPIC),
+            runner_config.Options(nick="demo", probes=ANTHROPIC),
         )
 
 

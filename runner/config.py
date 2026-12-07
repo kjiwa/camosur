@@ -18,7 +18,7 @@ from brain.chat import chattiness
 from brain.chat.schedule import Span, Week, parse_days
 from brain.config import Config as BrainConfig
 from brain.config import Route
-from brain.llm import split_model
+from brain.llm import OFFLINE, split_model
 from brain.persona import Persona
 from camosur.irc import casefold
 from relay.config import Config as RelayConfig
@@ -103,6 +103,8 @@ class Options(NamedTuple):
     nick: str | None = None
     db: str | None = None
     probes: Probes = LIVE_PROBES
+    # The relay alone calls no model, so none is detected or required.
+    relay_only: bool = False
 
 
 DEFAULTS = Options()
@@ -183,8 +185,9 @@ def derive_network(host: str) -> str:
 
 
 def parse_irc_url(url: str) -> ParsedUrl:
-    """Parses `ircs://host[:port]/#chan[,#chan2][?fingerprint=...]` or `irc://...`."""
-    parts = urlsplit(url)
+    """Parses `[ircs://]host[:port][/#chan[,#chan2]][?fingerprint=...]` or `irc://...`; a
+    bare host is `ircs`."""
+    parts = urlsplit(url if "://" in url else f"ircs://{url}")
     if parts.scheme not in ("irc", "ircs"):
         raise ValueError(
             f"unsupported URL scheme {parts.scheme!r}; use ircs:// or irc://"
@@ -204,10 +207,6 @@ def parse_irc_url(url: str) -> ParsedUrl:
     else:
         path = parts.path.lstrip("/")
         raw_channels = [f"#{c.lstrip('#')}" for c in path.split(",") if c.strip("# ")]
-    if not raw_channels:
-        raise ValueError(
-            f"missing channel in {url!r}; pass e.g. ircs://{parts.hostname}/#channel"
-        )
     query = parse_qs(raw_query)
     fp_list = query.get("fingerprint") or query.get("fp")
     fp = normalize_fingerprint(fp_list[0]) if fp_list else None
@@ -226,19 +225,34 @@ def _nicks_for(persona: Persona, explicit_nick: str | None) -> tuple[str, ...]:
     return (base, f"{base}_", f"{base}^")
 
 
-def _routes(configured: Mapping, model: str | None, probes: Probes) -> dict:
-    """`[routes]` with `--model` as `banter`; detection supplies a missing `banter`."""
+def _routes(configured: Mapping, options: Options) -> dict:
+    """`[routes]` with `--model` as `banter`; detection supplies a missing `banter`, and
+    with no routes at all and nothing detected the run is offline."""
     routes = dict(configured)
-    if model:
-        routes["banter"] = model
+    if options.model:
+        routes["banter"] = options.model
     if "banter" in routes:
         return routes
+    if options.relay_only:
+        return {"banter": OFFLINE, **routes}
+    probes = options.probes
     detected = detect.detect_routes(
         env=probes.env,
         ollama_probe=probes.ollama_probe,
         aws_probe=probes.aws_probe,
     )
-    return {**detected.routes, **routes}
+    if detected:
+        return {**detected.routes, **routes}
+    if routes:
+        raise ConfigError(detect.NO_PROVIDER)
+    return {"banter": OFFLINE}
+
+
+def _require_extras(routes: Mapping) -> None:
+    for entry in routes.values():
+        model = entry if isinstance(entry, str) else entry.get("model")
+        if model and model != OFFLINE:
+            detect.require_extra(model)
 
 
 def _present(src: Mapping, keys: Sequence[str]) -> dict:
@@ -271,15 +285,17 @@ def _relay_networks(
     networks: Mapping[str, _Network],
     defaults: Mapping[str, str],
     persona_name: str,
-    routes: Mapping[str, Route],
+    routes: Mapping[str, Route] | None,
 ) -> dict[str, dict]:
     """Returns relay settings per network, each with its family and disclosed realname."""
     relay_networks: dict[str, dict] = {}
     for name, network in networks.items():
         table = {**defaults, **network.table}
+        # Without the models to judge `auto` by, the bot discloses.
+        disclosure = "on" if routes is None else table["disclosure"]
         realname = effective_realname(
             table.get("realname", persona_name),
-            table["disclosure"],
+            disclosure,
             table["disclosure_note"],
             routes,
         )
@@ -370,10 +386,14 @@ def _brain_settings(raw: Mapping, db_path: str, options: Options) -> dict:
     """The brain's settings with the values derived from outside the file."""
     aws = dict(raw.get("aws", {}))
     aws["region"] = aws.get("region") or detect.aws_region(options.probes.env)
+    routes = _routes(raw.get("routes", {}), options)
+    # The Converse proxy needs no provider library on this machine.
+    if not (options.relay_only or aws.get("converse_function")):
+        _require_extras(routes)
     return {
         "timezone": local_timezone(),
         **_present(raw, BRAIN_KEYS),
-        "routes": _routes(raw.get("routes", {}), options.model, options.probes),
+        "routes": routes,
         "aws": aws,
         "out": raw.get("out") or default_out(db_path),
     }
@@ -394,9 +414,11 @@ def _resolve(raw: object, base_dir: Path, options: Options) -> RunSpec:
     brain = BrainConfig.from_dict(
         {**settings, "networks": {name: net.brain for name, net in networks.items()}}
     )
+    unresolved = options.relay_only and brain.offline
+    routes = None if unresolved else brain.routes
     relay = RelayConfig.from_dict(
         {
-            "networks": _relay_networks(networks, defaults, persona.name, brain.routes),
+            "networks": _relay_networks(networks, defaults, persona.name, routes),
             "log_group": brain.aws.log_group,
         }
     )
@@ -466,6 +488,9 @@ def from_urls(
 ) -> RunSpec:
     if not urls:
         raise ConfigError("at least one IRC URL is required")
+    named = _persona_path(options.persona_path, None, Path.cwd())
+    if not options.nick and named == EXAMPLE_PERSONA:
+        raise ConfigError("name your bot: add --nick NICK")
     with _naming(None):
         raw = {"networks": _url_networks(urls, fingerprint)}
         return _resolve(raw, Path.cwd(), options)

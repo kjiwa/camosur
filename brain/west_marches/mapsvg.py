@@ -1,5 +1,6 @@
 """Pure SVG hex map renderer (stdlib only)."""
 
+import textwrap
 from dataclasses import dataclass
 from html import escape
 from math import cos, radians, sin, sqrt
@@ -20,6 +21,18 @@ TAG_DY = 2.0
 PARTY_R = 8.5
 PARTY_STROKE = 2.0
 PARTY_DY = -7.5
+# In town the marker stands right of the house.
+PARTY_TOWN_DX = HEX_RADIUS / 2
+# The town name fills the hex below the house, which has no feature tag there, from
+# TOWN_NAME_TOP down TOWN_NAME_HEIGHT, as wide as the hex is at that bottom edge. Its type
+# shrinks from TOWN_NAME_SIZES' first until the wrapped name fits.
+TOWN_NAME_TOP = 4.0
+TOWN_NAME_HEIGHT = 26.0
+TOWN_NAME_WIDTH = 2 * sqrt(3) * (HEX_RADIUS - TOWN_NAME_TOP - TOWN_NAME_HEIGHT)
+TOWN_NAME_SIZES = (9.5, 8.0, 7.0, 6.0, 5.0)
+# Advance of an average character of the semibold system font, in ems.
+EM_PER_CHAR = 0.62
+LEADING = 1.15
 
 FEATURE_GLYPHS = {
     "ruins": "R",
@@ -120,6 +133,42 @@ def _label(label: str, cx: float, cy: float) -> str:
     )
 
 
+def _wrap_town(name: str) -> tuple[float, list[str]]:
+    """The largest type size the whole `name` fits at, and its lines."""
+    for size in TOWN_NAME_SIZES:
+        columns = int(TOWN_NAME_WIDTH / (size * EM_PER_CHAR))
+        lines = textwrap.wrap(name, columns)
+        if len(lines) * size * LEADING + 1 <= TOWN_NAME_HEIGHT:
+            break
+    return size, lines
+
+
+def _town_name(name: str, cx: float, cy: float) -> str:
+    size, lines = _wrap_town(name)
+    step = size * LEADING
+    top = cy + TOWN_NAME_TOP
+    width = min(max(map(len, lines)) * size * EM_PER_CHAR + 6, TOWN_NAME_WIDTH)
+    spans = "".join(
+        _fill(
+            "map-town-line.svg",
+            x=f"{cx:.1f}",
+            y=f"{top + i * step + size:.1f}",
+            line=escape(line),
+        )
+        for i, line in enumerate(lines)
+    )
+    return _fill(
+        "map-town-name.svg",
+        rect_x=f"{cx - width / 2:.1f}",
+        rect_y=f"{top:.1f}",
+        width=f"{width:.1f}",
+        height=f"{len(lines) * step + 1:.1f}",
+        x=f"{cx:.1f}",
+        size=size,
+        lines=spans,
+    )
+
+
 def _render_hex(cell: Hex) -> str:
     q, r = cell.coord
     cx, cy = _hex_center(q, r)
@@ -132,13 +181,23 @@ def _render_hex(cell: Hex) -> str:
         art=_art(cell, cx, cy),
         badge=_badge(cell.badge, cx, cy),
         tag=_tag(cell.feature, cell.cleared, cx, cy) if cell.feature else "",
-        label=_label(cell.label, cx, cy),
+        label=(_town_name if cell.is_town else _label)(cell.label, cx, cy),
     )
 
 
 def _render_party(q: int, r: int) -> str:
     cx, cy = _hex_center(q, r)
-    return _fill("map-party.svg", mark=_use("map-party", cx, cy + PARTY_DY))
+    if (q, r) == TOWN_HEX:
+        cx += PARTY_TOWN_DX
+    y = cy + PARTY_DY
+    return _fill(
+        "map-party.svg",
+        x=f"{cx:.1f}",
+        y=f"{y:.1f}",
+        radius=PARTY_R,
+        stroke=PARTY_STROKE,
+        text_y=f"{y + 3.5:.1f}",
+    )
 
 
 def _svg_style() -> str:
@@ -179,7 +238,7 @@ def render(
     height = max(ys) - min(ys) + VIEWBOX_PAD * 2
 
     # Always draw town at (0,0)
-    cells = [Hex(TOWN_HEX, fill="--sp-town", badge="T", label=town[:10], is_town=True)]
+    cells = [Hex(TOWN_HEX, fill="--sp-town", badge="T", label=town, is_town=True)]
 
     for coord in sorted(hexes):
         if coord == TOWN_HEX:
@@ -197,7 +256,7 @@ def render(
             )
         )
 
-    glyphs = _fill("map-defs.svg", party_radius=PARTY_R, party_stroke=PARTY_STROKE)
+    glyphs = _fill("map-defs.svg")
     return _fill(
         "map.svg",
         viewbox=f"{min_x:.1f} {min_y:.1f} {width:.1f} {height:.1f}",

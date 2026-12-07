@@ -3,6 +3,7 @@
 import re
 from collections.abc import Callable
 
+from brain import outbox
 from brain.chat import chattiness
 from brain.chat.attendance import (
     can_summon,
@@ -32,6 +33,7 @@ from brain.lines import (
     sk_of,
 )
 from brain.turn import signoff
+from brain.turn.marks import mark_answered
 from brain.turn.people import resolve
 from brain.turn.session import (
     BACKLOG_EVENTS,
@@ -40,9 +42,14 @@ from brain.turn.session import (
     Session,
     budget_status,
 )
+from shared.events import NOTICE
 from shared.keys import iso
 
 NICK_PREFIX = re.compile(rf"[{NICK_CHARS}]+[:,]\s")
+OFFLINE_NOTICE = (
+    "I have no language model, so I can't chat; !help lists what works. To add one, set "
+    "ANTHROPIC_API_KEY or OPENAI_API_KEY (or run Ollama) and restart me."
+)
 
 
 def respond(session: Session, heard: list[Heard]) -> None:
@@ -72,6 +79,7 @@ def situate(session: Session, heard: list[Heard]) -> Situation:
     audiences = [_audience(session, h.event).kind for h in heard]
     is_engaged = engaged(session)
     return Situation(
+        offline=session.app.config.offline,
         here=here,
         addressed=addressed,
         owed=bool(addressed or backlog(session)),
@@ -92,6 +100,8 @@ def situate(session: Session, heard: list[Heard]) -> Situation:
 
 def act(session: Session, heard: list[Heard], decision: Decision) -> Turn:
     """Does what `decision` says and returns what happened, for the turn log."""
+    if decision.action == "offline":
+        return _tell_offline(session, heard)
     if decision.action == "hard":
         signoff.queue_signoff(session)
     if decision.action in ("answer", "summon"):
@@ -99,6 +109,31 @@ def act(session: Session, heard: list[Heard], decision: Decision) -> Turn:
     if decision.chance is None:
         return Turn(decision.action)
     return _roll(session, heard[-1], decision)
+
+
+def _tell_offline(session: Session, heard: list[Heard]) -> Turn:
+    """One NOTICE to each person who addressed camosur and has not had it this run."""
+    told = session.app.told_offline
+    said = 0
+    for h in _for_self(session, heard):
+        key = (session.network, h.who.handle)
+        if key in told:
+            continue
+        told.add(key)
+        session.store.put_outbox(
+            outbox.items(
+                session.network,
+                session.transport.display_name(h.event["source"]),
+                [outbox.Line(NOTICE, OFFLINE_NOTICE)],
+                [0.0],
+                session.now,
+                activity="offline",
+            )
+        )
+        said += 1
+    # Answered, so no later run with a model replays them as a backlog.
+    mark_answered(session, newest_sk(heard))
+    return Turn("offline", said=said)
 
 
 def _answer_owed(session: Session, heard: list[Heard], action: str) -> Turn:

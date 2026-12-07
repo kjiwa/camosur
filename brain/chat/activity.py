@@ -112,6 +112,8 @@ class Chat:
         respond(session, heard)
 
     def holds(self, session: Session) -> bool:
+        if session.app.config.offline:
+            return False
         return budget_status(session) != "hard" and bool(backlog(session))
 
     def tick(self, session: Session) -> None:

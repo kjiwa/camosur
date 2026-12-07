@@ -21,6 +21,14 @@ One config schema. A `.toml` or `.json` file is read the same way everywhere, ev
 - With a directory `out`, the brain serves the status, review and map pages over HTTP on `[pages] listen`. `status` and `review` hand out links to them with no configuration, signed with a key made once in the database; `[pages] key = "ssm:<name>"` still replaces it. A port already taken is a warning, not a failure.
 - The review page's answer buttons work over plain HTTP on any host.
 - Breaking for code that imports camosur: `brain.review.artifact.report_key` and `REPORT` are in `brain.web.protocol`. That module and `brain.links` import with the standard library alone.
+- With no `[routes]` and no provider found, the bot runs offline instead of refusing to start. It never chats and sends one NOTICE per person per run saying so; commands, owner commands and pages work, and the West Marches GM only moves the party and rolls death saves. `check` and the startup log say that no model is configured.
+- A provider whose extra is not installed is a startup error naming the `pip install`.
+- `camosur run` takes a bare host (TLS, 6697) and needs no channel; join one with `channel join`. Breaking: a network argument needs `--nick` unless a persona file names the bot.
+- `camosur run` opens with the network, nick, channels, model, status page address and claim command.
+- `--only relay` looks for no model.
+- A pages port that cannot be bound yields no links; `status`, `review` and `!dnd` say the page is unavailable.
+- The campaign map shows the whole town name, and the party marker in town no longer covers the house.
+- Breaking for code that imports camosur: `brain.detect.detect_routes` returns None when it finds nothing, `brain.west_marches.guide.map_url` is `map_link`, and `runner.main.ensure_claim_code` prints nothing.
 
 ## 0.12.1
 
