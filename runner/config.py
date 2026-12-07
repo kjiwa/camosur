@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
@@ -175,11 +176,19 @@ def resolve_persona_path(explicit: str | Path | None, base_dir: Path) -> Path:
     return EXAMPLE_PERSONA
 
 
+def _is_address(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
 def derive_network(host: str) -> str:
     cleaned = host.lower()
     if cleaned.startswith("irc."):
         cleaned = cleaned[4:]
-    label = cleaned.split(".", 1)[0]
+    label = cleaned if _is_address(cleaned) else cleaned.split(".", 1)[0]
     slug = re.sub(r"[^a-z0-9-]+", "-", label).strip("-") or "irc"
     return check_network(slug)
 

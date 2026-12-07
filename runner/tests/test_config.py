@@ -43,7 +43,7 @@ def test_parse_irc_url_handles_tls_plain_ports_channels_and_fingerprint():
     assert parsed.fingerprint == fp
 
     plain = runner_config.parse_irc_url("irc://127.0.0.1:6667/#dev")
-    assert plain.network == "127"
+    assert plain.network == "127-0-0-1"
     assert plain.port == 6667
     assert plain.tls is False
     assert plain.channels == ("#dev",)
@@ -149,12 +149,12 @@ def test_from_urls_uses_detected_model_and_disclosure_on(tmp_path):
         ["irc://127.0.0.1:6667/#test"],
         runner_config.Options(db=str(tmp_path / "c.db"), nick="demo", probes=ANTHROPIC),
     )
-    net = spec.relay.networks["127"]
+    net = spec.relay.networks["127-0-0-1"]
     assert net.ports == {"127.0.0.1": 6667}
     assert net.tls == {"127.0.0.1": False}
     assert "AI bot - https://camosur.com" in net.realname
     assert spec.brain.routes["banter"].model_id == "anthropic:claude-haiku-4-5"
-    assert spec.channels == {"127": ("#test",)}
+    assert spec.channels == {"127-0-0-1": ("#test",)}
     assert spec.seed_default_schedule is True
 
 
@@ -539,3 +539,11 @@ def test_the_default_out_is_never_a_package_of_a_clone(db, out):
     spec = runner_config.load(None, OFFLINE._replace(db=db))
     assert spec.brain.out == out
     assert not (Path(__file__).parents[2] / spec.brain.out / "__init__.py").exists()
+
+
+@pytest.mark.parametrize(
+    ("host", "name"),
+    [("127.0.0.1", "127-0-0-1"), ("::1", "1"), ("irc.example.org", "example")],
+)
+def test_network_name_of_an_address_keeps_the_whole_address(host, name):
+    assert runner_config.derive_network(host) == name

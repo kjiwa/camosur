@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A network given as an IP address is named by the whole address (`127-0-0-1`), not its first part (`127`). History stored under the old name is not carried over.
 One config schema. A `.toml` or `.json` file is read the same way everywhere, every key is optional, and an unknown key or a wrongly typed value is an error line naming the file. `runner/camosur.example.toml` lists every key. Needs terraform-aws-camosur v0.9.0 on AWS.
 
 - `camosur check [--config]` validates the config and persona and prints what they resolve to.
