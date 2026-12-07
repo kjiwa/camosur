@@ -1,7 +1,6 @@
 (function () {
   var root = document.documentElement;
   var key = "camosur-map-theme";
-  var PERIOD_MS = 5000;
   var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
 
   function setTheme(mode) {
@@ -37,7 +36,9 @@
       try {
         if (next === "auto") localStorage.removeItem(key);
         else localStorage.setItem(key, next);
-      } catch (e) {}
+      } catch {
+        // Blocked storage: the choice lasts for this page only.
+      }
       setTheme(next);
       show();
     });
@@ -46,7 +47,9 @@
   var saved = null;
   try {
     saved = localStorage.getItem(key);
-  } catch (e) {}
+  } catch {
+    // Blocked storage: nothing was saved.
+  }
   setTheme(saved);
   document.addEventListener("DOMContentLoaded", bind);
 })();

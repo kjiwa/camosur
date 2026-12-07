@@ -206,6 +206,14 @@ def test_page_script_runs_in_head_before_the_body(combat):
     assert html.index(assets.text("page.js")) < html.index("</head>")
 
 
+def test_page_has_the_elements_its_script_updates(combat):
+    html = page.render_page(combat)
+    header = html[html.index("<header>") : html.index("</header>")]
+    assert '<p class="meta">' in header
+    assert '<main class="cards">' in html
+    assert "<summary>" in html
+
+
 def test_active_expedition_without_foes_says_so(combat):
     html = page.render_page(replace(combat, current=replace(combat.current, foes=())))
     assert "No foes stand here." in html

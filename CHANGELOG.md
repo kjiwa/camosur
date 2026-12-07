@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.13.1
 
+- The map page refreshes again. Since 0.10.0 its script stopped on an undefined variable and never checked for changes. A refresh now keeps an open list, its focus and the scroll position, and updates the explored-hex count.
 - `TZ=:Area/City`, the POSIX form with a leading colon, is read as `Area/City` instead of being rejected.
 
 ## 0.13.0
