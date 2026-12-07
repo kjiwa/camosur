@@ -6,6 +6,7 @@ import pytest
 from brain.config import NetworkConfig
 from brain.review import answer, inbox
 from brain.review.properties import ANSWERED_OTHER, TALKED_OVER
+from brain.tests.commands_support import ask
 from brain.tests.review_support import document, finding
 from brain.transport import fold as casefold
 from shared.events import NOTICE
@@ -565,3 +566,38 @@ def test_each_tick_applies_the_waiting_answers(store):
     inbox.step(app)
 
     assert store.flags()[0]["status"] == "no"
+
+
+def upgraded(store):
+    """A store as 0.10.2 left it after importing one run: a summary line and no facts."""
+    app = make_app(store, [run_of(finding(TALKED_OVER, "check", 200))])
+    inbox.import_new(app)
+    store.update_runtime(
+        {"review_summary": "old line"}, remove=("review_facts", "review_stale")
+    )
+    return app
+
+
+def test_a_run_imported_before_facts_were_kept_is_published_and_listed(store):
+    app = upgraded(store)
+
+    inbox.step(app)
+
+    ((run, html, _),) = app.published
+    assert run == "2026-12-14"
+    assert 'data-check="1"' in html
+    header, listed, *_ = ask(store, "review")
+    assert header.startswith("review dec 14 (24h): 41 lines")
+    assert listed.startswith("check 1: #lobby")
+    assert "review_summary" not in store.runtime()
+
+
+def test_an_unreadable_run_from_before_facts_were_kept_is_left_alone(store):
+    app = upgraded(store)
+    app.fetch_history = lambda: [{"run": "2026-12-14"}]
+    before = store.runtime()
+
+    inbox.step(app)
+
+    assert store.runtime() == before
+    assert app.published == []
