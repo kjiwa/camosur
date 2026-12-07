@@ -61,11 +61,13 @@ def away(store, started, party=("ada", "bob"), classes=None, xp=300):
     return exp
 
 
-def hire(store, exp, name="Bram", hirer="ada", key="hire:1", **changes):
-    """The expedition with a hired fighter stored under `key`."""
+def hire(
+    store, exp, name="Bram", hirer="ada", key="hire:1", class_="Fighter", **changes
+):
+    """The expedition with a hireling stored under `key`."""
     gs = campaign_store(store)
     employer = replace(build(SRD, hirer, "Human", "Fighter"), money=town.HIRELING_CP)
-    sheet = replace(town.hire(SRD, employer, hirer, name, "Fighter")[1], **changes)
+    sheet = replace(town.hire(SRD, employer, hirer, name, class_)[1], **changes)
     exp = replace(exp, hirelings={**exp.hirelings, key: sheet.item()})
     assert gs.save_expedition(CAMPAIGN, exp, {})
     return exp

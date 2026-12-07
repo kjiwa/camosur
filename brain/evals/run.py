@@ -197,6 +197,11 @@ def _game_answer(
         replies.append(converse(route, system, messages, temperature, specs))
         return replies[-1]
 
+    def run(board, name, args):
+        board, calls = rounds.free_call(board, name, args, code.speakers)
+        ended.extend(calls[:-1])
+        return board, calls
+
     def close(board):
         fighting = bool(code.table.expedition.foes)
         board, made = rounds.end_free(board, code.speakers, fighting)
@@ -204,9 +209,15 @@ def _game_answer(
         return board, made
 
     played = gm.play(
-        code.table, system, messages, ask, close if free else None, narrate=not free
+        code.table,
+        system,
+        messages,
+        ask,
+        close if free else None,
+        narrate=not free,
+        run=run,
     )
-    made = played.calls[: len(played.calls) - len(ended)]
+    made = tuple(c for c in played.calls if not any(c is e for e in ended))
     known = gm.known_numbers(system, messages, (*code.calls, *played.calls))
     return Answer(played.text, tuple(replies), made, frozenset(known))
 

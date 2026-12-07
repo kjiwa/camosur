@@ -1,10 +1,12 @@
 """Turns in a fight: a player's action, then the round it closes.
 
 A round ends once every living player has had a turn, or when one takes a second turn
-before then. Each hireling then attacks the first standing foe with its weapon, and each
-foe makes its attacks on a living member of the party picked at random. A command is a
-turn, and so is free text the GM plays. A death save is the turn of whoever rolls it,
-and saving again ends the round. A command that cannot be played changes nothing.
+before then. Each hireling then heals a fallen member of the party if it can, else
+attacks the first standing foe with its weapon, and each foe makes its attacks on a
+living member picked at random. A command is a turn, and so is free text for which the
+GM plays something with the speaker's own character. Travel is movement, not a turn. A
+death save is the turn of whoever rolls it, and saving again ends the round. A command
+that cannot be played changes nothing.
 """
 
 from dataclasses import replace
@@ -20,6 +22,8 @@ from brain.west_marches.typed import Act
 SNEAK_PROPERTY, SNEAK_KIND = "finesse", "ranged"
 # The states in which a hireling shares its hirer's rest; a long rest needs 1 hit point.
 RESTERS = {"rest": (ALIVE, STABLE), "long_rest": (ALIVE,)}
+MOVE = "move"  # the tool that travels: SRD 5.1 lets a turn move and also act
+DID = "did"  # in `Table.acted`: the GM has played something for this speaker
 
 Played = tuple[Table, list[Call]]
 
@@ -72,7 +76,7 @@ def take_turn(board: Table, handle: str, act: Act) -> Played:
 
 def _turn(board: Table, handle: str, act: Act) -> Played:
     status = board.pcs[handle].status
-    taken = handle in had_turn(board)
+    taken = handle in had_turn(board) and act.tool != MOVE
     saving = status == DYING and act.tool == "death_save"
     again = taken and (status == ALIVE or saving)
     if not (saving or (status == DYING and not taken)):
@@ -94,27 +98,62 @@ def _turn(board: Table, handle: str, act: Act) -> Played:
     return board, calls + ended
 
 
+def _owed_saves(board: Table, speakers: frozenset[str]) -> Played:
+    """The saves that free text brings before anything is played. In a fight a living
+    speaker's hirelings wait until the speaker acts."""
+    if board.expedition.foes:
+        speakers = frozenset(k for k in speakers if board.pcs[k].status != ALIVE)
+    after, saved = turn_saves(_for(board, speakers))
+    return replace(after, actors=board.actors), saved
+
+
 def begin_free(board: Table, speakers: frozenset[str]) -> Played:
-    """Before the GM plays the speakers' free text: a living one's second turn closes
-    the round first, and the dying save."""
-    board = _for(board, speakers)
-    calls: list[Call] = []
-    if any(board.pcs[k].status == ALIVE for k in speakers & had_turn(board)):
-        board, calls = _end_round(board)
-    board, saved = turn_saves(board)
+    """Before the GM plays the speakers' free text: the dying save."""
+    board, saved = _owed_saves(_for(board, speakers), speakers)
     board = _unspent(board, speakers)
     for handle in speakers:
         board = _bonus_spent(board, handle)
-    return board, calls + saved
+    return board, saved
+
+
+def free_call(board: Table, name: str, args: dict, speakers: frozenset[str]) -> Played:
+    """One of the GM's calls, last in the list. The first that works for a living
+    speaker's own character opens their turn: a second turn closes the round first, and
+    their dying hirelings save."""
+    handle = tools.handle_of(board, args)
+    mine = name != MOVE and handle in speakers and board.pcs[handle].status == ALIVE
+    calls: list[Call] = []
+    if mine and not board.acted.get((handle, DID)):
+        board, calls = _open_turn(board, handle, name, args)
+    board, made = tools.call(board, name, args)
+    if mine and made.ok:
+        board = replace(board, acted={**board.acted, (handle, DID): 1})
+    return board, [*calls, made]
+
+
+def _open_turn(board: Table, handle: str, name: str, args: dict) -> Played:
+    new_round = handle in had_turn(board)
+    if not tools.call(_probe(board, handle, new_round), name, args)[1].ok:
+        return board, []
+    calls: list[Call] = []
+    if new_round:
+        board, calls = _end_round(board)
+    after, saved = turn_saves(_for(board, frozenset((handle,))))
+    return replace(after, actors=board.actors), calls + saved
 
 
 def end_free(board: Table, speakers: frozenset[str], fighting: bool) -> Played:
-    """After the GM's turn: in a fight it was each living speaker's."""
+    """After the GM's turn: in a fight it was the turn of each speaker something was
+    played for. A dying speaker's save already was theirs."""
     if not fighting or board.ending:
         return board, []
+    acted = sorted(k for k in speakers if board.acted.get((k, DID)))
+    saved = [k for k in speakers & had_turn(board) if board.pcs[k].status != ALIVE]
+    if not (acted or saved):
+        return carry_on(board)
     marks = tuple(
         mark
-        for handle in sorted(speakers)
+        for handle in acted
         if board.pcs[handle].status == ALIVE
         for mark in (f"{TURN}{handle}", *_used(board, handle))
     )
@@ -124,9 +163,9 @@ def end_free(board: Table, speakers: frozenset[str], fighting: bool) -> Played:
 def pass_by(board: Table, speakers: frozenset[str]) -> Played:
     """Free text that no GM plays: the dying still save, and the round goes on when no
     player is left standing."""
-    after, saved = turn_saves(_for(board, speakers))
+    after, saved = _owed_saves(board, speakers)
     after, ended = carry_on(after)
-    return replace(after, actors=board.actors), saved + ended
+    return after, saved + ended
 
 
 def _bonus_spent(board: Table, handle: str) -> Table:
@@ -135,13 +174,16 @@ def _bonus_spent(board: Table, handle: str) -> Table:
     return replace(board, acted={**board.acted, (handle, tools.BONUS): 1})
 
 
+def _probe(board: Table, handle: str, new_round: bool) -> Table:
+    """The table to try an action on, with dice of its own, before the round it would
+    close or any death save is rolled."""
+    probe = replace(_unspent(board, frozenset((handle,))), rng=Random())
+    return probe if new_round else _bonus_spent(probe, handle)
+
+
 def _refusal(board: Table, handle: str, act: Act, new_round: bool) -> list[Call]:
-    """The refused calls when the action cannot be played, else none. Tried on dice of
-    its own, before the round it would close or any death save is rolled."""
-    probe = replace(board, rng=Random())
-    if not new_round:
-        probe = _bonus_spent(probe, handle)
-    _, calls = _perform(probe, handle, act)
+    """The refused calls when the action cannot be played, else none."""
+    _, calls = _perform(_probe(board, handle, new_round), handle, act)
     return [] if any(c.ok for c in calls) else calls
 
 
@@ -183,21 +225,43 @@ def _close_turn(board: Table, marks: tuple[str, ...]) -> Played:
 
 def _end_round(board: Table) -> Played:
     board = replace(board, acted={}, death_saved=frozenset())
-    board, hired = _hirelings_attack(replace(board, hirelings_turn=True))
+    board, hired = _hirelings_act(replace(board, hirelings_turn=True))
     board, foes = _foes_attack(replace(board, hirelings_turn=False))
     return _unmarked(replace(board, acted={})), hired + foes
 
 
-def _hirelings_attack(board: Table) -> Played:
+def _hirelings_act(board: Table) -> Played:
     calls: list[Call] = []
-    for key, character in board.pcs.items():
-        if character.hirer is None or character.status != ALIVE:
+    for key in [k for k, c in board.pcs.items() if c.hirer is not None]:
+        character = board.pcs[key]
+        if character.status != ALIVE:
             continue
         board = replace(board, actors=board.actors | {key})
-        weapon = typed.weapons(character)[0]
-        board, made = _attack(board, key, weapon, None)
+        board, made = _heal(board, key, character)
+        if not made:
+            board, made = _attack(board, key, typed.weapons(character)[0], None)
         calls += made
     return board, calls
+
+
+def _heal(board: Table, key: str, character: Character) -> Played:
+    """A healing spell on the first member at 0 hit points, or no call when there is no
+    one to heal or nothing to heal with."""
+    fallen = [k for k, c in board.pcs.items() if c.status in (DYING, STABLE)]
+    for name in character.spells if fallen else ():
+        spell = srd().spells[name]
+        if "heal" not in spell or spell["casting_time"] not in (
+            tools.CAST_ACTION,
+            tools.CAST_BONUS,
+        ):
+            continue
+        slots = enumerate(character.slots, 1)
+        slot = next((n for n, left in slots if left and n >= spell["level"]), None)
+        args = {"pc": key, "spell": name, "target": fallen[0], "slot": slot}
+        after, made = tools.call(board, "cast", args)
+        if made.ok:
+            return after, [made]
+    return board, []
 
 
 def _foes_attack(board: Table) -> Played:

@@ -89,7 +89,7 @@ def test_the_gm_is_told_of_no_roll_that_code_owns():
             assert name not in text
         assert "on its turn" not in text
     assert "Code rolls the foes' attacks and the death saves" in context.RULES
-    assert "In a fight code attacks for the hirelings" in context.RULES
+    assert "In a fight code acts for the hirelings" in context.RULES
     for spec in tools.SPECS:
         if spec.name in gm.CODE_ROLLED:
             assert "Code rolls" in spec.description

@@ -165,6 +165,14 @@ def _resolve_pc(table: Table, who: str) -> tuple[str, Character]:
     raise ToolError(f"no character {who!r} in the party")
 
 
+def handle_of(table: Table, args: dict) -> str | None:
+    """Whose character a call names, None when it names none."""
+    try:
+        return _resolve_pc(table, _text(args, "pc"))[0]
+    except (ToolError, AttributeError):
+        return None
+
+
 def _member(
     table: Table, who: str, states=(ALIVE, DYING, STABLE)
 ) -> tuple[str, Character]:
@@ -394,7 +402,7 @@ def _foe_ac(foe: dict) -> int:
 @tool(
     "attack",
     "A weapon attack by the speaker's character on a foe: rolls to hit and, on a hit, damage. "
-    "While foes stand a hireling is refused: code attacks for it when the round ends.",
+    "While foes stand a hireling is refused: code acts for it when the round ends.",
     {
         "pc": PC,
         "weapon": _prop("string", "a weapon the character carries"),

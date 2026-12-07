@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.14.0
+
+West Marches only.
+
+- Every play turn gets a story: `Result:` lines post first, then the story, then `Next:`. With no model, a busy one or a spent budget, the turn is `Result:` and `Next:`. `explore`, `attack`, `cast` and a rest cost a model call each online.
+- `go <dir|home>`, `flee`, `short rest [dice]` (also `rest`), `long rest` and `death save` are commands, listed in `!dnd help` with the other play commands.
+- Entering town ends the expedition. Free text sent with the line that ended it is answered as not played.
+- `long rest` depends on the place: in town it is the inn; afield it is a camp, with no foes standing and at least 1 hit point, once per expedition for each character.
+- Fight rounds apply to free text. A line is its speaker's turn when the GM plays something with their character; a question or a mistyped command changes nothing. Code rolls the foes' attacks and the death saves.
+- Travel is movement, not a turn.
+- At a round's end a hireling with a healing spell and slot casts it on a fallen member of the party instead of attacking.
+- The stored expedition gains a field: 0.13 cannot load an expedition that 0.14.0 wrote.
+
 ## 0.13.1
 
 - The map page refreshes again. Since 0.10.0 its script stopped on an undefined variable and never checked for changes. A refresh now keeps an open list, its focus and the scroll position, and updates the explored-hex count.

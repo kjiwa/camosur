@@ -1011,6 +1011,9 @@ def play_lines(app, feed, bedrock, *lines):
 SITE_HEX = (-1, 1)
 
 
+TAUNT = ("check", {"pc": "alice", "test": "Intimidation", "dc": 10})
+
+
 def goblin_fight(app, clock, spent=(), **changes):
     exp = start(app, clock)
     exp = replace(
@@ -1167,46 +1170,137 @@ def test_foes_attack_when_a_free_text_speaker_closes_the_round(
     west_marches_app, feed, db, clock
 ):
     exp = goblin_fight(west_marches_app, clock, spent=("turn:bob",))
-    west_marches_app.rng = ScriptedRng(2)
+    west_marches_app.rng = ScriptedRng(15, 2)
     bedrock = ScriptedBedrock(
-        says("alice jeers at the goblin."), says("The goblin lunges and misses.")
+        calls(TAUNT),
+        says("alice jeers at the goblin."),
+        says("The goblin lunges and misses."),
     )
 
     turn(west_marches_app, feed, bedrock, (ALICE, "I taunt the goblin"))
 
-    (log,) = logged_of(west_marches_app, exp)
-    assert log.startswith("goblin-1 Scimitar vs alice")
-    result, story, then = sent(db)
-    assert result == f"Result: {log}"
-    assert story == "The goblin lunges and misses."
-    assert log in str(bedrock.requests[1]["messages"][-1])
-    gs = campaign_store(west_marches_app.store)
-    assert gs.expedition(CAMPAIGN, exp.id).spent == ()
+    check, attack = logged_of(west_marches_app, exp)
+    assert attack.startswith("goblin-1 Scimitar vs alice")
+    results = [f"Result: {check}", f"Result: {attack}"]
+    assert told(db) == [*results, "The goblin lunges and misses."]
+    assert attack in str(bedrock.requests[2]["messages"][-1])
+    assert spent_of(west_marches_app, exp) == ()
 
 
-def test_free_text_in_a_fight_is_the_speakers_turn(west_marches_app, feed, db, clock):
+def spent_of(app, exp):
+    return campaign_store(app.store).expedition(CAMPAIGN, exp.id).spent
+
+
+def test_free_text_that_does_something_in_a_fight_is_the_speakers_turn(
+    west_marches_app, feed, db, clock
+):
     exp = goblin_fight(west_marches_app, clock)
-    bedrock = ScriptedBedrock(says("The goblin watches."))
+    bedrock = ScriptedBedrock(calls(TAUNT), says("The goblin watches."))
 
     turn(west_marches_app, feed, bedrock, (ALICE, "I taunt the goblin"))
 
-    gs = campaign_store(west_marches_app.store)
-    assert gs.expedition(CAMPAIGN, exp.id).spent == ("turn:alice",)
-    assert len(bedrock.requests) == 1
+    assert spent_of(west_marches_app, exp) == ("turn:alice",)
+    assert len(bedrock.requests) == 2
+
+
+NOTHING = {
+    "a question": ("what does the goblin wear?", []),
+    "a mistyped foe": ("!dnd attack goblin-3", []),
+    "a mistyped spell": ("!dnd cast fierbolt goblin-1", []),
+    "a refused call": (
+        "I swing at the third one",
+        [("attack", {"pc": "alice", "weapon": "Longsword", "foe": "goblin-3"})],
+    ),
+    "a call for no character": ("I flip a coin", [("roll", {"dice": "1d20"})]),
+}
+
+
+@pytest.mark.parametrize("spent", [("turn:bob",), ("turn:alice",)])
+@pytest.mark.parametrize("path", NOTHING)
+def test_a_line_that_does_nothing_in_a_fight_is_no_turn(
+    west_marches_app, feed, db, clock, path, spent
+):
+    line, uses = NOTHING[path]
+    exp = goblin_fight(west_marches_app, clock, spent=spent)
+    hire(west_marches_app.store, exp, hirer="alice", hp=0, status="dying")
+    responses = [calls(*uses)] if uses else []
+    bedrock = ScriptedBedrock(*responses, says("The goblin watches."))
+
+    turn(west_marches_app, feed, bedrock, (ALICE, line))
+
+    assert spent_of(west_marches_app, exp) == spent
+    assert not any("goblin-1 Scimitar" in x for x in logged_of(west_marches_app, exp))
+    assert not any("death save" in x for x in logged_of(west_marches_app, exp))
+    assert len(bedrock.requests) == len(responses) + 1
+
+
+def test_a_second_turn_by_free_text_closes_the_round_before_the_action(
+    west_marches_app, feed, db, clock
+):
+    exp = goblin_fight(west_marches_app, clock, spent=("turn:alice",))
+    west_marches_app.rng = ScriptedRng(2, 2)
+    swing = ("attack", {"pc": "alice", "weapon": "Longsword", "foe": "goblin-1"})
+    bedrock = ScriptedBedrock(calls(swing), says("Steel rings."))
+
+    turn(west_marches_app, feed, bedrock, (ALICE, "I swing at it"))
+
+    foe, own = logged_of(west_marches_app, exp)
+    assert foe.startswith("goblin-1 Scimitar vs alice")
+    assert own.startswith("alice Longsword vs goblin-1")
+    result = bedrock.requests[1]["messages"][2]["content"][0]["toolResult"]
+    assert foe in result["content"][0]["text"] and own in result["content"][0]["text"]
+    assert told(db) == [f"Result: {foe}", f"Result: {own}", "Steel rings."]
+    assert spent_of(west_marches_app, exp) == ("turn:alice",)
+
+
+@pytest.mark.parametrize("line", ["!dnd go sw", "!dnd flee", "I lead us away"])
+def test_travel_in_a_fight_is_no_turn(west_marches_app, feed, db, clock, line):
+    exp = goblin_fight(west_marches_app, clock, spent=("turn:alice",))
+    hire(west_marches_app.store, exp, hirer="alice")
+    free = line.startswith("I ")
+    responses = [calls(("move", {"direction": "sw"}))] if free else []
+    bedrock = ScriptedBedrock(*responses, says("You slip away."))
+
+    turn(west_marches_app, feed, bedrock, (ALICE, line))
+
+    (log,) = logged_of(west_marches_app, exp)
+    assert log.startswith("moved ")
 
 
 def test_a_busy_model_at_the_round_end_keeps_the_first_story(
     west_marches_app, feed, db, clock
 ):
     goblin_fight(west_marches_app, clock, spent=("turn:bob",))
-    west_marches_app.rng = ScriptedRng(2)
-    bedrock = ScriptedBedrock(says("alice jeers at the goblin."), throttled())
+    west_marches_app.rng = ScriptedRng(15, 2)
+    bedrock = ScriptedBedrock(
+        calls(TAUNT), says("alice jeers at the goblin."), throttled()
+    )
 
     turn(west_marches_app, feed, bedrock, (ALICE, "I taunt the goblin"))
 
-    result, story, then = sent(db)
+    _, result, story, _ = sent(db)
     assert result.startswith("Result: goblin-1 Scimitar vs alice")
     assert story == "alice jeers at the goblin."
+
+
+@pytest.mark.parametrize(
+    "retelling",
+    [says(""), says("(silence)"), calls(("roll", {"dice": "1d20"}))],
+    ids=["empty", "silent", "tool-only"],
+)
+def test_a_retelling_with_nothing_to_say_keeps_the_first_story(
+    west_marches_app, feed, db, clock, retelling
+):
+    goblin_fight(west_marches_app, clock, spent=("turn:bob",))
+    west_marches_app.rng = ScriptedRng(15, 2)
+    bedrock = ScriptedBedrock(
+        calls(TAUNT), says("alice jeers at the goblin."), retelling
+    )
+
+    turn(west_marches_app, feed, bedrock, (ALICE, "I taunt the goblin"))
+
+    assert told(db)[-1] == "alice jeers at the goblin."
+    assert len(bedrock.requests) == 3
 
 
 def test_free_text_in_a_fight_is_not_offered_foe_attack_or_death_save(
@@ -1378,8 +1472,11 @@ def test_nothing_more_is_played_once_the_party_is_home(
     results = [line for line in sent(db) if line.startswith("Result: ")]
     assert results == ["Result: moved w to town; the expedition ends"]
     assert "the expedition has ended" in sent(db)
+    assert sent(db).count(gm.UNPLAYED.format("bob")) == 1
+    assert guide.OFFLINE_NOTE not in sent(db)
     for request in bedrock.requests:
         assert "toolConfig" not in request
+        assert "I groan" not in str(request["messages"])
     assert Character.from_item(gs.pc(CAMPAIGN, "bob")).status == "dying"
     came_home_paid_once(west_marches_app, db, exp)
 
@@ -1396,6 +1493,7 @@ def test_a_busy_model_on_arrival_still_tells_the_summary(
     )
 
     assert gm.BUSY_LINE not in sent(db)
+    assert gm.UNPLAYED.format("bob") in sent(db)
     came_home_paid_once(west_marches_app, db, exp)
 
 
@@ -1414,3 +1512,24 @@ def test_a_typed_long_rest_afield_is_played_by_code(
     assert sent(db)[-1].startswith("Next: ")
     gs = campaign_store(west_marches_app.store)
     assert gs.expedition(CAMPAIGN, exp.id).camped == ("alice",)
+
+
+@pytest.mark.parametrize("down", ["dying", "stable"])
+@pytest.mark.parametrize(("slots", "heals"), [([2], True), ([0], False)])
+def test_a_hireling_with_a_healing_slot_heals_the_fallen_at_the_rounds_end(
+    west_marches_app, feed, db, clock, down, slots, heals
+):
+    exp = goblin_fight(west_marches_app, clock)
+    hire(west_marches_app.store, exp, hirer="alice", class_="Cleric", slots=slots)
+    gs = campaign_store(west_marches_app.store)
+    gs.put_pc(CAMPAIGN, "bob", {**gs.pc(CAMPAIGN, "bob"), "hp": 0, "status": down})
+    west_marches_app.rng = ScriptedRng(2, 8 if heals else 2, 2)
+    bedrock = ScriptedBedrock(says("Steel rings."))
+
+    play_lines(west_marches_app, feed, bedrock, (ALICE, "!dnd attack goblin-1"))
+
+    log = logged_of(west_marches_app, exp)
+    assert any(x.startswith("Bram casts Cure Wounds heals bob") for x in log) == heals
+    assert any(x.startswith("Bram Mace vs ") for x in log) != heals
+    bob = Character.from_item(gs.pc(CAMPAIGN, "bob"))
+    assert (bob.hp > 0) == heals
