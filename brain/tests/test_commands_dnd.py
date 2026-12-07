@@ -425,10 +425,10 @@ def test_map_shows_the_party_on_expedition(store):
 def test_map_appends_url_when_configured(store):
     from dataclasses import replace
 
-    from brain.config import MapConfig
+    from brain.config import Pages
 
     roster(store, "ada")
-    cfg = replace(CONFIG, map=MapConfig(url="https://example.com/map", bucket="b"))
+    cfg = replace(CONFIG, pages=Pages(url="https://example.com"))
     run_dnd(store, cfg, LOCAL, "character new Brom fighter human")
     lines = run_dnd(store, cfg, LOCAL, "map").lines
     assert len(lines) == 3
@@ -737,10 +737,10 @@ def test_status_says_where_the_sender_stands_in_an_open_expedition(store):
 def test_status_names_the_map_when_one_is_configured(store):
     from dataclasses import replace
 
-    from brain.config import MapConfig
+    from brain.config import Pages
 
     roster(store, "ada")
-    cfg = replace(CONFIG, map=MapConfig(url="https://example.com/map", bucket="b"))
+    cfg = replace(CONFIG, pages=Pages(url="https://example.com"))
     lines = run_dnd(store, cfg, LOCAL, "status", sender="ada").lines
     assert lines[0] == (
         "Campaign west: town Oakby, 0 hexes explored. "

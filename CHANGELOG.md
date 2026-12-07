@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+One config schema. A `.toml` or `.json` file is read the same way everywhere, every key is optional, and an unknown key or a wrongly typed value is an error line naming the file. `runner/camosur.example.toml` lists every key. Needs terraform-aws-camosur v0.9.0 on AWS.
+
+- `camosur check [--config]` validates the config and persona and prints what they resolve to.
+- Breaking: `camosur run --relay` and `--brain`, and the `relay.json`/`brain.json` fallback, are removed. Pass `--config camosur.json`.
+- Breaking: `[routes]` entries are `"provider:model"` or `{ model, input_usd_per_mtok, output_usd_per_mtok, max_context_tokens }`. `model_id` is renamed `model`; `speaks` and `max_output_tokens` are removed and follow the route name (`review`: 600 output tokens). Only `banter`, `guard`, `reflection`, `west_marches` and `review` are accepted; the middle three use `banter` unless set. `--model` sets `banter` only.
+- Breaking: `status.url` is `[pages] url`; `status.parameter` is `[pages] key = "ssm:<name>"`; `status.bucket`, `review.bucket` and `map.bucket`/`map.prefix`/`map.directory` are the one `out`, a directory or `s3://bucket/prefix`, holding `status/`, `map/` and `review/`.
+- Breaking: `[map]` is removed (`url`, `style`, `directory`, `bucket`, `prefix`, `endpoint_url`, `region`, `image_model`, `usd_per_image`), and with it generated map tiles. For an S3-compatible store set `AWS_ENDPOINT_URL_S3`. Maps are always published under `out`, by default the `camosur` directory beside the database.
+- Breaking: `bedrock_region` is `[aws] region` (default `AWS_REGION`, `AWS_DEFAULT_REGION`, then the AWS profile), `bedrock_function` is `[aws] converse_function`, `weather_function` and `log_group` move under `[aws]`.
+- Breaking: `owner_handle` is `[owner] handle`; `[owner] accounts` is new.
+- Breaking: `reflection.enabled` is removed; reflection always runs.
+- Breaking: a `version` key is no longer read.
+- `family` is also a top-level key, the default of every network.
+- Breaking for code that imports camosur: `Config.load` (relay and brain), `runner.config.load_toml` (use `load`), `brain.config.StatusPage` and `MapConfig`, `brain.detect.routes_for_model`, `brain.guard.MAX_OUTPUT_TOKENS` and `brain.west_marches.tiles` are removed.
+
 ## 0.12.1
 
 - Hirelings appear on the campaign page's Party card, with the character who hired them, and in the post made when an expedition sets out.

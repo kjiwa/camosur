@@ -81,11 +81,11 @@ def table_note(campaign: str, town: str, nick: str) -> str:
 
 
 def map_url(config: Config, meta: dict, campaign: str, network: str) -> str | None:
-    """The campaign's published map page, when the map is configured."""
-    if config.map is None:
+    """The campaign's published map page, when pages have a URL."""
+    if not config.pages.url:
         return None
     channel_network = str(meta.get("channel", "")).split("#", 1)[0] or network
-    return f"{config.map.url}/{quote(channel_network, safe='')}/{quote(campaign, safe='')}/map.html"
+    return f"{config.pages.url}/map/{quote(channel_network, safe='')}/{quote(campaign, safe='')}/map.html"
 
 
 def _usage(noun: str, verb: str) -> str:

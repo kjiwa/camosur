@@ -71,7 +71,7 @@ def run_in(
         store,
         config,
         now,
-        Links(config.status),
+        Links(config.pages, config.aws.region),
         sender,
         channel_pk,
         effective_network,

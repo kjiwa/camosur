@@ -1,0 +1,140 @@
+"""What `camosur check` prints: every setting as resolved, derived values included."""
+
+import textwrap
+from collections.abc import Iterator
+
+from brain.config import CHATTINESS_NAMES, ROUTE_SHAPES, Route
+from camosur import irc
+from relay.config import FAMILIES, NetworkConfig
+from runner.config import RunSpec
+
+INDENT = "    "
+MIN_WIDTH = 20
+FAMILY_NAMES = {value: name for name, value in FAMILIES.items()}
+
+Section = tuple[str, dict[str, object]]
+
+
+def _show(value: object) -> str:
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if value is None or value == "" or value == () or value == []:
+        return "-"
+    if isinstance(value, tuple | list):
+        return ", ".join(str(item) for item in value)
+    return str(value)
+
+
+def _level(value: int) -> str:
+    return f"{value} ({CHATTINESS_NAMES[value]})"
+
+
+def _route(route: Route | None) -> str:
+    if route is None:
+        return "-"
+    parts = [
+        route.model_id,
+        "speaks" if route.speaks else "silent",
+        f"{route.max_output_tokens} output tokens",
+        f"USD {route.input_usd_per_mtok:g}/{route.output_usd_per_mtok:g} per Mtok",
+    ]
+    if route.max_context_tokens:
+        parts.append(f"{route.max_context_tokens} context tokens")
+    return ", ".join(parts)
+
+
+def _server(net: NetworkConfig, host: str) -> str:
+    # The defaults `relay.supervisor` connects with.
+    tls = net.tls.get(host, True)
+    text = f"{host}:{net.ports.get(host, irc.PORT)} {'tls' if tls else 'plain'}"
+    pinned = net.fingerprints.get(host)
+    return f"{text} pinned {pinned}" if pinned else text
+
+
+def _top(spec: RunSpec, source: str) -> Section:
+    brain = spec.brain
+    return "", {
+        "config": source,
+        "persona": spec.persona_path,
+        "db": spec.db_path,
+        "out": brain.out,
+        "timezone": brain.timezone,
+        **spec.defaults,
+        "ignore_prefixes": brain.ignore_prefixes,
+        "default_chattiness": _level(brain.default_chattiness),
+        "link_titles": brain.link_titles,
+        "calendars": brain.calendars,
+    }
+
+
+def _settings(spec: RunSpec) -> Iterator[Section]:
+    brain = spec.brain
+    yield "pages", vars(brain.pages)
+    yield "owner", {"handle": brain.owner_handle}
+    yield "routes", {name: _route(brain.routes.get(name)) for name in ROUTE_SHAPES}
+    yield "budget", vars(brain.budget)
+    yield "catchup", vars(brain.catchup)
+    yield "slap", vars(brain.slap)
+    yield "reflection", vars(brain.reflection)
+    yield (
+        "review",
+        {
+            **vars(brain.review),
+            "chattiness_floor": _level(brain.review.chattiness_floor),
+            "chattiness_ceiling": _level(brain.review.chattiness_ceiling),
+        },
+    )
+    yield "aws", vars(brain.aws)
+
+
+def _network(spec: RunSpec, name: str) -> Section:
+    brain, net = spec.brain, spec.relay.networks[name]
+    owner = brain.owner_for(name)
+    return f"networks.{name}", {
+        "servers": [_server(net, host) for host in net.servers],
+        "channels": spec.channels[name],
+        "nicks": net.nicks,
+        "realname": net.realname,
+        "family": FAMILY_NAMES[net.family],
+        "ident": net.ident,
+        "owner_masks": owner.masks,
+        "owner_accounts": owner.accounts,
+        "ignore_prefixes": brain.ignore_prefixes_for(name),
+        "default_chattiness": _level(brain.default_chattiness_for(name)),
+        "link_titles": brain.link_titles_for(name),
+        "calendars": brain.calendars_for(name),
+        "botlist": net.botlist,
+        "maintainer": net.maintainer,
+        "description": net.description,
+        "botlist_commands": net.botlist_commands,
+        "sasl_username": net.sasl_username,
+        "sasl_password_env": net.sasl_password_env,
+    }
+
+
+def _wrap(text: str, width: int) -> list[str]:
+    ascii_text = text.encode("ascii", "backslashreplace").decode()
+    return textwrap.wrap(
+        ascii_text,
+        max(width, MIN_WIDTH),
+        subsequent_indent=INDENT,
+        break_on_hyphens=False,
+    )
+
+
+def _lines(section: Section, width: int) -> Iterator[str]:
+    title, rows = section
+    if title:
+        yield ""
+        yield from _wrap(f"[{title}]", width)
+    for key, value in rows.items():
+        yield from _wrap(f"{key} = {_show(value)}", width)
+
+
+def render(spec: RunSpec, source: str, width: int) -> str:
+    sections = [
+        _top(spec, source),
+        *_settings(spec),
+        *(_network(spec, name) for name in spec.relay.networks),
+    ]
+    return "\n".join(line for s in sections for line in _lines(s, width))

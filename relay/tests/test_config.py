@@ -1,4 +1,3 @@
-import json
 import socket
 
 import pytest
@@ -17,25 +16,19 @@ def _net(**overrides):
     }
 
 
-def test_config_load(tmp_path):
-    path = tmp_path / "relay.json"
-    path.write_text(
-        json.dumps(
-            {
-                "networks": {
-                    "efnet": _net(
-                        servers=[{"host": "a.test"}, {"host": "b.test"}],
-                        nicks=["x", "y"],
-                        realname="x bot",
-                    )
-                },
-                "version": "abc12345",
-                "log_group": "/x/relay",
-            }
-        )
-    )
-    config = Config.load(str(path))
-    assert (config.version, config.log_group) == ("abc12345", "/x/relay")
+def test_config():
+    raw = {
+        "networks": {
+            "efnet": _net(
+                servers=[{"host": "a.test"}, {"host": "b.test"}],
+                nicks=["x", "y"],
+                realname="x bot",
+            )
+        },
+        "log_group": "/x/relay",
+    }
+    config = Config.from_dict(raw)
+    assert config.log_group == "/x/relay"
     net = config.networks["efnet"]
     assert net.servers == ("a.test", "b.test")
     assert net.nicks == ("x", "y")
@@ -53,88 +46,61 @@ def test_config_load(tmp_path):
         ("any", socket.AF_UNSPEC),
     ],
 )
-def test_config_load_maps_family(tmp_path, value, family):
-    path = tmp_path / "relay.json"
-    path.write_text(json.dumps({"networks": {"efnet": _net(family=value)}}))
-    assert Config.load(str(path)).networks["efnet"].family == family
+def test_config_maps_family(value, family):
+    raw = {"networks": {"efnet": _net(family=value)}}
+    assert Config.from_dict(raw).networks["efnet"].family == family
 
 
-@pytest.mark.parametrize("raw", [{"family": "inet4"}, {}])
-def test_config_load_requires_a_known_family(tmp_path, raw):
+@pytest.mark.parametrize("overrides", [{"family": "inet4"}, {}])
+def test_config_requires_a_known_family(overrides):
     net = _net()
     del net["family"]
-    net.update(raw)
-    path = tmp_path / "relay.json"
-    path.write_text(json.dumps({"networks": {"efnet": net}}))
+    net.update(overrides)
+    raw = {"networks": {"efnet": net}}
     with pytest.raises((ValueError, KeyError)):
-        Config.load(str(path))
+        Config.from_dict(raw)
 
 
-def test_config_load_reads_fingerprints(tmp_path):
-    path = tmp_path / "relay.json"
-    path.write_text(
-        json.dumps(
-            {
-                "networks": {
-                    "efnet": _net(
-                        servers=[
-                            {"host": "a.test", "fingerprint": "ab" * 32},
-                            {"host": "b.test"},
-                        ]
-                    )
-                }
-            }
-        )
-    )
-    assert Config.load(str(path)).networks["efnet"].fingerprints == {
-        "a.test": "ab" * 32
+def test_config_reads_fingerprints():
+    raw = {
+        "networks": {
+            "efnet": _net(
+                servers=[
+                    {"host": "a.test", "fingerprint": "ab" * 32},
+                    {"host": "b.test"},
+                ]
+            )
+        }
     }
+    assert Config.from_dict(raw).networks["efnet"].fingerprints == {"a.test": "ab" * 32}
 
 
-def test_config_load_normalizes_fingerprints(tmp_path):
-    path = tmp_path / "relay.json"
+def test_config_normalizes_fingerprints():
     colons = ":".join(["AB"] * 32)
-    path.write_text(
-        json.dumps(
-            {
-                "networks": {
-                    "efnet": _net(servers=[{"host": "a.test", "fingerprint": colons}])
-                }
-            }
-        )
-    )
-    assert Config.load(str(path)).networks["efnet"].fingerprints == {
-        "a.test": "ab" * 32
+    raw = {
+        "networks": {"efnet": _net(servers=[{"host": "a.test", "fingerprint": colons}])}
     }
+    assert Config.from_dict(raw).networks["efnet"].fingerprints == {"a.test": "ab" * 32}
 
 
-def test_config_load_rejects_invalid_fingerprint(tmp_path):
-    path = tmp_path / "relay.json"
-    path.write_text(
-        json.dumps(
-            {
-                "networks": {
-                    "efnet": _net(servers=[{"host": "a.test", "fingerprint": "xyz"}])
-                }
-            }
-        )
-    )
+def test_config_rejects_invalid_fingerprint():
+    raw = {
+        "networks": {"efnet": _net(servers=[{"host": "a.test", "fingerprint": "xyz"}])}
+    }
     with pytest.raises(ValueError):
-        Config.load(str(path))
+        Config.from_dict(raw)
 
 
-def test_config_load_defaults_version_and_log_group(tmp_path):
-    path = tmp_path / "relay.json"
-    path.write_text(json.dumps({"networks": {"efnet": _net()}}))
-    config = Config.load(str(path))
+def test_config_defaults_version_and_log_group():
+    raw = {"networks": {"efnet": _net()}}
+    config = Config.from_dict(raw)
     assert (config.version, config.log_group) == ("dev", "")
 
 
-def test_config_load_rejects_a_network_name_that_breaks_keys(tmp_path):
-    path = tmp_path / "relay.json"
-    path.write_text(json.dumps({"networks": {"EF#net": _net()}}))
+def test_config_rejects_a_network_name_that_breaks_keys():
+    raw = {"networks": {"EF#net": _net()}}
     with pytest.raises(ValueError, match="network"):
-        Config.load(str(path))
+        Config.from_dict(raw)
 
 
 def test_config_from_dict_reads_ports_and_tls():

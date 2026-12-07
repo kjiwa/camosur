@@ -18,17 +18,16 @@ from runner import main as runner
 from shared.keys import chan_pk
 from shared.sqlite import Db
 
-RELAY_JSON = {
-    "networks": {
-        "efnet": {
-            "servers": [{"host": "a.test"}],
-            "nicks": ["x"],
-            "realname": "x",
-            "family": "inet6",
-            "ident": False,
-        }
-    }
+CONFIG = {
+    "networks": {"efnet": {"servers": ["a.test"]}},
+    "routes": RAW["routes"],
 }
+
+
+def write_config(tmp_path, **overrides):
+    path = tmp_path / "camosur.json"
+    path.write_text(json.dumps({**CONFIG, **overrides}))
+    return str(path)
 
 
 @pytest.mark.parametrize("argv", [["--help"], ["run", "--help"]])
@@ -48,14 +47,16 @@ def test_only_takes_relay_or_brain(capsys):
     assert "relay" in err and "brain" in err
 
 
-def test_defaults_are_in_the_working_directory():
+def test_the_database_and_config_default_to_the_file():
     options = runner.parse(["run"])
-    assert (options.only, options.db, options.relay, options.brain) == (
-        None,
-        "camosur.db",
-        "relay.json",
-        "brain.json",
-    )
+    assert (options.only, options.db, options.config) == (None, None, None)
+
+
+@pytest.mark.parametrize("flag", ["--relay", "--brain"])
+def test_the_json_flags_are_gone(flag, capsys):
+    with pytest.raises(SystemExit) as exit_:
+        runner.main(["run", flag, "x.json"])
+    assert exit_.value.code == 2
 
 
 def stub_run(monkeypatch):
@@ -76,9 +77,8 @@ def test_a_builtin_activity_that_fails_to_load_stops_the_run(tmp_path, monkeypat
     stub_run(monkeypatch)
     monkeypatch.setattr(activities, "entry_points", lambda group: [])
     monkeypatch.setattr(activities, "_import_target", broken)
-    (tmp_path / "relay.json").write_text(json.dumps(RELAY_JSON))
     argv = ["run", "--only", "relay", "--db", str(tmp_path / "c.db")]
-    argv += ["--relay", str(tmp_path / "relay.json")]
+    argv += ["--config", write_config(tmp_path)]
     activities.activities.cache_clear()
     try:
         with pytest.raises(ImportError, match="broken activity"):
@@ -87,23 +87,25 @@ def test_a_builtin_activity_that_fails_to_load_stops_the_run(tmp_path, monkeypat
         activities.activities.cache_clear()
 
 
-def test_only_relay_loads_no_brain_config(tmp_path, monkeypatch):
+def test_only_relay_starts_no_brain(tmp_path, monkeypatch):
     seen = stub_run(monkeypatch)
-    (tmp_path / "relay.json").write_text(json.dumps(RELAY_JSON))
+    monkeypatch.setattr(runner, "load_app", None)
     argv = ["run", "--only", "relay", "--db", str(tmp_path / "c.db")]
-    argv += ["--relay", str(tmp_path / "relay.json")]
-    argv += ["--brain", str(tmp_path / "missing.json")]
+    argv += ["--config", write_config(tmp_path)]
     assert runner.main(argv) == 7
     assert seen["relay"] is not None
     assert seen["app"] is None
 
 
-def test_only_brain_loads_no_relay_config(tmp_path, monkeypatch):
+def test_only_brain_starts_no_relay(tmp_path, monkeypatch):
     seen = stub_run(monkeypatch)
     app = object()
-    monkeypatch.setattr(runner, "load_app", lambda path, db, persona_path: (app, None))
+    monkeypatch.setattr(
+        runner, "load_app", lambda config, db, persona_path: (app, None)
+    )
+    monkeypatch.setattr(runner, "ensure_claim_code", lambda store, config: None)
     argv = ["run", "--only", "brain", "--db", str(tmp_path / "c.db")]
-    argv += ["--relay", str(tmp_path / "missing.json")]
+    argv += ["--config", write_config(tmp_path)]
     assert runner.main(argv) == 0
     assert seen["relay"] is None
     assert seen["app"] is app
@@ -169,14 +171,21 @@ def test_an_emitted_event_wakes_the_brain_and_reaches_serve_batch(monkeypatch):
     assert [(call[1], len(call[2])) for call in served] == [(chan_pk("efnet", "#x"), 1)]
 
 
-def converse_config(function):
-    return SimpleNamespace(bedrock_function=function, bedrock_region="us-west-2")
+def aws_config(**settings):
+    aws = {
+        "region": "us-west-2",
+        "converse_function": "",
+        "weather_function": "",
+        "log_group": "",
+        **settings,
+    }
+    return SimpleNamespace(aws=SimpleNamespace(**aws), out="")
 
 
 def test_chat_model_uses_pydantic_ai_without_a_function():
     from brain import llm
 
-    model = runner.chat_model(converse_config(""))
+    model = runner.chat_model(aws_config())
     assert isinstance(model, llm.PydanticAIChatModel)
     assert model.bedrock_region == "us-west-2"
 
@@ -189,7 +198,7 @@ def test_chat_model_proxies_over_a_patient_unretried_lambda_client(monkeypatch):
     monkeypatch.setattr(
         "boto3.client", lambda name, **kwargs: made.append((name, kwargs)) or name
     )
-    model = runner.chat_model(converse_config("camosur-converse"))
+    model = runner.chat_model(aws_config(converse_function="camosur-converse"))
     assert isinstance(model, llm.ConverseChatModel)
     assert isinstance(model.client, ProxyClient)
     assert model.client.function == "camosur-converse"
@@ -202,18 +211,8 @@ def test_chat_model_proxies_over_a_patient_unretried_lambda_client(monkeypatch):
     assert kwargs["region_name"] == "us-west-2"
 
 
-def brain_config():
-    return SimpleNamespace(
-        bedrock_function="",
-        weather_function="",
-        bedrock_region="us-west-2",
-        log_group="",
-        status=None,
-    )
-
-
 def test_weather_proxy_returns_none_without_function():
-    assert runner.weather_proxy(SimpleNamespace(weather_function="")) is None
+    assert runner.weather_proxy(aws_config()) is None
 
 
 def test_weather_proxy_invokes_dualstack_lambda(monkeypatch):
@@ -232,9 +231,7 @@ def test_weather_proxy_invokes_dualstack_lambda(monkeypatch):
         "boto3.client",
         lambda name, **kwargs: made.append((name, kwargs)) or FakeLambda(),
     )
-    proxy = runner.weather_proxy(
-        SimpleNamespace(weather_function="camosur-weather", bedrock_region="us-west-2")
-    )
+    proxy = runner.weather_proxy(aws_config(weather_function="camosur-weather"))
     assert proxy is not None
     assert proxy({"action": "geocode", "query": "Seattle"}) == {"results": []}
     ((name, kwargs),) = made
@@ -259,34 +256,36 @@ class Recorder:
 def load_with(monkeypatch, config):
     seen = {}
     recorder = Recorder()
-    monkeypatch.setattr(runner.BrainConfig, "load", lambda path: config)
     monkeypatch.setattr(runner, "chat_model", lambda c: "model")
-    monkeypatch.setattr(runner.aws, "client", lambda service: recorder)
+    monkeypatch.setattr(runner.aws, "client", lambda service, **kwargs: recorder)
     monkeypatch.setattr(
         runner, "ship_logs", lambda client, group, side: ("shipper", group, side)
     )
     monkeypatch.setattr(
-        runner, "build", lambda c, store, model, **callbacks: seen.update(callbacks)
+        runner,
+        "build",
+        lambda c, store, model, **callbacks: seen.update(callbacks, model=model),
     )
-    app, shipper = runner.load_app("brain.json", Db())
+    monkeypatch.setattr(runner, "map_publisher", lambda c: None)
+    for name in (
+        "review_source",
+        "review_history",
+        "review_publisher",
+        "review_answers",
+        "review_answer_dropper",
+    ):
+        monkeypatch.setattr(runner, name, lambda c: None)
+    app, shipper = runner.load_app(config, Db())
     return seen, recorder, shipper
 
 
 def test_load_app_hands_the_chat_model_to_build(monkeypatch):
-    seen = {}
-    monkeypatch.setattr(runner.BrainConfig, "load", lambda path: brain_config())
-    monkeypatch.setattr(runner, "chat_model", lambda c: "model")
-    monkeypatch.setattr(
-        runner,
-        "build",
-        lambda c, store, model, **callbacks: seen.update(model=model),
-    )
-    runner.load_app("brain.json", Db())
+    seen, _, _ = load_with(monkeypatch, aws_config())
     assert seen["model"] == "model"
 
 
 def test_without_a_log_group_or_bucket_the_brain_wires_no_aws(monkeypatch):
-    seen, recorder, shipper = load_with(monkeypatch, brain_config())
+    seen, recorder, shipper = load_with(monkeypatch, aws_config())
     assert shipper is None
     seen["spend_today"](0.5)
     seen["publish_status"]({"as_of": "x", "sections": {}})
@@ -294,8 +293,7 @@ def test_without_a_log_group_or_bucket_the_brain_wires_no_aws(monkeypatch):
 
 
 def test_a_log_group_ships_the_brain_logs_and_sends_spend_today(monkeypatch):
-    config = brain_config()
-    config.log_group = "/camosur/relay"
+    config = aws_config(log_group="/camosur/relay")
     seen, recorder, shipper = load_with(monkeypatch, config)
     assert shipper == ("shipper", "/camosur/relay", "brain")
     seen["spend_today"](0.5)
@@ -305,37 +303,36 @@ def test_a_log_group_ships_the_brain_logs_and_sends_spend_today(monkeypatch):
     assert call["MetricData"] == [{"MetricName": "SpendToday", "Value": 0.5}]
 
 
-def test_a_status_bucket_publishes_the_document_as_json(monkeypatch):
-    config = brain_config()
-    config.status = SimpleNamespace(bucket="camosur-relay")
+@pytest.mark.parametrize(
+    ("out", "key"),
+    [
+        ("s3://data-bucket", "status/sections.json"),
+        ("s3://data-bucket/bot", "bot/status/sections.json"),
+    ],
+)
+def test_an_s3_out_publishes_the_status_document_as_json(out, key, monkeypatch):
+    config = aws_config()
+    config.out = out
     seen, recorder, _ = load_with(monkeypatch, config)
     document = {"as_of": "x", "sections": {"presence": {"title": "Presence"}}}
     seen["publish_status"](document)
     ((kind, call),) = recorder.calls
     assert kind == "object"
-    assert (call["Bucket"], call["Key"]) == ("camosur-relay", "status/sections.json")
+    assert (call["Bucket"], call["Key"]) == ("data-bucket", key)
     assert json.loads(call["Body"]) == document
     assert call["ContentType"] == "application/json"
-
-
-def test_a_status_page_without_a_bucket_publishes_nothing(monkeypatch):
-    config = brain_config()
-    config.status = SimpleNamespace(bucket="")
-    seen, recorder, _ = load_with(monkeypatch, config)
-    seen["publish_status"]({})
-    assert recorder.calls == []
 
 
 def test_the_relay_ships_its_logs_and_sends_site_up(tmp_path, monkeypatch):
     recorder = Recorder()
     shipped = []
-    monkeypatch.setattr(runner.aws, "client", lambda service: recorder)
+    monkeypatch.setattr(runner.aws, "client", lambda service, **kwargs: recorder)
     monkeypatch.setattr(
         runner, "ship_logs", lambda client, group, side: shipped.append((group, side))
     )
-    path = tmp_path / "relay.json"
-    path.write_text(json.dumps({**RELAY_JSON, "log_group": "/camosur/relay"}))
-    relay, shipper = runner.load_relay(str(path), Db(), asyncio.Event())
+    aws = {"region": "us-west-2", "log_group": "/camosur/relay"}
+    spec = runner.load(write_config(tmp_path, aws=aws))
+    relay, shipper = runner.load_relay(spec, Db(), asyncio.Event())
     assert shipped == [("/camosur/relay", "relay")]
     relay.metric(1)
     assert recorder.calls[0][1]["MetricData"] == [{"MetricName": "SiteUp", "Value": 1}]
@@ -473,7 +470,6 @@ def test_a_brain_only_run_loads_the_persona_beside_its_config(tmp_path, monkeypa
     persona.write_text(
         EXAMPLE_PERSONA.read_text().replace('name = "wren"', 'name = "quill"')
     )
-    (tmp_path / "brain.json").write_text(json.dumps(RAW))
     monkeypatch.setattr(runner, "chat_model", lambda config: None)
     seen = []
 
@@ -482,8 +478,38 @@ def test_a_brain_only_run_loads_the_persona_beside_its_config(tmp_path, monkeypa
         return 0
 
     monkeypatch.setattr(runner, "run", run)
-    argv = ["run", "--only", "brain", "--brain", str(tmp_path / "brain.json")]
+    argv = ["run", "--only", "brain", "--config", write_config(tmp_path)]
     argv += ["--db", str(tmp_path / "camosur.db")]
 
     assert runner.main(argv) == 0
     assert seen == [(None, "quill")]
+
+
+def test_check_prints_the_resolved_config_within_the_terminal(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setenv("COLUMNS", "40")
+    path = write_config(tmp_path, disclosure_note="AI bot - " + "caf\u00e9" * 20)
+
+    assert runner.main(["check", "--config", path]) == 0
+
+    out = capsys.readouterr().out
+    assert out.isascii()
+    assert max(len(line) for line in out.splitlines()) <= 40
+    joined = "".join(line.strip() for line in out.splitlines())
+    assert "caf\\xe9" * 20 in joined
+    for title in ("[pages]", "[routes]", "[aws]", "[networks.efnet]"):
+        assert title in out
+
+
+def test_check_without_a_config_resolves_the_defaults(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setenv("COLUMNS", "140")
+
+    assert runner.main(["check"]) == 0
+
+    out = capsys.readouterr().out
+    assert "out = camosur" in out
+    assert "url = http://127.0.0.1:8000" in out
+    assert "review = -" in out

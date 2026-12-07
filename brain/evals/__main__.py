@@ -4,12 +4,13 @@ import argparse
 import sys
 from pathlib import Path
 
-from brain import guard, llm, pricing
+from brain import llm, pricing
 from brain.app import EXAMPLE_PERSONA
+from brain.config import ROUTE_SHAPES
 from brain.evals import cases, models, report, run
 from brain.persona import Persona
 
-GUARD_MAX_OUTPUT_TOKENS = guard.MAX_OUTPUT_TOKENS
+GUARD_MAX_OUTPUT_TOKENS = ROUTE_SHAPES["guard"].max_output_tokens
 RETRY_ATTEMPTS = 10
 
 

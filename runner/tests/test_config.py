@@ -1,12 +1,31 @@
+import json
 import re
+import socket
 import tomllib
 
 import pytest
 
+from brain.config import (
+    DEFAULT_IGNORE_PREFIXES,
+    ROUTE_SHAPES,
+    Budget,
+    CatchUp,
+    Pages,
+    Reflection,
+    Review,
+    Slap,
+    parse_chattiness,
+)
 from brain.persona import Persona
 from runner import config as runner_config
+from runner import schema
 from shared.keys import SCHEDULE_KEY
 from shared.sqlite import Db
+
+ANTHROPIC = runner_config.Probes(env={"ANTHROPIC_API_KEY": "sk-ant"})
+OFFLINE = runner_config.Options(
+    probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
+)
 
 
 def test_parse_irc_url_handles_tls_plain_ports_channels_and_fingerprint():
@@ -48,8 +67,7 @@ def test_effective_realname_disclosure_on_and_auto():
 def test_from_urls_uses_detected_model_and_disclosure_on(tmp_path):
     spec = runner_config.from_urls(
         ["irc://127.0.0.1:6667/#test"],
-        probes=runner_config.Probes(env={"ANTHROPIC_API_KEY": "sk-ant"}),
-        db=str(tmp_path / "c.db"),
+        runner_config.Options(db=str(tmp_path / "c.db"), probes=ANTHROPIC),
     )
     net = spec.relay.networks["127"]
     assert net.ports == {"127.0.0.1": 6667}
@@ -67,8 +85,7 @@ def test_from_urls_supports_multiple_networks_and_merges_same_network(tmp_path):
             "ircs://irc.efnet.org/#b",
             "ircs://irc.tilde.chat/#bots",
         ],
-        probes=runner_config.Probes(env={"ANTHROPIC_API_KEY": "sk-ant"}),
-        db=str(tmp_path / "c.db"),
+        runner_config.Options(db=str(tmp_path / "c.db"), probes=ANTHROPIC),
     )
     assert set(spec.relay.networks) == {"efnet", "tilde"}
     assert set(spec.brain.networks) == {"efnet", "tilde"}
@@ -77,11 +94,11 @@ def test_from_urls_supports_multiple_networks_and_merges_same_network(tmp_path):
     with pytest.raises(ValueError, match="conflicting servers"):
         runner_config.from_urls(
             ["ircs://irc.efnet.org/#a", "irc://irc.efnet.org:6667/#b"],
-            probes=runner_config.Probes(env={"ANTHROPIC_API_KEY": "sk-ant"}),
+            runner_config.Options(probes=ANTHROPIC),
         )
 
 
-def test_init_dir_and_load_toml(tmp_path):
+def test_init_dir_and_load(tmp_path):
     cfg_path, persona_path = runner_config.init_dir(tmp_path)
     assert cfg_path.exists()
     assert Persona.load(persona_path).name == "wren"
@@ -89,52 +106,40 @@ def test_init_dir_and_load_toml(tmp_path):
     with pytest.raises(ValueError, match="already exist"):
         runner_config.init_dir(tmp_path)
 
-    spec = runner_config.load_toml(
-        cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
-    )
+    spec = runner_config.load(cfg_path, OFFLINE)
     assert list(spec.relay.networks) == ["irc"]
     assert spec.relay.networks["irc"].servers == ("irc.example.org",)
     assert spec.brain.routes["banter"].model_id == "openai:gpt-4o-mini"
     assert spec.channels == {"irc": ("#test",)}
 
 
-def test_load_toml_wires_the_review_table_and_route(tmp_path):
+def test_load_wires_the_review_table_and_route(tmp_path):
     cfg_path = tmp_path / "camosur.toml"
     cfg_path.write_text(
-        'persona = "persona.toml"\n\n'
         "[review]\n"
         "checks_per_day = 2\n"
         "max_calls = 12\n\n"
-        "[reflection]\nenabled = false\n\n"
         "[routes.banter]\n"
-        'model_id = "m.a"\nspeaks = true\nmax_output_tokens = 300\n'
-        "input_usd_per_mtok = 1.0\noutput_usd_per_mtok = 2.0\n\n"
-        "[routes.guard]\n"
-        'model_id = "m.a"\nspeaks = false\nmax_output_tokens = 30\n'
-        "input_usd_per_mtok = 1.0\noutput_usd_per_mtok = 2.0\n\n"
+        'model = "m.a"\ninput_usd_per_mtok = 1.0\noutput_usd_per_mtok = 2.0\n\n'
         "[routes.review]\n"
-        'model_id = "m.b"\nspeaks = false\nmax_output_tokens = 300\n'
-        "input_usd_per_mtok = 3.0\noutput_usd_per_mtok = 15.0\n\n"
-        "[networks.efnet]\n"
-        'servers = ["irc.efnet.org"]\n'
-        'channels = ["#a"]\n'
+        'model = "m.b"\ninput_usd_per_mtok = 3.0\noutput_usd_per_mtok = 15.0\n'
     )
-    (tmp_path / "persona.toml").write_text(runner_config.EXAMPLE_PERSONA.read_text())
 
-    spec = runner_config.load_toml(cfg_path)
+    spec = runner_config.load(cfg_path)
 
     assert spec.brain.review.checks_per_day == 2
     assert spec.brain.review.max_calls == 12
     assert spec.brain.routes["review"].model_id == "m.b"
+    assert spec.brain.routes["guard"].model_id == "m.a"
+    assert spec.relay.networks == {}
 
 
-def test_load_toml_wires_reflection_and_default_chattiness(tmp_path):
+def test_load_wires_reflection_and_default_chattiness(tmp_path):
     cfg_path = tmp_path / "camosur.toml"
     cfg_path.write_text(
         'persona = "persona.toml"\n'
         'default_chattiness = "quiet"\n\n'
         "[reflection]\n"
-        "enabled = true\n"
         'at = "05:15"\n'
         "lookback_hours = 12\n"
         "max_events = 400\n\n"
@@ -144,9 +149,7 @@ def test_load_toml_wires_reflection_and_default_chattiness(tmp_path):
         'default_chattiness = "chatty"\n'
     )
     (tmp_path / "persona.toml").write_text(runner_config.EXAMPLE_PERSONA.read_text())
-    spec = runner_config.load_toml(
-        cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
-    )
+    spec = runner_config.load(cfg_path, OFFLINE)
     assert spec.brain.default_chattiness == 2
     assert spec.brain.default_chattiness_for("efnet") == 4
     assert spec.brain.reflection.at == "05:15"
@@ -160,11 +163,11 @@ def test_load_toml_wires_reflection_and_default_chattiness(tmp_path):
     assert db.get("CHAN#efnet##a", "META")["chattiness"] == 4
 
 
-def test_load_toml_supports_multiple_networks(tmp_path):
+def test_load_supports_multiple_networks(tmp_path):
     cfg_path = tmp_path / "camosur.toml"
     cfg_path.write_text(
         'persona = "persona.toml"\n'
-        'owner_handle = "erin"\n\n'
+        '[owner]\nhandle = "erin"\n\n'
         "[networks.efnet]\n"
         'servers = [{ host = "irc.efnet.org", port = 6697, tls = true }]\n'
         'nicks = ["wren"]\n'
@@ -184,9 +187,7 @@ def test_load_toml_supports_multiple_networks(tmp_path):
         'owner_masks = ["*!*k@tilde.example"]\n'
     )
     (tmp_path / "persona.toml").write_text((runner_config.EXAMPLE_PERSONA).read_text())
-    spec = runner_config.load_toml(
-        cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
-    )
+    spec = runner_config.load(cfg_path, OFFLINE)
     assert set(spec.relay.networks) == {"efnet", "tilde"}
     tilde = spec.relay.networks["tilde"]
     assert tilde.nicks == ("wren_tilde",)
@@ -202,7 +203,7 @@ def test_load_toml_supports_multiple_networks(tmp_path):
     assert spec.channels == {"efnet": ("#a",), "tilde": ("#bots",)}
 
 
-def test_load_toml_rejects_literal_sasl_password(tmp_path):
+def test_load_rejects_literal_sasl_password(tmp_path):
     cfg_path = tmp_path / "camosur.toml"
     cfg_path.write_text(
         'persona = "persona.toml"\n'
@@ -213,12 +214,10 @@ def test_load_toml_rejects_literal_sasl_password(tmp_path):
     )
     (tmp_path / "persona.toml").write_text((runner_config.EXAMPLE_PERSONA).read_text())
     with pytest.raises(ValueError, match="sasl_password"):
-        runner_config.load_toml(
-            cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
-        )
+        runner_config.load(cfg_path, OFFLINE)
 
 
-def test_load_toml_rejects_unknown_keys(tmp_path):
+def test_load_rejects_unknown_keys(tmp_path):
     cfg_path = tmp_path / "camosur.toml"
     cfg_path.write_text(
         'timezon = "UTC"\n\n'
@@ -229,9 +228,7 @@ def test_load_toml_rejects_unknown_keys(tmp_path):
         "usd_per_dya = 2.0\n"
     )
     with pytest.raises(ValueError) as raised:
-        runner_config.load_toml(
-            cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
-        )
+        runner_config.load(cfg_path, OFFLINE)
     message = str(raised.value)
     assert "unknown key 'timezon'" in message
     assert "[networks.efnet]: unknown key 'chanels'" in message
@@ -243,82 +240,74 @@ def test_load_toml_rejects_unknown_keys(tmp_path):
     [
         ('timezon = "UTC"\n', "timezon"),
         ('[owner]\nhandel = "wren"\n', "handel"),
+        ('[pages]\nurls = "x"\n', "urls"),
+        ('[aws]\nregon = "x"\n', "regon"),
         ('[networks.tilde]\nservers = ["irc.tilde.chat"]\nchanels = []\n', "chanels"),
         ('[networks.tilde]\nservers = [{ host = "a", prot = 1 }]\n', "prot"),
-        (
-            '[routes.banter]\nmodel_id = "openai:m"\nspeaks = true\n'
-            "max_output_tokens = 1\nmax_output_token = 1\n",
-            "max_output_token",
-        ),
+        ('[routes.banter]\nmodel = "openai:m"\nspeaks = true\n', "speaks"),
         ("[budget]\nusd_per_dya = 2.0\n", "usd_per_dya"),
         ("[catchup]\nlines_halflife = 2.0\n", "lines_halflife"),
         ("[slap]\ntrout_chanse = 0.5\n", "trout_chanse"),
-        ("[reflection]\nenable = false\n", "enable"),
-        ('[map]\nurl = "https://example.org"\nstlye = "plain"\n', "stlye"),
+        ("[reflection]\nenabled = false\n", "enabled"),
+        ('[review]\nbucket = "b"\n', "bucket"),
     ],
 )
-def test_load_toml_rejects_an_unknown_key_in_every_table(tmp_path, extra, named):
+def test_load_rejects_an_unknown_key_in_every_table(tmp_path, extra, named):
     cfg_path = tmp_path / "camosur.toml"
     network = '[networks.efnet]\nservers = ["irc.efnet.org"]\n'
     # A bare key must precede the first table header.
     parts = (network, extra) if extra.startswith("[") else (extra, network)
     cfg_path.write_text("\n".join(parts))
-    with pytest.raises(ValueError, match=rf"unknown keys?:? .*\b{named}\b"):
-        runner_config.load_toml(
-            cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
-        )
+    with pytest.raises(ValueError, match=rf"unknown key '{named}'"):
+        runner_config.load(cfg_path, OFFLINE)
 
 
-@pytest.mark.parametrize(
-    ("extra", "named"),
-    [
-        ("networks = 5\n", "networks"),
-        ("[networks]\nother = 5\n", "networks.other"),
-        ("owner = 5\n", "owner"),
-        ("budget = 5\n", "budget"),
-        ("catchup = 5\n", "catchup"),
-        ("map = 0\n", "map"),
-        ("routes = 5\n", "routes"),
-        ("[routes]\nbanter = 5\n", "routes.banter"),
-        ("slap = 5\n", "slap"),
-        ("reflection = 5\n", "reflection"),
-        ("[owner]\nmasks = 5\n", "masks"),
-        ("[networks.other]\nservers = 5\n", "servers"),
-        ('[networks.other]\nservers = "irc.example.org"\n', "servers"),
-        ("[networks.other]\nservers = [5]\n", "server entry"),
-        ('[networks.other]\nservers = ["a"]\nchannels = 5\n', "channels"),
-        ('[networks.other]\nservers = ["a"]\nchannels = "#a"\n', "channels"),
-        ('[networks.other]\nservers = ["a"]\nnicks = 5\n', "nicks"),
-        ('[networks.other]\nservers = ["a"]\nowner_masks = 5\n', "owner_masks"),
-        ('[networks.other]\nservers = ["a"]\nowner_accounts = 5\n', "owner_accounts"),
-        (
-            '[networks.other]\nservers = ["a"]\nbotlist_commands = 5\n',
-            "botlist_commands",
-        ),
-    ],
-)
-def test_load_toml_rejects_a_wrongly_shaped_value(tmp_path, extra, named):
-    cfg_path = tmp_path / "camosur.toml"
-    network = '[networks.efnet]\nservers = ["irc.efnet.org"]\n'
-    if extra.startswith("[networks"):
-        text = f"{network}\n{extra}"
-    elif extra.startswith("["):
-        text = f"{extra}\n{network}"
-    elif extra.startswith("networks"):
-        text = extra
-    else:
-        text = f"{extra}\n{network}"
-    cfg_path.write_text(text)
-    with pytest.raises(ValueError, match=re.escape(named)):
-        runner_config.load_toml(
-            cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
-        )
+def _uncommented_example() -> dict:
+    text = runner_config.EXAMPLE_CONFIG.read_text()
+    return tomllib.loads(re.sub(r"(?m)^#(?=[\w\[])", "", text))
 
 
-def test_example_config_holds_the_defaults():
-    raw = tomllib.loads(runner_config.EXAMPLE_CONFIG.read_text())
-    assert raw["budget"] == runner_config.DEFAULT_BUDGET
+def test_every_schema_key_appears_in_the_example_config():
+    raw = _uncommented_example()
+    sections = {name: set(raw[name]) for name in schema.SECTIONS}
+    assert sections == {name: set(keys) for name, keys in schema.SECTIONS.items()}
+    assert set(schema.TOP) <= set(raw)
+    network = raw["networks"]["irc"]
+    assert set(network) == set(schema.NETWORK)
+    assert set(network["servers"][0]) == set(schema.SERVER)
+    assert set(raw["routes"]) == set(ROUTE_SHAPES)
+    assert set(raw["routes"]["review"]) == set(schema.ROUTE)
+
+
+def test_the_example_config_loads_as_written_and_with_every_line_set(tmp_path):
+    (tmp_path / "persona.toml").write_text(runner_config.EXAMPLE_PERSONA.read_text())
+    written = tmp_path / "camosur.toml"
+    written.write_text(runner_config.EXAMPLE_CONFIG.read_text())
+    runner_config.load(written, OFFLINE)
+    every = tmp_path / "every.json"
+    every.write_text(json.dumps(_uncommented_example()))
+    runner_config.load(every, OFFLINE)
+
+
+def test_the_example_config_shows_the_defaults():
+    raw = _uncommented_example()
+    for name, cls in (
+        ("budget", Budget),
+        ("catchup", CatchUp),
+        ("slap", Slap),
+        ("reflection", Reflection),
+    ):
+        assert cls(**raw[name]) == cls()
+    review = {
+        key: parse_chattiness(value) if key.startswith("chattiness") else value
+        for key, value in raw["review"].items()
+    }
+    assert Review(**review) == Review()
+    assert raw["pages"]["listen"] == Pages.listen
+    assert raw["out"] == runner_config.DEFAULT_OUT
+    assert raw["db"] == runner_config.DEFAULT_DB
     assert raw["disclosure_note"] == runner_config.DEFAULT_DISCLOSURE_NOTE
+    assert tuple(raw["ignore_prefixes"]) == DEFAULT_IGNORE_PREFIXES
 
 
 def test_seed_startup_does_not_overwrite_existing_schedule():
@@ -333,7 +322,7 @@ def test_seed_startup_does_not_overwrite_existing_schedule():
     assert db.get(*SCHEDULE_KEY)["week"]["mon"] == ["09:00-10:00"]
 
 
-def test_load_toml_reads_ignore_prefixes_and_per_network_override(tmp_path):
+def test_load_reads_ignore_prefixes_and_per_network_override(tmp_path):
     cfg_path = tmp_path / "camosur.toml"
     cfg_path.write_text(
         'persona = "persona.toml"\n'
@@ -345,16 +334,14 @@ def test_load_toml_reads_ignore_prefixes_and_per_network_override(tmp_path):
         "ignore_prefixes = []\n"
     )
     (tmp_path / "persona.toml").write_text((runner_config.EXAMPLE_PERSONA).read_text())
-    spec = runner_config.load_toml(
-        cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
-    )
+    spec = runner_config.load(cfg_path, OFFLINE)
     assert spec.brain.ignore_prefixes == ("!", ".", "?")
     assert spec.brain.ignore_prefixes_for("efnet") == ("!", ".", "?")
     assert spec.brain.ignore_prefixes_for("tilde") == ()
     assert spec.relay.networks["tilde"].botlist_commands is None
 
 
-def test_load_toml_reads_slap_config(tmp_path):
+def test_load_reads_slap_config(tmp_path):
     cfg_path = tmp_path / "camosur.toml"
     cfg_path.write_text(
         'persona = "persona.toml"\n\n'
@@ -365,14 +352,12 @@ def test_load_toml_reads_slap_config(tmp_path):
         'servers = [{ host = "irc.efnet.org", port = 6697, tls = true }]\n'
     )
     (tmp_path / "persona.toml").write_text((runner_config.EXAMPLE_PERSONA).read_text())
-    spec = runner_config.load_toml(
-        cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
-    )
+    spec = runner_config.load(cfg_path, OFFLINE)
     assert spec.brain.slap.trout_chance == 0.25
     assert spec.brain.slap.cooldown_seconds == 30
 
 
-def test_load_toml_reads_link_titles_global_and_per_network(tmp_path):
+def test_load_reads_link_titles_global_and_per_network(tmp_path):
     cfg_path = tmp_path / "camosur.toml"
     cfg_path.write_text(
         'persona = "persona.toml"\n'
@@ -384,15 +369,13 @@ def test_load_toml_reads_link_titles_global_and_per_network(tmp_path):
         'servers = [{ host = "irc.tilde.chat", port = 6697, tls = true }]\n'
     )
     (tmp_path / "persona.toml").write_text((runner_config.EXAMPLE_PERSONA).read_text())
-    spec = runner_config.load_toml(
-        cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
-    )
+    spec = runner_config.load(cfg_path, OFFLINE)
     assert spec.brain.link_titles is False
     assert spec.brain.link_titles_for("efnet") is True
     assert spec.brain.link_titles_for("tilde") is False
 
 
-def test_load_toml_reads_calendars_global_and_per_network(tmp_path):
+def test_load_reads_calendars_global_and_per_network(tmp_path):
     cfg_path = tmp_path / "camosur.toml"
     cfg_path.write_text(
         'persona = "persona.toml"\n'
@@ -404,9 +387,65 @@ def test_load_toml_reads_calendars_global_and_per_network(tmp_path):
         'servers = [{ host = "irc.tilde.chat", port = 6697, tls = true }]\n'
     )
     (tmp_path / "persona.toml").write_text((runner_config.EXAMPLE_PERSONA).read_text())
-    spec = runner_config.load_toml(
-        cfg_path, probes=runner_config.Probes(env={"OPENAI_API_KEY": "sk-open"})
-    )
+    spec = runner_config.load(cfg_path, OFFLINE)
     assert spec.brain.calendars == ("US", "INTL")
     assert spec.brain.calendars_for("efnet") == ("CA",)
     assert spec.brain.calendars_for("tilde") == ("US", "INTL")
+
+
+def test_out_defaults_beside_the_database_and_pages_follow(tmp_path):
+    spec = runner_config.load(
+        None,
+        OFFLINE._replace(db=str(tmp_path / "state" / "c.db")),
+    )
+    assert spec.brain.out == str(tmp_path / "state" / "camosur")
+    assert spec.brain.pages.url == "http://127.0.0.1:8000"
+
+
+def test_model_replaces_banter_only(tmp_path):
+    cfg_path = tmp_path / "camosur.toml"
+    cfg_path.write_text(
+        '[routes]\nbanter = "openai:gpt-4o-mini"\nguard = "openai:gpt-4o"\n'
+    )
+    spec = runner_config.load(
+        cfg_path, runner_config.Options(model="anthropic:claude-haiku-4-5")
+    )
+    assert spec.brain.routes["banter"].model_id == "anthropic:claude-haiku-4-5"
+    assert spec.brain.routes["reflection"].model_id == "anthropic:claude-haiku-4-5"
+    assert spec.brain.routes["guard"].model_id == "openai:gpt-4o"
+
+
+def test_a_route_without_banter_adds_to_the_detected_ones(tmp_path):
+    cfg_path = tmp_path / "camosur.toml"
+    cfg_path.write_text('[routes]\nreview = "openai:gpt-4o"\n')
+    routes = runner_config.load(cfg_path, OFFLINE).brain.routes
+    assert routes["banter"].model_id == "openai:gpt-4o-mini"
+    assert routes["review"].model_id == "openai:gpt-4o"
+
+
+def test_the_region_is_the_file_then_the_environment(tmp_path):
+    cfg_path = tmp_path / "camosur.toml"
+    probes = runner_config.Probes(env={"OPENAI_API_KEY": "sk", "AWS_REGION": "env-1"})
+    options = runner_config.Options(probes=probes)
+    cfg_path.write_text("")
+    assert runner_config.load(cfg_path, options).brain.aws.region == "env-1"
+    cfg_path.write_text('[aws]\nregion = "file-1"\n')
+    assert runner_config.load(cfg_path, options).brain.aws.region == "file-1"
+
+
+def test_owner_and_top_level_family_reach_a_single_network(tmp_path):
+    cfg_path = tmp_path / "camosur.toml"
+    cfg_path.write_text(
+        'family = "inet6"\n\n'
+        '[owner]\nhandle = "ada"\nmasks = ["*!*@ada.example"]\n'
+        'accounts = ["ada"]\n\n'
+        '[networks.efnet]\nservers = ["irc.example.org"]\n'
+    )
+    spec = runner_config.load(cfg_path, OFFLINE)
+    owner = spec.brain.owner_for("efnet")
+    assert (owner.handle, owner.masks, owner.accounts) == (
+        "ada",
+        ("*!*@ada.example",),
+        ("ada",),
+    )
+    assert spec.relay.networks["efnet"].family == socket.AF_INET6

@@ -22,7 +22,6 @@ SHARE = "my nephew starts violin lessons monday"
 GUEST = "gus!~gus@198.51.100.9"
 CONFIG = Config(
     timezone="America/Los_Angeles",
-    bedrock_region="us-west-2",
     owner_handle="erin",
     networks={
         "efnet": NetworkConfig(

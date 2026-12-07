@@ -1,14 +1,14 @@
-"""Links the brain issues to the status page."""
+"""Links the brain issues to the owner's pages."""
 
 import hmac
 import time
 
-from brain.config import StatusPage
+from brain.config import Pages
 from shared import aws
 
 TOKEN_TTL_SECONDS = 7 * 86400
 PAGE_UNAVAILABLE = (
-    "page: unavailable; the signing key could not be read, check the status.parameter "
+    "page: unavailable; the signing key could not be read, check the [pages] key "
     "SecureString and the brain role's ssm:GetParameter and kms:Decrypt"
 )
 
@@ -24,36 +24,38 @@ def issue(key: bytes, now: float, ttl_seconds: int, scope: str = "") -> str:
 
 
 class Links:
-    def __init__(self, page: StatusPage | None):
-        self.page = page
+    def __init__(self, pages: Pages, region: str = ""):
+        self.pages = pages
+        self.region = region
 
     def status_page(self) -> str | None:
-        """The sign-in link, `PAGE_UNAVAILABLE` if the key cannot be read, None without a page."""
-        if self.page is None:
+        """The sign-in link, `PAGE_UNAVAILABLE` if the key cannot be read, None without a key."""
+        if not self.pages.parameter:
             return None
         key = self._key()
         if key is None:
             return PAGE_UNAVAILABLE
         token = issue(key, time.time(), TOKEN_TTL_SECONDS)
-        return f"page: {self.page.url}/signin#token={token}"
+        return f"page: {self.pages.url}/signin#token={token}"
 
     def review_page(self, run: str, ttl_seconds: int) -> str | None:
         """The link to a review run's page, `PAGE_UNAVAILABLE` or None as `status_page`."""
-        if self.page is None:
+        if not self.pages.parameter:
             return None
         key = self._key()
         if key is None:
             return PAGE_UNAVAILABLE
         token = issue(key, time.time(), ttl_seconds, scope=f"review/{run}")
-        return f"{self.page.url}/review/{run}?t={token}"
+        return f"{self.pages.url}/review/{run}?t={token}"
 
     def _key(self) -> bytes | None:
         """The signing key, None if it cannot be read."""
         from botocore.exceptions import BotoCoreError, ClientError
 
         try:
-            value = aws.client("ssm").get_parameter(
-                Name=self.page.parameter, WithDecryption=True
+            client = aws.client("ssm", region_name=self.region or None)
+            value = client.get_parameter(
+                Name=self.pages.parameter, WithDecryption=True
             )["Parameter"]["Value"]
         except (BotoCoreError, ClientError):
             return None

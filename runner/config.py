@@ -1,12 +1,13 @@
-"""Zero-config runner configuration: URL parsing, camosur.toml, disclosure, and init."""
+"""The one config loader: a `.toml` or `.json` file, or IRC URLs, to what `run` needs."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import tomllib
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import fields
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import parse_qs, urlsplit
@@ -15,33 +16,46 @@ from brain import detect
 from brain.app import EXAMPLE_PERSONA
 from brain.chat import chattiness
 from brain.chat.schedule import Span, Week, parse_days
-from brain.config import CatchUp, MapConfig, Route
 from brain.config import Config as BrainConfig
+from brain.config import Route
 from brain.llm import split_model
 from brain.persona import Persona
 from camosur import irc
 from camosur.irc import casefold
 from relay.config import Config as RelayConfig
-from relay.config import normalize_fingerprint
+from relay.config import address_family, normalize_fingerprint
+from runner import schema
+from shared.config import ConfigError
 from shared.keys import SCHEDULE_KEY, chan_pk, check_network
 from shared.sqlite import Db
 
 EXAMPLE_CONFIG = Path(__file__).parent / "camosur.example.toml"
+DEFAULT_CONFIG = "camosur.toml"
+DEFAULT_DB = "camosur.db"
+DEFAULT_OUT = "camosur"
+DEFAULT_DISCLOSURE = "on"
 DEFAULT_DISCLOSURE_NOTE = "AI bot - https://camosur.com"
+DEFAULT_FAMILY = "any"
+DISCLOSURES = ("on", "auto")
 DISCLOSURE_VENDORS = frozenset({"anthropic", "meta"})
-DEFAULT_BUDGET = {
-    "usd_per_day": 1.0,
-    "usd_per_month": 10.0,
-    "soft_ratio": 0.8,
-    "lines_per_hour": 30,
-}
+PARSERS = {".toml": tomllib.loads, ".json": json.loads}
 BRAIN_NETWORK_KEYS = (
     "ignore_prefixes",
     "default_chattiness",
     "link_titles",
     "calendars",
 )
-BRAIN_KEYS = (*BRAIN_NETWORK_KEYS, "catchup", "slap", "reflection", "review", "map")
+BRAIN_KEYS = (
+    *BRAIN_NETWORK_KEYS,
+    "timezone",
+    "owner",
+    "pages",
+    "budget",
+    "catchup",
+    "slap",
+    "reflection",
+    "review",
+)
 RELAY_NETWORK_KEYS = (
     "botlist",
     "maintainer",
@@ -49,52 +63,6 @@ RELAY_NETWORK_KEYS = (
     "botlist_commands",
     "sasl_username",
     "sasl_password_env",
-)
-TOP_KEYS = frozenset(
-    {
-        "persona",
-        "db",
-        "timezone",
-        "bedrock_region",
-        "routes",
-        "owner",
-        "owner_handle",
-        "disclosure",
-        "disclosure_note",
-        "networks",
-        "budget",
-        *BRAIN_KEYS,
-    }
-)
-NETWORK_KEYS = frozenset(
-    {
-        "servers",
-        "channels",
-        "nicks",
-        "realname",
-        "disclosure",
-        "disclosure_note",
-        "owner_masks",
-        "owner_accounts",
-        "family",
-        "ident",
-        # Known so that `_toml_network` rejects it with its own message.
-        "sasl_password",
-        *BRAIN_NETWORK_KEYS,
-        *RELAY_NETWORK_KEYS,
-    }
-)
-OWNER_KEYS = frozenset({"handle", "masks"})
-SERVER_KEYS = frozenset({"host", "port", "tls", "fingerprint"})
-# `slap`, `reflection` and `review` are shape-checked by `BrainConfig`.
-TOP_TABLES = ("owner", "budget", "catchup", "map", "routes")
-NETWORK_ARRAYS = (
-    "servers",
-    "channels",
-    "nicks",
-    "owner_masks",
-    "owner_accounts",
-    "botlist_commands",
 )
 
 
@@ -114,6 +82,8 @@ class RunSpec(NamedTuple):
     db_path: str
     channels: dict[str, tuple[str, ...]]
     seed_default_schedule: bool
+    # The resolved top-level `disclosure`, `disclosure_note` and `family`.
+    defaults: dict[str, str]
 
 
 class Probes(NamedTuple):
@@ -125,6 +95,19 @@ class Probes(NamedTuple):
 
 
 LIVE_PROBES = Probes()
+
+
+class Options(NamedTuple):
+    """What the command line overrides in a config."""
+
+    persona_path: str | Path | None = None
+    model: str | None = None
+    nick: str | None = None
+    db: str | None = None
+    probes: Probes = LIVE_PROBES
+
+
+DEFAULTS = Options()
 
 
 class _Network(NamedTuple):
@@ -141,7 +124,7 @@ def effective_realname(
     routes: Mapping[str, Route] | None = None,
 ) -> str:
     """Appends `disclosure_note` to `realname` per `disclosure` ('on' or 'auto')."""
-    if disclosure not in ("on", "auto"):
+    if disclosure not in DISCLOSURES:
         raise ValueError("disclosure must be 'on' or 'auto'")
     disclosed = disclosure == "on"
     if not disclosed and routes:
@@ -239,22 +222,19 @@ def _nicks_for(persona: Persona, explicit_nick: str | None) -> tuple[str, ...]:
     return (base, f"{base}_", f"{base}^")
 
 
-def _resolve_routes(
-    explicit_model: str | None,
-    raw_routes: dict | None,
-    bedrock_region: str,
-    probes: Probes,
-) -> tuple[dict[str, dict], str]:
-    if explicit_model:
-        return detect.routes_for_model(explicit_model), bedrock_region or "us-west-2"
-    if raw_routes is not None:
-        return raw_routes, bedrock_region or "us-west-2"
+def _routes(configured: Mapping, model: str | None, probes: Probes) -> dict:
+    """`[routes]` with `--model` as `banter`; detection supplies a missing `banter`."""
+    routes = dict(configured)
+    if model:
+        routes["banter"] = model
+    if "banter" in routes:
+        return routes
     detected = detect.detect_routes(
         env=probes.env,
         ollama_probe=probes.ollama_probe,
         aws_probe=probes.aws_probe,
     )
-    return detected.routes, bedrock_region or detected.bedrock_region or "us-west-2"
+    return {**detected.routes, **routes}
 
 
 def _present(src: Mapping, keys: Sequence[str]) -> dict:
@@ -277,196 +257,57 @@ def _network(
     relay = {
         "servers": servers,
         "nicks": list(nicks),
-        "family": table.get("family", "any"),
-        "ident": bool(table.get("ident", False)),
+        "ident": table.get("ident", False),
         **_present(table, RELAY_NETWORK_KEYS),
     }
-    if "botlist" in relay:
-        relay["botlist"] = bool(relay["botlist"])
     return _Network(brain, relay, channels, table)
 
 
-def _realnames(
+def _relay_networks(
     networks: Mapping[str, _Network],
-    defaults: Mapping,
+    defaults: Mapping[str, str],
     persona_name: str,
     routes: Mapping[str, Route],
 ) -> dict[str, dict]:
-    """Returns relay settings per network, each with its disclosed realname."""
+    """Returns relay settings per network, each with its family and disclosed realname."""
     relay_networks: dict[str, dict] = {}
     for name, network in networks.items():
-        table = network.table
+        table = {**defaults, **network.table}
         realname = effective_realname(
             table.get("realname", persona_name),
-            table.get("disclosure", defaults.get("disclosure", "on")),
-            table.get(
-                "disclosure_note",
-                defaults.get("disclosure_note", DEFAULT_DISCLOSURE_NOTE),
-            ),
+            table["disclosure"],
+            table["disclosure_note"],
             routes,
         )
-        relay_networks[name] = {**network.relay, "realname": realname}
+        relay_networks[name] = {
+            **network.relay,
+            "family": table["family"],
+            "realname": realname,
+        }
     return relay_networks
 
 
-def _run_spec(
-    settings: Mapping,
-    networks: Mapping[str, _Network],
-    defaults: Mapping,
-    persona: Persona,
-    persona_path: Path,
-    db: str,
-) -> RunSpec:
-    brain = BrainConfig.from_dict(
-        {**settings, "networks": {name: net.brain for name, net in networks.items()}}
-    )
-    relay = RelayConfig.from_dict(
-        {"networks": _realnames(networks, defaults, persona.name, brain.routes)}
-    )
-    channels = {name: net.channels for name, net in networks.items()}
-    return RunSpec(relay, brain, persona_path, db, channels, True)
-
-
-def from_urls(
-    urls: Sequence[str],
-    *,
-    persona_path: str | Path | None = None,
-    model: str | None = None,
-    nick: str | None = None,
-    fingerprint: str | None = None,
-    db: str = "camosur.db",
-    probes: Probes = LIVE_PROBES,
-) -> RunSpec:
-    if not urls:
-        raise ValueError("at least one IRC URL is required")
-    p_path = resolve_persona_path(persona_path, Path.cwd())
-    persona = Persona.load(p_path)
-    nicks = _nicks_for(persona, nick)
-    routes, region = _resolve_routes(model, None, "", probes)
-
-    grouped: dict[str, tuple[ParsedUrl, list[str]]] = {}
-    for url in urls:
-        parsed = parse_irc_url(url)
-        fp = normalize_fingerprint(fingerprint) if fingerprint else parsed.fingerprint
-        normalized = parsed._replace(fingerprint=fp)
-        if parsed.network in grouped:
-            prev, chans = grouped[parsed.network]
-            if (prev.host, prev.port, prev.tls, prev.fingerprint) != (
-                normalized.host,
-                normalized.port,
-                normalized.tls,
-                normalized.fingerprint,
-            ):
-                raise ValueError(
-                    f"conflicting servers for derived network {parsed.network!r}; use camosur.toml"
-                )
-            for ch in parsed.channels:
-                if ch not in chans:
-                    chans.append(ch)
-        else:
-            grouped[parsed.network] = (normalized, list(parsed.channels))
-
-    networks: dict[str, _Network] = {}
-    for net_name, (parsed, chans) in grouped.items():
-        server: dict = {"host": parsed.host, "port": parsed.port, "tls": parsed.tls}
-        if parsed.fingerprint:
-            server["fingerprint"] = parsed.fingerprint
-        networks[net_name] = _network({}, nicks, [server], tuple(chans))
-
-    settings = {
-        "timezone": local_timezone(),
-        "bedrock_region": region,
-        "owner_handle": "owner",
-        "routes": routes,
-        "budget": DEFAULT_BUDGET,
+def _defaults(raw: Mapping) -> dict[str, str]:
+    defaults = {
+        "disclosure": raw.get("disclosure", DEFAULT_DISCLOSURE),
+        "disclosure_note": raw.get("disclosure_note", DEFAULT_DISCLOSURE_NOTE),
+        "family": raw.get("family", DEFAULT_FAMILY),
     }
-    return _run_spec(settings, networks, {}, persona, p_path, db)
+    address_family(defaults["family"])
+    if defaults["disclosure"] not in DISCLOSURES:
+        raise ValueError("disclosure must be 'on' or 'auto'")
+    return defaults
 
 
-def _parse_server(entry) -> dict:
+def _parse_server(entry: str | dict) -> dict:
+    server = dict(entry) if isinstance(entry, dict) else {"host": entry}
     if isinstance(entry, str):
         host, sep, raw_port = entry.rpartition(":")
         if sep and raw_port.isdigit():
-            return {"host": host, "port": int(raw_port)}
-        return {"host": entry}
-    if isinstance(entry, dict):
-        if "host" not in entry:
-            raise ValueError("camosur.toml: server entry missing 'host'")
-        return dict(entry)
-    raise ValueError(f"camosur.toml: invalid server entry {entry!r}")
-
-
-def _read_toml(target: Path) -> dict:
-    try:
-        raw = tomllib.loads(target.read_text())
-    except tomllib.TOMLDecodeError as err:
-        raise ValueError(f"{target}: invalid TOML ({err})") from err
-    networks = raw.get("networks")
-    if not isinstance(networks, dict) or not networks:
-        raise ValueError(f"{target}: missing [networks.<name>] section")
-    return raw
-
-
-def _require(target: Path, label: str, value: object, shape: type) -> None:
-    if not isinstance(value, shape):
-        noun = "a table" if shape is dict else "an array"
-        raise ValueError(f"{target}: {label} must be {noun}")
-
-
-def _check_shapes(target: Path, raw: dict) -> None:
-    """Rejects a value that is not the table or array its readers expect."""
-    for key in TOP_TABLES:
-        if key in raw:
-            _require(target, f"[{key}]", raw[key], dict)
-    for name, route in raw.get("routes", {}).items():
-        _require(target, f"[routes.{name}]", route, dict)
-    owner = raw.get("owner", {})
-    if "masks" in owner:
-        _require(target, "[owner].masks", owner["masks"], list)
-    for name, network in raw["networks"].items():
-        _require(target, f"[networks.{name}]", network, dict)
-        for key in NETWORK_ARRAYS:
-            if key in network:
-                _require(target, f"[networks.{name}] {key}", network[key], list)
-
-
-def _field_names(cls: type) -> frozenset[str]:
-    return frozenset(field.name for field in fields(cls))
-
-
-def _tables(raw: dict) -> list[tuple[str, object, frozenset[str]]]:
-    """Each table of the file with the keys read from it; `[slap]`, `[reflection]` and `[review]`
-    are checked by `BrainConfig`."""
-    tables = [
-        ("", raw, TOP_KEYS),
-        ("[owner]: ", raw.get("owner"), OWNER_KEYS),
-        ("[budget]: ", raw.get("budget"), frozenset(DEFAULT_BUDGET)),
-        ("[catchup]: ", raw.get("catchup"), _field_names(CatchUp)),
-        ("[map]: ", raw.get("map"), _field_names(MapConfig)),
-    ]
-    tables += [
-        (f"[routes.{name}]: ", table, _field_names(Route))
-        for name, table in raw.get("routes", {}).items()
-    ]
-    for name, network in raw["networks"].items():
-        tables.append((f"[networks.{name}]: ", network, NETWORK_KEYS))
-        tables += [
-            (f"[networks.{name}] server: ", server, SERVER_KEYS)
-            for server in network.get("servers", ())
-        ]
-    return tables
-
-
-def _check_keys(target: Path, raw: dict) -> None:
-    errors = [
-        f"{label}unknown key {key!r}"
-        for label, table, known in _tables(raw)
-        if isinstance(table, dict)
-        for key in sorted(set(table) - known)
-    ]
-    if errors:
-        joined = "\n  - ".join(errors)
-        raise ValueError(f"{target}: invalid config:\n  - {joined}")
+            server = {"host": host, "port": int(raw_port)}
+    if not 0 < server.get("port", irc.PORT) < 65536:
+        raise ValueError(f"server {server['host']}: port must be 1-65535")
+    return server
 
 
 def _persona_path(
@@ -479,77 +320,151 @@ def _persona_path(
     return resolve_persona_path(chosen, base_dir)
 
 
-def _owner(target: Path, raw: dict) -> tuple[str, list[str]]:
-    """Returns the owner handle and the `[owner].masks` of a single-network file."""
+def _persona(path: Path) -> Persona:
+    try:
+        return Persona.load(path)
+    except OSError as err:
+        raise ConfigError(f"persona {path}: {err.strerror}") from err
+
+
+def _owner(raw: Mapping) -> dict[str, list[str]]:
+    """The `[owner]` masks and accounts, as the network keys they stand for."""
     owner = raw.get("owner", {})
-    handle = raw.get("owner_handle") or owner.get("handle", "owner")
-    masks = list(owner.get("masks", []))
-    if masks and len(raw["networks"]) > 1:
+    found = {
+        f"owner_{key}": owner[key] for key in ("masks", "accounts") if owner.get(key)
+    }
+    if found and len(raw.get("networks", {})) > 1:
         raise ValueError(
-            f"{target}: [owner].masks cannot be used with multiple networks; set owner_masks per [networks.<name>]"
+            "[owner] masks and accounts cannot be used with multiple networks; "
+            "set owner_masks and owner_accounts per [networks.<name>]"
         )
-    return handle, masks
+    return found
 
 
-def _toml_network(
-    target: Path,
+def _file_network(
     name: str,
     table: Mapping,
     persona: Persona,
     nick: str | None,
-    owner_masks: list[str],
+    owner: Mapping,
 ) -> _Network:
     check_network(name)
     raw_servers = table.get("servers")
     if not raw_servers:
-        raise ValueError(f"{target}: [networks.{name}] requires non-empty servers")
+        raise ValueError(f"[networks.{name}] requires non-empty servers")
     nicks = tuple(table.get("nicks") or ())
     if nick or not nicks:
         nicks = _nicks_for(persona, nick)
-    if "sasl_password" in table:
-        raise ValueError(
-            f"{target}: [networks.{name}] must not contain sasl_password; set sasl_password_env"
-        )
     channels = tuple(
-        f"#{c.lstrip('#')}" for c in table.get("channels", []) if str(c).strip("# ")
+        f"#{c.lstrip('#')}" for c in table.get("channels", []) if c.strip("# ")
     )
     servers = [_parse_server(s) for s in raw_servers]
-    return _network({"owner_masks": owner_masks, **table}, nicks, servers, channels)
+    return _network({**owner, **table}, nicks, servers, channels)
 
 
-def load_toml(
-    path: str | Path,
-    *,
-    persona_path: str | Path | None = None,
-    model: str | None = None,
-    nick: str | None = None,
-    db: str | None = None,
-    probes: Probes = LIVE_PROBES,
-) -> RunSpec:
-    target = Path(path)
-    raw = _read_toml(target)
-    _check_shapes(target, raw)
-    _check_keys(target, raw)
-    p_path = _persona_path(persona_path, raw.get("persona"), target.parent)
-    persona = Persona.load(p_path)
-    routes, region = _resolve_routes(
-        model, raw.get("routes"), raw.get("bedrock_region", ""), probes
-    )
-    owner_handle, owner_masks = _owner(target, raw)
-    networks = {
-        name: _toml_network(target, name, table, persona, nick, owner_masks)
-        for name, table in raw["networks"].items()
-    }
-    settings = {
-        "timezone": raw.get("timezone") or local_timezone(),
-        "bedrock_region": region,
-        "owner_handle": owner_handle,
-        "routes": routes,
-        "budget": {**DEFAULT_BUDGET, **raw.get("budget", {})},
+def _brain_settings(raw: Mapping, db_path: str, options: Options) -> dict:
+    """The brain's settings with the values derived from outside the file."""
+    aws = dict(raw.get("aws", {}))
+    aws["region"] = aws.get("region") or detect.aws_region(options.probes.env)
+    return {
+        "timezone": local_timezone(),
         **_present(raw, BRAIN_KEYS),
+        "routes": _routes(raw.get("routes", {}), options.model, options.probes),
+        "aws": aws,
+        "out": raw.get("out") or str(Path(db_path).parent / DEFAULT_OUT),
     }
-    db_path = db or raw.get("db", "camosur.db")
-    return _run_spec(settings, networks, raw, persona, p_path, db_path)
+
+
+def _resolve(raw: object, base_dir: Path, options: Options) -> RunSpec:
+    schema.validate(raw)
+    p_path = _persona_path(options.persona_path, raw.get("persona"), base_dir)
+    persona = _persona(p_path)
+    defaults = _defaults(raw)
+    owner = _owner(raw)
+    networks = {
+        name: _file_network(name, table, persona, options.nick, owner)
+        for name, table in raw.get("networks", {}).items()
+    }
+    db_path = options.db or raw.get("db") or DEFAULT_DB
+    settings = _brain_settings(raw, db_path, options)
+    brain = BrainConfig.from_dict(
+        {**settings, "networks": {name: net.brain for name, net in networks.items()}}
+    )
+    relay = RelayConfig.from_dict(
+        {
+            "networks": _relay_networks(networks, defaults, persona.name, brain.routes),
+            "log_group": brain.aws.log_group,
+        }
+    )
+    channels = {name: net.channels for name, net in networks.items()}
+    return RunSpec(relay, brain, p_path, db_path, channels, True, defaults)
+
+
+@contextmanager
+def _naming(source: str | Path | None) -> Iterator[None]:
+    """Turns a rejected setting into a `ConfigError` naming the file it came from."""
+    try:
+        yield
+    except ValueError as err:
+        where = f"{source}: " if source else ""
+        raise ConfigError(f"{where}{err}") from err
+
+
+def _read(path: Path) -> object:
+    parse = PARSERS.get(path.suffix)
+    if parse is None:
+        raise ValueError("config must be a .toml or .json file")
+    try:
+        text = path.read_text()
+    except OSError as err:
+        raise ValueError(err.strerror) from err
+    try:
+        return parse(text)
+    except ValueError as err:
+        raise ValueError(f"invalid {path.suffix[1:].upper()} ({err})") from err
+
+
+def load(path: str | Path | None, options: Options = DEFAULTS) -> RunSpec:
+    """The config at `path`; every setting has a default, so None is an empty file."""
+    with _naming(path):
+        if path is None:
+            return _resolve({}, Path.cwd(), options)
+        target = Path(path)
+        return _resolve(_read(target), target.parent, options)
+
+
+def _url_networks(urls: Sequence[str], fingerprint: str | None) -> dict[str, dict]:
+    """The `[networks]` tables IRC URLs stand for, those of one network merged."""
+    servers: dict[str, dict] = {}
+    channels: dict[str, list[str]] = {}
+    for url in urls:
+        parsed = parse_irc_url(url)
+        fp = normalize_fingerprint(fingerprint) if fingerprint else parsed.fingerprint
+        server = {"host": parsed.host, "port": parsed.port, "tls": parsed.tls}
+        if fp:
+            server["fingerprint"] = fp
+        if servers.setdefault(parsed.network, server) != server:
+            raise ValueError(
+                f"conflicting servers for derived network {parsed.network!r}; use camosur.toml"
+            )
+        known = channels.setdefault(parsed.network, [])
+        known += [ch for ch in parsed.channels if ch not in known]
+    return {
+        name: {"servers": [server], "channels": channels[name]}
+        for name, server in servers.items()
+    }
+
+
+def from_urls(
+    urls: Sequence[str],
+    options: Options = DEFAULTS,
+    fingerprint: str | None = None,
+) -> RunSpec:
+    if not urls:
+        raise ConfigError("at least one IRC URL is required")
+    with _naming(None):
+        raw = {"networks": _url_networks(urls, fingerprint)}
+        return _resolve(raw, Path.cwd(), options)
 
 
 def seed_startup(
@@ -592,7 +507,7 @@ def init_dir(directory: Path, force: bool = False) -> tuple[Path, Path]:
         existing = [p for p in (config_path, persona_path) if p.exists()]
         if existing:
             names = ", ".join(p.name for p in existing)
-            raise ValueError(
+            raise ConfigError(
                 f"{names} already exist in {directory}; pass --force to overwrite"
             )
 

@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 
 from brain import detect
@@ -9,7 +11,7 @@ def test_detect_prefers_anthropic_then_openai_then_ollama_then_aws():
         env=env, ollama_probe=lambda h: ["llama3.2"], aws_probe=lambda e: "us-west-2"
     )
     assert got.provider == "anthropic"
-    assert got.routes["banter"]["model_id"] == detect.DEFAULT_ANTHROPIC_MODEL
+    assert got.routes == {"banter": detect.DEFAULT_ANTHROPIC_MODEL}
 
     got = detect.detect_routes(
         env={"OPENAI_API_KEY": "sk-open"},
@@ -17,7 +19,7 @@ def test_detect_prefers_anthropic_then_openai_then_ollama_then_aws():
         aws_probe=lambda e: "us-west-2",
     )
     assert got.provider == "openai"
-    assert got.routes["banter"]["model_id"] == detect.DEFAULT_OPENAI_MODEL
+    assert got.routes == {"banter": detect.DEFAULT_OPENAI_MODEL}
 
     got = detect.detect_routes(
         env={},
@@ -25,16 +27,17 @@ def test_detect_prefers_anthropic_then_openai_then_ollama_then_aws():
         aws_probe=lambda e: "us-west-2",
     )
     assert got.provider == "ollama"
-    assert got.routes["banter"]["model_id"] == "ollama:qwen2.5:7b"
+    assert got.routes["banter"]["model"] == "ollama:qwen2.5:7b"
     assert got.routes["banter"]["max_context_tokens"] == detect.OLLAMA_CONTEXT_TOKENS
 
     got = detect.detect_routes(
         env={}, ollama_probe=lambda h: None, aws_probe=lambda e: "us-east-1"
     )
     assert got.provider == "bedrock"
-    assert got.bedrock_region == "us-east-1"
-    assert got.routes["banter"]["model_id"] == detect.DEFAULT_BEDROCK_MODEL
-    assert got.routes["guard"]["model_id"] == detect.DEFAULT_BEDROCK_GUARD_MODEL
+    assert got.routes == {
+        "banter": detect.DEFAULT_BEDROCK_MODEL,
+        "guard": detect.DEFAULT_BEDROCK_GUARD_MODEL,
+    }
 
 
 def test_detect_ollama_with_no_models_gives_fix_it_error():
@@ -67,3 +70,18 @@ def test_ollama_host_and_base_url():
         detect.ollama_base_url({"OLLAMA_BASE_URL": "http://box:11434/v1/"})
         == "http://box:11434/v1"
     )
+
+
+@pytest.mark.parametrize(
+    ("env", "region"),
+    [
+        ({"AWS_REGION": "a-1", "AWS_DEFAULT_REGION": "b-1"}, "a-1"),
+        ({"AWS_DEFAULT_REGION": "b-1"}, "b-1"),
+        ({}, ""),
+    ],
+)
+def test_aws_region_comes_from_the_environment_then_the_profile(
+    env, region, monkeypatch
+):
+    monkeypatch.setattr("boto3.Session", lambda: SimpleNamespace(region_name=None))
+    assert detect.aws_region(env) == region
