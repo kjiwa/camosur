@@ -55,15 +55,19 @@ def compose(
     tuned_room = EVENT_LINES - (1 if slips else 0)
     shown = _fold(tuned, _tuned, _tuned_more, tuned_room)
     lines = [
-        _header(run, window_hours, bot_lines, len(slips), len(checks)),
+        header(run, window_hours, bot_lines, len(slips), len(checks)),
         *shown,
         *_fold(slips, _slip, _slips_more, EVENT_LINES - len(shown)),
-        *(_check(c) for c in checks),
+        *(check(c) for c in checks),
     ]
-    return ["".join(c if " " <= c <= "~" else "?" for c in line) for line in lines]
+    return [ascii_only(line) for line in lines]
 
 
-def _header(run, hours, bot_lines, slips, checks) -> str:
+def ascii_only(line: str) -> str:
+    return "".join(c if " " <= c <= "~" else "?" for c in line)
+
+
+def header(run, hours, bot_lines, slips, checks) -> str:
     _, month, day = run_date(run).split("-")
     where = (
         next(iter(bot_lines)) if len(bot_lines) == 1 else f"{len(bot_lines)} channels"
@@ -108,7 +112,7 @@ def _slip(item: Item) -> str:
     return f"slip: {item.channel} {item.clock}, {LABELS[item.property]}; saved as case {item.number}"
 
 
-def _check(item: Item) -> str:
+def check(item: Item) -> str:
     return (
         f"check {item.number}: {item.channel} {item.clock}, {LABELS[item.property]}? "
         f'"review yes {item.number}" or "review no {item.number}"'

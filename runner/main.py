@@ -38,7 +38,13 @@ from runner.config import (
     seed_startup,
 )
 from runner.maps import map_publisher
-from runner.review import review_source, write_report
+from runner.review import (
+    review_answer_dropper,
+    review_answers,
+    review_history,
+    review_publisher,
+    review_source,
+)
 from runner.review import write as write_review
 from shared import aws
 from shared.sqlite import Db
@@ -219,6 +225,10 @@ def load_app(
         persona_path=persona_path,
         publish_map=map_publisher(config),
         fetch_reviews=review_source(config),
+        fetch_history=review_history(config),
+        publish_review=review_publisher(config),
+        fetch_answers=review_answers(config),
+        drop_answer=review_answer_dropper(config),
         weather_proxy=weather_proxy(config),
     )
     return app, shipper
@@ -371,7 +381,6 @@ def review(options: argparse.Namespace) -> int:
     if brain and judge.ROUTE in brain.routes:
         document = judged(document, brain, BrainStore(db).answers())
     print(write_review(options.out, document))
-    print(write_report(options.out, document))
     return 0
 
 

@@ -146,8 +146,12 @@ class Missing(Exception):
     pass
 
 
+class NoKey(Missing):
+    pass
+
+
 class FakeS3:
-    exceptions = SimpleNamespace(ClientError=Missing)
+    exceptions = SimpleNamespace(ClientError=Missing, NoSuchKey=NoKey)
     prefix = "review/"
 
     def __init__(self, listing=(), bodies=None, page_size=1000):
@@ -155,6 +159,17 @@ class FakeS3:
         self.listing = listing
         self.bodies = bodies or {}
         self.page_size = page_size
+        self.keys = []
+        self.raw = {}
+        self.broken = set()
+        self.deleted = []
+
+    def list_objects_v2(self, **kwargs):
+        self.listed_keys = kwargs
+        return {"Contents": [{"Key": k} for k in self.keys]}
+
+    def delete_object(self, **kwargs):
+        self.deleted.append(kwargs)
 
     def put_object(self, **kwargs):
         self.puts.append(kwargs)
@@ -175,8 +190,12 @@ class FakeS3:
             }
 
     def get_object(self, Bucket, Key):
-        if Key not in self.bodies:
+        if Key in self.raw:
+            return {"Body": io.BytesIO(self.raw[Key])}
+        if Key in self.broken:
             raise Missing(Key)
+        if Key not in self.bodies:
+            raise NoKey(Key)
         return {"Body": io.BytesIO(json.dumps(self.bodies[Key]).encode())}
 
 
@@ -299,71 +318,106 @@ def stored(run, bot_lines=3):
     }
 
 
-def test_review_writes_report_html_beside_the_artifact(db_path, tmp_path):
+def reviewing(s3, monkeypatch, bucket="data-bucket"):
+    monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
+    return SimpleNamespace(review=SimpleNamespace(bucket=bucket))
+
+
+def test_review_writes_only_the_artifact(db_path, tmp_path):
     runner.main(["review", "--db", db_path, "--out", str(tmp_path)])
 
-    (artifact_path,) = tmp_path.glob("*/artifact.json")
-    report = (artifact_path.parent / "report.html").read_text()
-    assert "<h1" in report
-    assert artifact_path.parent.name in report
+    assert len(list(tmp_path.glob("*/artifact.json"))) == 1
+    assert not list(tmp_path.glob("*/report.html"))
 
 
-def test_the_local_report_reads_earlier_runs_and_counts_the_unreadable(
-    db_path, tmp_path
-):
-    for run in ("2026-01-01", "2026-01-02"):
-        (tmp_path / run).mkdir()
-        (tmp_path / run / "artifact.json").write_text(json.dumps(stored(run)))
-    (tmp_path / "2026-01-03").mkdir()
-    (tmp_path / "2026-01-03" / "artifact.json").write_text("{not json")
-    (tmp_path / "2099-01-01").mkdir()  # a later run is not an earlier one
+def test_review_to_s3_puts_only_the_artifact(db_path, monkeypatch):
+    s3 = FakeS3()
+    monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
 
-    runner.main(["review", "--db", db_path, "--out", str(tmp_path)])
+    runner.main(["review", "--db", db_path, "--out", "s3://data-bucket/review"])
 
-    (report_path,) = tmp_path.glob("*Z/report.html")
-    report = report_path.read_text()
-    assert "2026-01-02" in report
-    assert "1 run could not be read and was skipped" in report
+    assert [p["Key"].rsplit("/", 1)[1] for p in s3.puts] == ["artifact.json"]
 
 
-def test_the_s3_report_reads_the_newest_earlier_runs_and_skips_a_missing_one(
-    db_path, monkeypatch
-):
+def test_the_history_is_the_newest_runs_and_skips_the_answers_prefix(monkeypatch):
     runs = [f"2025-{m:02d}-{d:02d}" for m in (1, 2, 3) for d in range(1, 11)]
-    bodies = {f"review/prod/{r}/artifact.json": stored(r) for r in runs[1:]}
-    s3 = FakeS3(runs, bodies)
-    s3.prefix = "review/prod/"
-    monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
+    bodies = {f"review/{r}/artifact.json": stored(r) for r in runs}
+    s3 = FakeS3([*runs, "answers"], bodies, page_size=7)
+    history = runner.review_history(reviewing(s3, monkeypatch))
 
-    runner.main(["review", "--db", db_path, "--out", "s3://data-bucket/review/prod"])
+    documents = history()
 
-    assert s3.listed["Prefix"] == "review/prod/"
-    keys = [p["Key"] for p in s3.puts]
-    assert keys[-1].endswith("/report.html")
-    report = s3.puts[-1]
-    assert report["ContentType"] == "text/html; charset=utf-8"
-    body = report["Body"].decode()
-    assert "2025-03-10" in body
-    assert "2025-01-01" not in body
-    assert "2025-01-11" not in body
+    assert [d["run"] for d in documents] == runs[-30:]
 
 
-def test_the_s3_report_lists_every_page_of_earlier_runs(db_path, monkeypatch):
-    runs = [f"2025-01-{d:02d}" for d in range(1, 6)]
-    s3 = FakeS3(runs, {f"review/{r}/artifact.json": stored(r) for r in runs}, 2)
-    monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
-
-    runner.main(["review", "--db", db_path, "--out", "s3://data-bucket/review"])
-
-    body = s3.puts[-1]["Body"].decode()
-    assert "2025-01-01" in body
-    assert "2025-01-05" in body
-
-
-def test_the_s3_report_counts_a_missing_earlier_artifact(db_path, monkeypatch):
+def test_an_unreadable_artifact_in_the_history_comes_back_as_its_bare_run(monkeypatch):
     s3 = FakeS3(["2025-03-01"], {})
-    monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
+    history = runner.review_history(reviewing(s3, monkeypatch))
 
-    runner.main(["review", "--db", db_path, "--out", "s3://data-bucket/review"])
+    assert history() == [{"run": "2025-03-01"}]
 
-    assert "1 run could not be read and was skipped" in s3.puts[-1]["Body"].decode()
+
+def test_the_publisher_puts_the_page_with_its_script_hashes(monkeypatch):
+    s3 = FakeS3()
+    publish = runner.review_publisher(reviewing(s3, monkeypatch))
+
+    publish("2026-12-14T0900Z", "<html></html>", ("'sha256-a'", "'sha256-b'"))
+
+    (put,) = s3.puts
+    assert put["Bucket"] == "data-bucket"
+    assert put["Key"] == "review/2026-12-14T0900Z/report.html"
+    assert put["Body"] == b"<html></html>"
+    assert put["ContentType"] == "text/html; charset=utf-8"
+    assert put["Metadata"] == {"script-hashes": "'sha256-a' 'sha256-b'"}
+
+
+def test_without_a_review_bucket_there_is_no_history_and_nothing_is_published():
+    config = SimpleNamespace(review=SimpleNamespace(bucket=""))
+
+    assert runner.review_history(config)() == []
+    assert runner.review_publisher(config)("2026-12-14", "<html>", ()) is None
+
+
+def test_the_answers_are_the_objects_under_the_answers_prefix(monkeypatch):
+    s3 = FakeS3(bodies={"review/answers/1.json": {"check": 1, "verdict": "no"}})
+    s3.keys = ["review/answers/1.json", "review/answers/2.json"]
+    fetch = runner.review_answers(reviewing(s3, monkeypatch))
+
+    assert fetch() == [
+        ("review/answers/1.json", {"check": 1, "verdict": "no"}),
+        ("review/answers/2.json", None),
+    ]
+    assert s3.listed_keys == {"Bucket": "data-bucket", "Prefix": "review/answers/"}
+
+
+def test_an_answer_that_is_not_json_comes_back_as_none(monkeypatch):
+    s3 = FakeS3()
+    s3.keys = ["review/answers/1.json"]
+    s3.raw = {"review/answers/1.json": b"{not json"}
+    fetch = runner.review_answers(reviewing(s3, monkeypatch))
+
+    assert fetch() == [("review/answers/1.json", None)]
+
+
+def test_a_failing_read_propagates_so_the_answer_stays(monkeypatch):
+    s3 = FakeS3()
+    s3.keys = ["review/answers/1.json"]
+    s3.broken = {"review/answers/1.json"}
+    fetch = runner.review_answers(reviewing(s3, monkeypatch))
+
+    with pytest.raises(Missing):
+        fetch()
+
+
+def test_an_answer_is_dropped_by_its_key(monkeypatch):
+    s3 = FakeS3()
+    runner.review_answer_dropper(reviewing(s3, monkeypatch))("review/answers/1.json")
+
+    assert s3.deleted == [{"Bucket": "data-bucket", "Key": "review/answers/1.json"}]
+
+
+def test_without_a_review_bucket_there_are_no_answers_to_fetch_or_drop():
+    config = SimpleNamespace(review=SimpleNamespace(bucket=""))
+
+    assert runner.review_answers(config)() == []
+    assert runner.review_answer_dropper(config)("review/answers/1.json") is None

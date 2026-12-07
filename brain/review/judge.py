@@ -23,6 +23,7 @@ Example: {example}
 
 Answer with one JSON object and nothing else:
 {{"property": "{name}", "verdict": "yes", "reason": "<one short sentence>", "evidence_sk": "<the key in brackets of the line that shows it>"}}
+In reason, name people by nick and give clock times (HH:MM from the key's timestamp); never quote a bracketed key or any id. Only evidence_sk carries a key.
 verdict is yes when the property holds, no when it does not, and unsure when the lines cannot settle it."""
 
 

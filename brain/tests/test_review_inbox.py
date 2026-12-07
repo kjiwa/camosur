@@ -1,8 +1,10 @@
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from brain.config import NetworkConfig
-from brain.review import inbox
+from brain.review import answer, inbox
 from brain.review.properties import ANSWERED_OTHER, TALKED_OVER
 from brain.tests.review_support import document, finding
 from brain.transport import fold as casefold
@@ -19,7 +21,7 @@ def make_app(store, runs=()):
             handle="erin", masks=("*!erin@*",), accounts=()
         ),
         review=SimpleNamespace(
-            checks_per_day=3, chattiness_floor=2, chattiness_ceiling=5
+            checks_per_day=3, chattiness_floor=2, chattiness_ceiling=5, trust=0.8
         ),
         default_chattiness_for=lambda network: 3,
     )
@@ -29,7 +31,27 @@ def make_app(store, runs=()):
         asked.append(after)
         return [r for r in runs if r["run"] > after]
 
-    return SimpleNamespace(store=store, config=config, fetch_reviews=fetch, asked=asked)
+    published = []
+
+    def publish(run, html, hashes):
+        published.append((run, html, hashes))
+
+    waiting = []
+    dropped = []
+
+    return SimpleNamespace(
+        store=store,
+        config=config,
+        fetch_reviews=fetch,
+        fetch_history=lambda: list(runs),
+        publish_review=publish,
+        fetch_answers=lambda: [a for a in waiting if a[0] not in dropped],
+        drop_answer=dropped.append,
+        asked=asked,
+        published=published,
+        waiting=waiting,
+        dropped=dropped,
+    )
 
 
 def run_of(*findings, run="2026-12-14"):
@@ -102,7 +124,11 @@ def test_the_digest_is_queued_with_ids_from_the_import(store):
     assert queued["lines"][0].startswith("review dec 14 (24h): 41 lines")
     assert queued["lines"][1].endswith("saved as case 1")
     assert queued["lines"][2].startswith("check 2: #lobby")
-    assert store.runtime()["review_summary"] == queued["lines"][0]
+    assert store.runtime()["review_facts"] == {
+        "run": "2026-12-14",
+        "hours": 24,
+        "bot_lines": {"efnet/#lobby": 41},
+    }
     assert store.runtime()["review_report"] == "review/2026-12-14/report.html"
 
 
@@ -305,3 +331,237 @@ def test_a_channel_the_brain_does_not_know_is_skipped(store):
 
     assert store.knobs() == []
     assert store.channel_items() == []
+
+
+def test_an_import_publishes_the_page_with_the_new_checks_open(store):
+    app = make_app(store, [run_of(finding(TALKED_OVER, "check", 200))])
+
+    inbox.step(app)
+
+    ((run, html, hashes),) = app.published
+    assert run == "2026-12-14"
+    assert 'data-check="1"' in html
+    assert hashes and all(h.startswith("'sha256-") for h in hashes)
+    assert store.runtime()["review_stale"] is False
+
+
+def test_a_settled_check_republishes_the_page_with_it_answered(store):
+    app = make_app(store, [run_of(finding(TALKED_OVER, "check", 200))])
+    inbox.step(app)
+    answer.settle(store, app.config, 1, "no")
+
+    inbox.refresh(app)
+
+    assert len(app.published) == 2
+    assert "You said no." in app.published[-1][1]
+    assert 'class="action"' not in app.published[-1][1]
+
+
+def test_the_page_is_not_rebuilt_while_nothing_changed(store):
+    app = make_app(store, [run_of(finding(TALKED_OVER, "check", 200))])
+    inbox.step(app)
+
+    inbox.refresh(app)
+    inbox.refresh(app)
+
+    assert len(app.published) == 1
+
+
+def test_a_page_is_built_when_the_stale_marker_is_missing(store):
+    app = make_app(store, [run_of(finding(TALKED_OVER, "check", 200))])
+    inbox.import_new(app)
+    store.update_runtime({}, remove=("review_stale",))
+
+    inbox.refresh(app)
+
+    assert len(app.published) == 1
+
+
+def test_there_is_nothing_to_publish_before_a_run_is_imported(store):
+    app = make_app(store, [])
+
+    inbox.refresh(app)
+
+    assert app.published == []
+
+
+def test_a_run_not_yet_imported_is_not_the_pages_newest(store):
+    first = run_of(finding(TALKED_OVER, "check", 200), run="2026-12-13")
+    later = run_of(finding(TALKED_OVER, "check", 200), run="2026-12-15")
+    app = make_app(store, [first])
+    inbox.import_new(app)
+    app.fetch_history = lambda: [first, later]
+
+    inbox.refresh(app)
+
+    ((run, html, _),) = app.published
+    assert run == "2026-12-13"
+    assert "2026-12-15" not in html
+
+
+def test_a_failed_publish_stays_stale_and_is_retried(store):
+    app = make_app(store, [run_of(finding(TALKED_OVER, "check", 200))])
+    inbox.import_new(app)
+    app.publish_review = lambda *args: (_ for _ in ()).throw(OSError("down"))
+
+    with pytest.raises(OSError):
+        inbox.refresh(app)
+
+    assert store.runtime()["review_stale"] is True
+
+
+def answered(app, key, body):
+    app.waiting.append((f"review/answers/{key}.json", body))
+
+
+def imported(store, count=1):
+    findings = [finding(TALKED_OVER, "check", 200 + i) for i in range(count)]
+    app = make_app(store, [run_of(*findings)])
+    inbox.step(app)
+    return app
+
+
+def test_an_answer_from_the_page_settles_the_check_and_is_deleted(store, caplog):
+    app = imported(store)
+    answered(app, 1, {"check": 1, "verdict": "no", "run": "2026-12-14"})
+
+    inbox.answers(app)
+
+    assert store.flags()[0]["status"] == "no"
+    assert app.dropped == ["review/answers/1.json"]
+    assert "action=review_answer check=1 verdict=no" in caplog.text
+
+
+def test_a_yes_answer_saves_the_check_as_a_case(store):
+    app = imported(store)
+    answered(app, 1, {"check": 1, "verdict": "yes", "run": "2026-12-14"})
+
+    inbox.answers(app)
+
+    assert store.flags()[0]["status"] == "slip"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"check": 9, "verdict": "no"},
+        {"check": "1", "verdict": "no"},
+        {"check": True, "verdict": "yes"},
+        {"check": 1, "verdict": "maybe"},
+        {"verdict": "no"},
+        ["no"],
+        None,
+    ],
+)
+def test_an_answer_that_cannot_apply_is_logged_and_deleted(store, caplog, body):
+    app = imported(store)
+    answered(app, 1, body)
+
+    inbox.answers(app)
+
+    assert "action=review_answer_skipped" in caplog.text
+    assert app.dropped == ["review/answers/1.json"]
+    assert store.flags()[0]["status"] == "check"
+
+
+def test_an_answer_to_a_check_already_answered_is_skipped(store, caplog):
+    app = imported(store)
+    answer.settle(store, app.config, 1, "no")
+    answered(app, 1, {"check": 1, "verdict": "yes", "run": "2026-12-14"})
+
+    inbox.answers(app)
+
+    assert "action=review_answer_skipped" in caplog.text
+    assert store.flags()[0]["status"] == "no"
+    assert app.dropped == ["review/answers/1.json"]
+
+
+def test_a_bad_answer_does_not_stop_the_next(store):
+    app = imported(store, 2)
+    answered(app, 1, None)
+    answered(app, 2, {"check": 2, "verdict": "no", "run": "2026-12-14"})
+
+    inbox.answers(app)
+
+    assert [f["status"] for f in store.flags()] == ["check", "no"]
+    assert len(app.dropped) == 2
+
+
+def test_an_answer_whose_flag_lacks_fields_is_skipped_and_the_next_applies(
+    store, monkeypatch
+):
+    app = imported(store, 2)
+    answered(app, 1, {"check": 1, "verdict": "no"})
+    answered(app, 2, {"check": 2, "verdict": "no"})
+    real = answer.settle
+
+    def settle(store, config, check, verdict):
+        if check == 1:
+            raise KeyError("property")
+        return real(store, config, check, verdict)
+
+    monkeypatch.setattr(answer, "settle", settle)
+
+    inbox.answers(app)
+
+    assert [f["status"] for f in store.flags()] == ["check", "no"]
+    assert len(app.dropped) == 2
+
+
+def test_an_unexpected_error_leaves_the_answer_and_propagates(store, monkeypatch):
+    app = imported(store)
+    answered(app, 1, {"check": 1, "verdict": "no"})
+
+    def settle(*args):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(answer, "settle", settle)
+
+    with pytest.raises(RuntimeError):
+        inbox.answers(app)
+
+    assert app.dropped == []
+
+
+def test_settle_looks_up_the_check_inside_the_transaction(store, monkeypatch):
+    app = imported(store)
+    depth = []
+    real_open, real_tx = answer._open_check, store.transaction
+
+    class Tx:
+        def __enter__(self):
+            depth.append(1)
+            self.inner = real_tx()
+            return self.inner.__enter__()
+
+        def __exit__(self, *exc):
+            depth.pop()
+            return self.inner.__exit__(*exc)
+
+    def open_check(store, flag_id):
+        assert depth, "looked up outside the transaction"
+        return real_open(store, flag_id)
+
+    monkeypatch.setattr(store, "transaction", Tx, raising=False)
+    monkeypatch.setattr(answer, "_open_check", open_check)
+
+    answer.settle(store, app.config, 1, "no")
+
+
+def test_the_page_is_republished_with_the_answers_applied(store):
+    app = imported(store)
+    answered(app, 1, {"check": 1, "verdict": "no", "run": "2026-12-14"})
+
+    inbox.poll(app)
+
+    assert len(app.published) == 2
+    assert "You said no." in app.published[-1][1]
+
+
+def test_each_tick_applies_the_waiting_answers(store):
+    app = imported(store)
+    answered(app, 1, {"check": 1, "verdict": "no", "run": "2026-12-14"})
+
+    inbox.step(app)
+
+    assert store.flags()[0]["status"] == "no"

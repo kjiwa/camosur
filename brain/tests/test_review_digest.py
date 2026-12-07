@@ -89,3 +89,14 @@ def test_one_tuned_line_leaves_one_for_slips():
     assert len(got) == 3
     assert got[1].startswith("tuned #c1")
     assert got[2] == "slip: 2 saved as cases 10 to 11"
+
+
+def test_header_and_check_lines_are_the_ones_compose_writes():
+    item = Item(TALKED_OVER, "#lobby", "09:30", 7)
+
+    got = digest.compose("2026-12-14", 24, {"#lobby": 4}, [], [item])
+
+    assert got == [
+        digest.header("2026-12-14", 24, {"#lobby": 4}, 0, 1),
+        digest.check(item),
+    ]

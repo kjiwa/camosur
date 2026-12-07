@@ -84,3 +84,42 @@ footer {
 .caption + .entries {
   margin-top: var(--sp-space-3);
 }
+.check {
+  display: grid;
+  gap: var(--sp-space-3);
+}
+.check h3:focus {
+  outline: none;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-2);
+}
+.action {
+  min-height: var(--sp-touch-min);
+  min-width: var(--sp-touch-min);
+  padding: 0 var(--sp-space-3);
+  border: var(--sp-rule) solid var(--sp-border);
+  border-radius: var(--sp-radius);
+  background: var(--sp-card);
+  color: var(--sp-on-surface);
+  font: inherit;
+  font-size: var(--sp-text-sm);
+  cursor: pointer;
+}
+.action:disabled {
+  color: var(--sp-muted);
+  cursor: default;
+}
+.result {
+  margin: 0;
+  font-size: var(--sp-text-sm);
+  overflow-wrap: anywhere;
+}
+.result:empty {
+  display: none;
+}
+.actions[hidden] {
+  display: none;
+}

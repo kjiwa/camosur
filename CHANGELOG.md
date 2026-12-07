@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0
+
+- `review` lists every open check live, oldest first, and a check answered by `review yes <n>`, `review no <n>` or the page leaves the list and the header count at once. A digest line that was lost can be found again. Before, `review` repeated a summary written once at import.
+- The brain renders the review page from the stored flags and answers and publishes it to the review bucket; the review job no longer writes `report.html`. The page opens with a Checks card showing each check's excerpt and the judge's reason, with "Yes, a slip" and "No" buttons. The buttons post an answer that the brain reads on its tick and every 5 s while a link is live. They need terraform-aws-camosur v0.8.0 (a POST route and a hashed `script-src`); until then the page shows the typed commands (`review no 3`).
+- The judge's reasons name people and times instead of bracketed event keys.
+- Needs terraform-aws-camosur v0.8.0 applied for the buttons; `review` and the page's contents work without it.
+
 ## 0.10.2
 
 - The `review` link is `<status page url>/review/<run>?t=<token>`, a one-line link signed with the status key and valid for an hour. It replaces the presigned S3 URL, which was too long for one IRC line. Without a configured status page, `review` says so. Needs terraform-aws-camosur 0.7.0 applied first: until the page exists, `review` hands out a link that does not open.
