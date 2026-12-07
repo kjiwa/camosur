@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+
+- A room with one human no longer gets a chattiness proposal. Before, a two-party conversation was tuned down on a 56% share against a 44% band.
+
 ## 0.10.0
 
 - `camosur review --db <replica copy> --out <dir or s3://bucket/review>` is a self-contained job: it reads a restored copy of the database and never writes to it. It finds moments where the bot did not act as a person in the room would (`answered_other`, `unheard_streak`, `talked_over`, `hush_ignored`, `repeat`, `guard_drop`, plus a few random turns), measures the bot's share of each room's lines against the typical person's over 7 days, and writes `artifact.json` and `report.html` for the run. With a `review` route and `--config`, a model judges each moment (`yes`, `no`, `unsure`), calls are paced to `[review].requests_per_minute` and capped by `max_calls`.
