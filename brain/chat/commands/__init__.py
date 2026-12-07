@@ -1,4 +1,4 @@
-"""Chat owner commands: `directive`, `schedule`, `presence`, `flag`, and `channel`."""
+"""Chat owner commands: `directive`, `schedule`, `presence`, `flag`, `review` and `channel`."""
 
 from brain.commands.registry import CommandRegistry
 
@@ -12,8 +12,8 @@ def register_owner_commands(registry: CommandRegistry) -> None:
 def _register(registry: CommandRegistry) -> None:
     # isort: off
     from brain.chat.commands import directive, schedule, presence, flag, chattiness  # noqa: F401
-    from brain.chat.commands import calendar  # noqa: F401
+    from brain.chat.commands import calendar, review  # noqa: F401
     # isort: on
 
-    for noun in ("directive", "schedule", "presence", "flag"):
+    for noun in ("directive", "schedule", "presence", "flag", "review"):
         registry.set_section(noun, "Chat")

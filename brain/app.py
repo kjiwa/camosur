@@ -17,6 +17,11 @@ if TYPE_CHECKING:
 EXAMPLE_PERSONA = Path(__file__).parent / "persona.example.toml"
 
 
+def no_reviews(after: str) -> list[dict]:
+    """The source of a deployment with no review bucket."""
+    return []
+
+
 def ignore(*args) -> None:
     """The callback of a deployment that has nowhere to send the metric or the page."""
 
@@ -31,6 +36,7 @@ class App:
     publish_status: Callable[[dict], None] = ignore
     publish_map: Callable[[str, dict[str, tuple[bytes, str]]], None] = ignore
     weather_proxy: Callable[[dict], dict] | None = None
+    fetch_reviews: Callable[[str], list[dict]] = no_reviews
     claim_failures: dict[tuple[str, str], float] = field(default_factory=dict)
     # Core does not import `brain.chat`; the value is its `LinkTitle | None`.
     title_cache: dict[str, tuple[float, object]] = field(default_factory=dict)
@@ -51,6 +57,7 @@ def build(
     persona_path: str | Path | None = None,
     publish_map: Callable[[str, dict[str, tuple[bytes, str]]], None] = ignore,
     weather_proxy: Callable[[dict], dict] | None = None,
+    fetch_reviews: Callable[[str], list[dict]] = no_reviews,
 ) -> App:
     llm.use(chat_model)
     target = Path(persona_path) if persona_path is not None else EXAMPLE_PERSONA
@@ -64,4 +71,5 @@ def build(
         publish_status,
         publish_map,
         weather_proxy,
+        fetch_reviews,
     )

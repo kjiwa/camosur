@@ -42,7 +42,9 @@ DEFAULT_IGNORE_PREFIXES: tuple[str, ...] = ("!", ".")
 DEFAULT_LINK_TITLES = True
 SLAP_KEYS = frozenset({"trout_chance", "cooldown_seconds"})
 REFLECTION_KEYS = frozenset({"enabled", "at", "lookback_hours", "max_events"})
-REVIEW_KEYS = frozenset({"checks_per_day", "trust", "max_calls", "requests_per_minute"})
+REVIEW_KEYS = frozenset(
+    {"checks_per_day", "trust", "max_calls", "requests_per_minute", "bucket"}
+)
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
@@ -197,6 +199,8 @@ class Review:
     max_calls: int = 30
     # Sonnet 4.6's quota on this account (RPM).
     requests_per_minute: int = 10
+    # The private bucket whose `review/` prefix holds the runs; empty turns the import off.
+    bucket: str = ""
 
 
 def _positive_int(section: dict, key: str, default: int) -> int:
@@ -225,6 +229,9 @@ def _load_review(raw: dict) -> Review:
         or not 0.0 < float(trust) <= 1.0
     ):
         raise ValueError("review.trust must be a number above 0.0 and at most 1.0")
+    bucket = section.get("bucket", Review.bucket)
+    if not isinstance(bucket, str):
+        raise ValueError("review.bucket must be a string")
     return Review(
         checks_per_day=checks,
         trust=float(trust),
@@ -232,6 +239,7 @@ def _load_review(raw: dict) -> Review:
         requests_per_minute=_positive_int(
             section, "requests_per_minute", Review.requests_per_minute
         ),
+        bucket=bucket,
     )
 
 

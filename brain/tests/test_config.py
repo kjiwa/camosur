@@ -356,6 +356,7 @@ def test_review_config_defaults_and_validation():
     assert (cfg.review.checks_per_day, cfg.review.trust) == (3, 0.9)
     assert (cfg.review.max_calls, cfg.review.requests_per_minute) == (30, 10)
     assert "review" not in cfg.routes
+    assert cfg.review.bucket == ""
 
     custom = Config.from_dict(
         {
@@ -366,9 +367,11 @@ def test_review_config_defaults_and_validation():
                 "trust": 1,
                 "max_calls": 8,
                 "requests_per_minute": 4,
+                "bucket": "data-bucket",
             },
         }
     )
+    assert custom.review.bucket == "data-bucket"
     assert custom.review.trust == 1.0
     assert (custom.review.checks_per_day, custom.review.max_calls) == (5, 8)
     assert "review" in custom.routes
@@ -380,6 +383,7 @@ def test_review_config_defaults_and_validation():
         {"trust": 0},
         {"max_calls": 0},
         {"requests_per_minute": 0},
+        {"bucket": 3},
         {"unknown": 1},
     ):
         with pytest.raises(ValueError, match="review"):

@@ -89,7 +89,7 @@ See [docs/architecture.md](docs/architecture.md) for process topology, message d
 
 ### Owner commands
 
-Private messages from configured owner masks or IRCv3 accounts are commands answered via NOTICE with no model call; non-owner DMs are ignored (except the one-time `claim <code>` bootstrap when unowned). Send `/msg <nick> help` to list `Core`, `Chat`, and `Activities` commands (`status`, `budget`, `schedule`, `presence`, `channel`, `person`, `mask`, `directive`, `campaign`, `flag`).
+Private messages from configured owner masks or IRCv3 accounts are commands answered via NOTICE with no model call; non-owner DMs are ignored (except the one-time `claim <code>` bootstrap when unowned). Send `/msg <nick> help` to list `Core`, `Chat`, and `Activities` commands (`status`, `budget`, `schedule`, `presence`, `channel`, `person`, `mask`, `directive`, `campaign`, `flag`, `review`).
 
 ## Development
 
@@ -106,7 +106,7 @@ Layout:
 
 - `camosur/irc/`: Standard-library-only IRC client (IRCv3 capabilities, SASL PLAIN, TLS certificate pinning, CTCP, rate limiting).
 - `relay/`: Multi-network IRC bridge, `!botlist`/`!rollcall`, ident server, and SQLite event/outbox loop.
-- `brain/`: Activity dispatch, chat presence/rhythm/guard/budget, nightly reflection, West Marches GM, owner commands, evals, and the review that measures a restored database (`camosur review --db <path> --out <dir>`).
+- `brain/`: Activity dispatch, chat presence/rhythm/guard/budget, nightly reflection, West Marches GM, owner commands, evals, and the review that measures a restored database (`camosur review --db <path> --out <dir or s3://bucket/prefix>`) and imports its runs.
 - `shared/`: Shared SQLite store, key encoding, event helpers, and package version lookup.
 - `runner/`: CLI (`camosur`), `camosur.toml`/URL config, CloudWatch/status/map wiring.
 - `scripts/`: Utility scripts (`models.py`, `transcript.py`, `corpus.py`) and the wheel check (`ci-wheel.sh`).

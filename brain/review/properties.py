@@ -9,6 +9,7 @@ class Property(NamedTuple):
     name: str
     about: str
     example: str = ""
+    label: str = ""
 
 
 ANSWERED_OTHER = "answered_other"
@@ -24,36 +25,47 @@ PROPERTIES = (
         ANSWERED_OTHER,
         "answered a line meant for someone else after that person had already answered it",
         "bob asks grace for the log, grace pastes it, then the bot answers bob as if no one had.",
+        label="answered a line meant for someone else",
     ),
     Property(
         UNHEARD_STREAK,
         "spoke again on a chance roll in the same thread with no line for it in between",
         "the bot jokes about the build, no one replies, and a minute later it jokes about the build again.",
+        label="spoke again with no reply",
     ),
     Property(
         TALKED_OVER,
         "cut in between two lines of one person's burst, before they had paused",
         'ada types "so then", and before her next line the bot says "haha".',
+        label="talked over someone",
     ),
     Property(
         HUSH_IGNORED,
         "spoke on a chance roll after being told to hush, with no one naming it since",
         'daVE| says "camosur, hush"; later the bot chimes in on a chance roll and no one has named it since.',
+        label="ignored a hush",
     ),
     Property(
         REPEAT,
         "said a line it had already said in the lines it was shown",
         'the bot says "tabs, obviously" and says "tabs, obviously" again a few lines later.',
+        label="repeated myself",
     ),
-    Property(GUARD_DROP, "drafted a line the guard dropped"),
+    Property(
+        GUARD_DROP,
+        "drafted a line the guard dropped",
+        label="drafted a line the guard dropped",
+    ),
     Property(
         SAMPLE,
         "said something a person in the room would not have said at that moment",
         "the bot answers a question aimed at ada as if it had been asked of it.",
+        label="said something off",
     ),
 )
 ABOUT = {p.name: p.about for p in PROPERTIES}
 EXAMPLES = {p.name: p.example for p in PROPERTIES}
+LABELS = {p.name: p.label for p in PROPERTIES}
 
 
 def rubric_hash() -> str:

@@ -1,5 +1,7 @@
+import io
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -137,3 +139,100 @@ def test_review_without_a_review_route_leaves_the_judge_off(
     (doc,) = (json.loads(p.read_text()) for p in out.glob("*/artifact.json"))
     assert doc["judge"] is None
     assert "status" not in doc["findings"][0]
+
+
+class FakeS3:
+    def __init__(self, listing=(), bodies=None):
+        self.puts = []
+        self.listing = listing
+        self.bodies = bodies or {}
+
+    def put_object(self, **kwargs):
+        self.puts.append(kwargs)
+
+    def list_objects_v2(self, **kwargs):
+        self.listed = kwargs
+        return {"CommonPrefixes": [{"Prefix": f"review/{r}/"} for r in self.listing]}
+
+    def get_object(self, Bucket, Key):
+        return {"Body": io.BytesIO(json.dumps(self.bodies[Key]).encode())}
+
+
+def test_review_puts_the_artifact_in_the_run_prefix_of_an_s3_out(
+    db_path, monkeypatch, capsys
+):
+    s3 = FakeS3()
+    monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
+
+    code = runner.main(
+        ["review", "--db", db_path, "--out", "s3://data-bucket/review/prod"]
+    )
+
+    assert code == 0
+    (put,) = s3.puts
+    run = time.strftime("%Y-%m-%d", time.gmtime())
+    assert (put["Bucket"], put["Key"]) == (
+        "data-bucket",
+        f"review/prod/{run}/artifact.json",
+    )
+    assert put["ContentType"] == "application/json"
+    assert json.loads(put["Body"])["run"] == run
+    assert (
+        f"s3://data-bucket/review/prod/{run}/artifact.json" in capsys.readouterr().out
+    )
+
+
+def test_review_reads_the_owners_answers_from_the_database(
+    db_path, tmp_path, monkeypatch
+):
+    db = Db(db_path)
+    db.put(
+        "SELF",
+        "ANSWER#0001",
+        {"property": "repeat", "judge_verdict": "yes", "owner_verdict": "no"},
+    )
+    db.conn.close()
+    seen = {}
+    monkeypatch.setattr(
+        runner.artifact, "judged", lambda doc, verdicts, **kw: seen.update(kw) or doc
+    )
+    monkeypatch.setattr(runner.judge, "rule_all", lambda *a, **kw: [])
+    monkeypatch.setattr(runner, "llm", SimpleNamespace(use=lambda m: None))
+    monkeypatch.setattr(runner, "chat_model", lambda c: None)
+    config = SimpleNamespace(
+        brain=SimpleNamespace(
+            routes={"review": SimpleNamespace(model_id="m")},
+            review=SimpleNamespace(
+                max_calls=1, requests_per_minute=1, trust=0.9, checks_per_day=3
+            ),
+        )
+    )
+    monkeypatch.setattr(runner, "load_toml", lambda path: config)
+
+    runner.main(
+        ["review", "--db", db_path, "--out", str(tmp_path), "--config", "x.toml"]
+    )
+
+    assert [a["owner_verdict"] for a in seen["answers"]] == ["no"]  # fmt: skip
+
+
+def test_the_source_lists_runs_after_the_imported_one_oldest_first(monkeypatch):
+    bodies = {
+        f"review/{r}/artifact.json": {"run": r}
+        for r in ("2026-12-13", "2026-12-14", "2026-12-15")
+    }
+    s3 = FakeS3(("2026-12-15", "2026-12-13", "2026-12-14"), bodies)
+    monkeypatch.setattr(runner.aws, "client", lambda service, **kw: s3)
+    fetch = runner.review_source(
+        SimpleNamespace(review=SimpleNamespace(bucket="data-bucket"))
+    )
+
+    assert [d["run"] for d in fetch("2026-12-13")] == ["2026-12-14", "2026-12-15"]
+    assert s3.listed == {"Bucket": "data-bucket", "Prefix": "review/", "Delimiter": "/"}
+    assert [d["run"] for d in fetch("")] == ["2026-12-15"]
+
+
+def test_without_a_review_bucket_the_source_finds_nothing():
+    fetch = runner.review_source(SimpleNamespace(review=SimpleNamespace(bucket="")))
+
+    assert fetch("") == []

@@ -36,17 +36,17 @@ def triage(
     """A status per finding. `answers` are past decisions, oldest first, each
     `{property, judge_verdict, owner_verdict}`; the owner's answers to unsure rulings do
     not count, since an unsure ruling never saves itself."""
-    agreement = {name: _agreement(name, answers, trust) for name in ABOUT}
+    rates = {name: agreement(name, answers, trust) for name in ABOUT}
     statuses = [
-        _status(i, f["property"], v, agreement)
+        _status(i, f["property"], v, rates)
         for i, (f, v) in enumerate(zip(findings, verdicts, strict=True))
     ]
     _cap_checks(findings, statuses, checks_per_day)
     counts = Counter(statuses)
-    return Triage(statuses, agreement, {s: counts[s] for s in (SLIP, CHECK, DROPPED)})
+    return Triage(statuses, rates, {s: counts[s] for s in (SLIP, CHECK, DROPPED)})
 
 
-def _agreement(name: str, answers: list[dict], trust: float) -> Agreement:
+def agreement(name: str, answers: list[dict], trust: float) -> Agreement:
     committed = [
         a
         for a in answers

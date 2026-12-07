@@ -9,6 +9,7 @@ from brain.feed import Feed
 from brain.lines import local_time
 from brain.reflect import LOG as REFLECT_LOG
 from brain.reflect.job import reflect
+from brain.review import inbox
 from brain.timers import REFLECT_AT, TICK_SECONDS, reflection_due, reflection_slot
 from brain.turn.serve import tick
 from shared.sqlite import Db
@@ -42,6 +43,7 @@ class Worker:
         if self.last_tick is None or now - self.last_tick >= TICK_SECONDS:
             self.last_tick = now
             self._guarded("tick", lambda: tick(self.app))
+            self._guarded("reviews", lambda: inbox.step(self.app))
         self._guarded("status", self._publish_status)
         self._guarded("maps", self._publish_maps)
         self._guarded("reflection", self._start_reflection)

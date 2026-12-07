@@ -1,0 +1,51 @@
+"""answer the review's checks and read its summary"""
+
+from brain.commands.parse import number
+from brain.commands.registry import CommandError, Context, command
+from brain.review import calibrate
+from brain.review.case import build_case
+from brain.review.properties import LABELS
+
+
+@command("review", "summary", "", "latest review summary", default=True)
+def summary(ctx: Context) -> list[str]:
+    line = ctx.store.runtime().get("review_summary")
+    if not line:
+        return ["no review has run yet"]
+    return [line, "the review page arrives in a later release"]
+
+
+@command("review", "yes", "<n>", "save a check as a slip", types=(number,))
+def yes(ctx: Context, check: int) -> list[str]:
+    flag = _open_check(ctx, check)
+    name = f"review-{flag['run']}-check-{check}"
+    case_id = ctx.store.add_case(name, build_case(flag, name))
+    ctx.store.update_flag(flag["id"], {"status": calibrate.SLIP, "case": case_id})
+    return [f"saved as case {case_id}; {_agreement(ctx, flag, 'yes')}"]
+
+
+@command("review", "no", "<n>", "dismiss a check", types=(number,))
+def no(ctx: Context, check: int) -> list[str]:
+    flag = _open_check(ctx, check)
+    ctx.store.update_flag(flag["id"], {"status": "no"})
+    return [f"not saved; {_agreement(ctx, flag, 'no')}"]
+
+
+def _open_check(ctx: Context, check: int) -> dict:
+    """The newest run's unanswered check numbered `check`."""
+    open_ones = [
+        f
+        for f in ctx.store.flags()
+        if f.get("status") == calibrate.CHECK and f.get("check") == check
+    ]
+    if not open_ones:
+        raise CommandError(f'no open check {check}; "review" shows the latest run')
+    return max(open_ones, key=lambda f: f["run"])
+
+
+def _agreement(ctx: Context, flag: dict, owner_verdict: str) -> str:
+    """Records the answer and says how often the judge has agreed with the owner."""
+    name = flag["property"]
+    ctx.store.add_answer(name, flag["judge_verdict"], owner_verdict)
+    rate = calibrate.agreement(name, ctx.store.answers(), ctx.config.review.trust)
+    return f"{LABELS[name]}: judge agrees {rate.agree}/{rate.answers}"

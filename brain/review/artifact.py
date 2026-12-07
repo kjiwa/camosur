@@ -180,9 +180,13 @@ def _snapshot(window, anchor_sk: str) -> tuple[list[dict], list[dict]]:
     return upto[-MAX_EVENTS:], later[:AFTER_LINES]
 
 
+def render(document: dict) -> str:
+    return json.dumps(document, indent=2) + "\n"
+
+
 def write(out: str, document: dict) -> Path:
     """Writes `document` to <out>/<run>/artifact.json and returns that path."""
     path = Path(out) / document["run"] / "artifact.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(document, indent=2) + "\n")
+    path.write_text(render(document))
     return path

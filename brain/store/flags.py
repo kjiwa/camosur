@@ -1,10 +1,11 @@
 """Flagged moments: owner bookmarks with a snapshot of the recent channel events."""
 
 from brain.store.base import Base
-from brain.store.common import strip
+from brain.store.common import next_id, strip
 from shared.keys import SELF
 
 FLAG_PREFIX = "FLAG#"
+OWNER = "owner"
 
 
 def flag_sk(flag_id: int) -> str:
@@ -29,11 +30,15 @@ class Flags(Base):
         note: str,
         flagged_at: str,
         events: list[dict],
+        *,
+        status: str = OWNER,
+        **review: str | int,
     ) -> int:
-        """Stores a new flag with the next sequential id and returns that id."""
+        """Stores a new flag with the next sequential id and returns that id. A review
+        finding also carries `property`, `reason`, `run`, `network`, `check` and
+        `judge_verdict`."""
         with self.db.transaction():
-            existing = self.db.between(SELF, FLAG_PREFIX, f"{FLAG_PREFIX}~")
-            flag_id = max((int(item.get("id", 0)) for item in existing), default=0) + 1
+            flag_id = next_id(self.db, FLAG_PREFIX)
             self.db.put(
                 SELF,
                 flag_sk(flag_id),
@@ -44,9 +49,14 @@ class Flags(Base):
                     "note": note,
                     "time": flagged_at,
                     "events": events,
+                    "status": status,
+                    **review,
                 },
             )
         return flag_id
+
+    def update_flag(self, flag_id: int, fields: dict) -> None:
+        self.db.update(SELF, flag_sk(flag_id), fields)
 
     def delete_flag(self, flag_id: int) -> bool:
         """Deletes the flag; False if it does not exist."""

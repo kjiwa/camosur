@@ -44,13 +44,17 @@ def _anchor_index(
     raise CommandError(f"no line at or before {at:%H:%M} in recent history")
 
 
+def _status(item: dict) -> str:
+    return " ".join(filter(None, (item.get("status", "owner"), item.get("property"))))
+
+
 @command("flag", "list", "", "saved flags", default=True)
 def list_(ctx: Context) -> list[str]:
     saved = ctx.store.flags()
     if not saved:
         return ["no flags saved"]
     return [
-        f"{item['id']}: {item['channel']} {item['time']} -- {item['note']}"
+        f"{item['id']}: {item['channel']} {item['time']} [{_status(item)}] -- {item['note']}"
         for item in saved
     ]
 

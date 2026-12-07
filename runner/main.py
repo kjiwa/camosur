@@ -2,7 +2,7 @@
 
 Usage:
   camosur init [--dir .] [--force]
-  camosur review --db PATH --out DIR [--since 24h] [--samples 3] [--config camosur.toml]
+  camosur review --db PATH --out DIR|s3://BUCKET/PREFIX [--since 24h] [--samples 3] [--config camosur.toml]
   camosur run [url ...] [--config camosur.toml] [--persona PATH] [--model PROVIDER:MODEL] [--nick NICK] [--fingerprint SHA256] [--only relay|brain] [--db camosur.db] [--relay relay.json] [--brain brain.json]
 Logs carry counts and states, never message text or masks.
 """
@@ -38,6 +38,8 @@ from runner.config import (
     seed_startup,
 )
 from runner.maps import map_publisher
+from runner.review import review_source
+from runner.review import write as write_review
 from shared import aws
 from shared.keys import iso
 from shared.sqlite import Db
@@ -66,7 +68,9 @@ def parse(argv: list[str]) -> argparse.Namespace:
         "review", help="measure a restored database and write the review artifact"
     )
     review_parser.add_argument("--db", required=True, help="restored camosur.db")
-    review_parser.add_argument("--out", required=True, help="directory for the run")
+    review_parser.add_argument(
+        "--out", required=True, help="directory for the run, or s3://bucket/prefix"
+    )
     review_parser.add_argument(
         "--since", default="24h", help="window: 30m, 24h or 7d (default 24h)"
     )
@@ -215,6 +219,7 @@ def load_app(
         publish_status=status_publisher(config),
         persona_path=persona_path,
         publish_map=map_publisher(config),
+        fetch_reviews=review_source(config),
         weather_proxy=weather_proxy(config),
     )
     return app, shipper
@@ -345,7 +350,8 @@ def review(options: argparse.Namespace) -> int:
     until = time.time()
     try:
         since = until - parse_since(options.since).total_seconds()
-        windows, drops = read(open_db(options.db), since, until)
+        db = open_db(options.db)
+        windows, drops = read(db, since, until)
     except (ValueError, OSError, sqlite3.Error) as err:
         print(f"error: {err}; restore a copy with litestream first", file=sys.stderr)
         return 1
@@ -364,14 +370,14 @@ def review(options: argparse.Namespace) -> int:
         print(f"error: {err}", file=sys.stderr)
         return 1
     if brain and judge.ROUTE in brain.routes:
-        document = judged(document, brain)
-    print(artifact.write(options.out, document))
+        document = judged(document, brain, BrainStore(db).answers())
+    print(write_review(options.out, document))
     return 0
 
 
-def judged(document: dict, config: BrainConfig) -> dict:
-    """`document` with the review route's ruling on its findings; no past owner answers
-    exist yet to calibrate against."""
+def judged(document: dict, config: BrainConfig, answers: list[dict]) -> dict:
+    """`document` with the review route's ruling on its findings, calibrated against the
+    owner's past `answers`."""
     llm.use(chat_model(config))
     route = config.routes[judge.ROUTE]
     verdicts = judge.rule_all(
@@ -384,7 +390,7 @@ def judged(document: dict, config: BrainConfig) -> dict:
         document,
         verdicts,
         model_id=route.model_id,
-        answers=[],
+        answers=answers,
         trust=config.review.trust,
         checks_per_day=config.review.checks_per_day,
     )
