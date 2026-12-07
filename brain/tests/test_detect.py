@@ -42,7 +42,7 @@ def test_detect_prefers_anthropic_then_openai_then_ollama_then_aws():
 
 
 def test_detect_ollama_with_no_models_gives_fix_it_error():
-    with pytest.raises(ValueError, match="ollama pull"):
+    with pytest.raises(ValueError, match="ollama pull llama3.2:3b"):
         detect.detect_routes(
             env={}, ollama_probe=lambda h: [], aws_probe=lambda e: None
         )

@@ -26,6 +26,7 @@ One config schema. A `.toml` or `.json` file is read the same way everywhere, ev
 - `camosur run` takes a bare host (TLS, 6697) and needs no channel; join one with `channel join`. Breaking: a network argument needs `--nick` unless a persona file names the bot.
 - `camosur run` opens with the network, nick, channels, model, status page address and claim command.
 - `--only relay` looks for no model.
+- The README starts from `uvx camosur run`. The Ollama hint names `llama3.2:3b`, measured on CPU in `brain/evals/results/2026-12-07-cpu.md`: enough to try the bot, not to leave it among people.
 - With the packaged persona, `--nick` names the character, its realname included. A persona file keeps its name.
 - Breaking: `camosur run` refuses a network argument together with `--config`, and `--fingerprint` without a network argument, instead of ignoring one.
 - Offline, `!dnd help` ends by saying the party can only travel.

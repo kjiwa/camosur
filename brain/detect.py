@@ -133,7 +133,7 @@ def detect_routes(
         if not models:
             raise ConfigError(
                 "Ollama is running on port 11434 with no models installed; "
-                "run: ollama pull llama3.2"
+                "run: ollama pull llama3.2:3b"
             )
         banter = {
             "model": f"ollama:{models[0]}",

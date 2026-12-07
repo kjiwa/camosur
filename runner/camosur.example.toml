@@ -89,7 +89,7 @@ tls = true
 #west_marches = "anthropic:claude-haiku-4-5"
 # Prices default to the genai-prices catalogue; a local model also takes its context size.
 #[routes.review]
-#model = "ollama:llama3.2"
+#model = "ollama:llama3.2:3b"
 #input_usd_per_mtok = 0.0
 #output_usd_per_mtok = 0.0
 #max_context_tokens = 8192

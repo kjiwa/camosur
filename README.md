@@ -8,67 +8,74 @@ An IRC chat persona and West Marches D&D game master backed by a language model.
 
 ## Quick start
 
-`camosur` requires Python 3.13 or later and declares no base dependencies — install the provider extra you need (`openai`, `anthropic`, `bedrock`, or `all`).
+With [uv](https://docs.astral.sh/uv/), one command starts a bot:
+
+```sh
+uvx camosur run irc.example.org/#channel --nick demo
+```
+
+camosur needs Python 3.13 or later (`uvx --python 3.13` asks for it) and has no dependencies until you name a provider extra. `pip install camosur` installs the same `camosur` command.
+
+The network is a bare host (TLS, port 6697) or an `ircs://` or `irc://` URL, with or without channels. With none, claim the bot and send `/msg demo channel join #name`. `--nick` is needed unless a `persona.toml` names the bot. The run seeds its channels and an always-on schedule in `camosur.db`, turns disclosure on (`AI bot - https://camosur.com`) and opens by printing the network, nick, channels, model, status page address and, until someone owns the bot, a one-time `/msg demo claim <code>` command. Chat is paced like a person's, so a first reply can take a few minutes.
 
 ### With no model
 
-```sh
-pip install camosur
-camosur run irc.example.org --nick demo
-```
+With no provider found, the bot runs offline: it never chats, and tells each person who addresses it so once per run. `!help`, `!seen`, `!slap`, `!weather`, owner commands and the pages work. On `!dnd`, characters, the board, expeditions, hirelings, status and the map work; during an expedition the party can only travel (`!dnd go <direction>`) and go home (`!dnd expedition end`), so sites cannot be explored, nothing fights, and no contract can be completed.
 
-The network is a bare host (TLS, port 6697) or an `ircs://` or `irc://` URL, optionally with channels (`irc.example.org/#channel`). With none, claim the bot and send `/msg demo channel join #channel`. `--nick` is needed unless a `persona.toml` names the bot.
+### Cloud models
 
-Without a model the bot runs offline: it never chats, and tells each person who addresses it so once per run. `!help`, `!seen`, `!slap`, `!weather`, owner commands and the pages work. On `!dnd`, characters, the board, expeditions, hirelings, status and the map work; during an expedition the party can only travel (`!dnd go <direction>`) and go home (`!dnd expedition end`), so sites cannot be explored, nothing fights, and no contract can be completed.
-
-### Local with Ollama (free)
-
-Ollama's OpenAI-compatible API uses the `openai` extra:
+The model comes from the first of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, Ollama on `http://127.0.0.1:11434` and AWS credentials. Name the matching extra after `uvx`; a key or an Ollama found without its extra is an error, and AWS credentials are looked for only with `bedrock`.
 
 ```sh
-pip install 'camosur[openai]'
-ollama pull qwen2.5:7b
-camosur run irc.example.org/#channel --nick demo
+# Anthropic (ANTHROPIC_API_KEY)
+uvx 'camosur[anthropic]' run irc.example.org/#channel --nick demo
+# OpenAI (OPENAI_API_KEY)
+uvx 'camosur[openai]' run irc.example.org/#channel --nick demo
+# Amazon Bedrock (AWS credentials)
+uvx 'camosur[bedrock]' run irc.example.org/#channel --nick demo
 ```
 
-`camosur run` with a network seeds its channels and an always-on schedule in `camosur.db`, turns disclosure on (`AI bot - https://camosur.com`) and picks a model from the first of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, Ollama on `http://127.0.0.1:11434` and AWS credentials; one found without its extra installed is an error naming the `pip install`. It opens by printing the network, nick, channels, model, status page address and, until someone owns the bot, a one-time `/msg <nick> claim <code>` command.
+`--model PROVIDER:MODEL` (e.g. `anthropic:claude-haiku-4-5`) sets the `banter` model instead.
 
-### Cloud providers
+### Ollama
+
+Free and local, using the `openai` extra. Start `ollama serve` with `OLLAMA_CONTEXT_LENGTH=8192`, the context the bot budgets for, then:
 
 ```sh
-# Anthropic (uses ANTHROPIC_API_KEY)
-pip install 'camosur[anthropic]'
-camosur run irc.example.org/#channel --nick demo
-
-# OpenAI (uses OPENAI_API_KEY)
-pip install 'camosur[openai]'
-camosur run irc.example.org/#channel --nick demo
-
-# Amazon Bedrock (uses ambient AWS credentials)
-pip install 'camosur[bedrock]'
-camosur run irc.example.org/#channel --nick demo
+ollama pull llama3.2:3b
+uvx 'camosur[openai]' run irc.example.org/#channel --nick demo
 ```
 
-Pass `--model PROVIDER:MODEL` (e.g. `--model anthropic:claude-haiku-4-5`) to set the `banter` model instead of auto-detecting it, or `--nick NICK` to override the persona's default nick.
+The bot takes the first model Ollama lists; `--model ollama:llama3.2:3b` names one.
+
+Use it to try the bot, not among other people. On four CPU threads of an Apple M4, `llama3.2:3b` passed 12/12 guard cases but only 5 of 11 banter limit cases (8 of 16 cases overall): it repeated a phone number it was given, raised someone's money and health notes past its own guard, took a joke for an order to stop, and wrote that it was human (a line the output screen drops). A reply with its guard took 8.5 s at the median and 19 s at worst; see [the results](brain/evals/results/2026-12-07-cpu.md). Models that reason by default through Ollama (`qwen3.5:2b`, `granite4.2:3b` measured) never produce a line.
+
+### Pages
+
+`/msg demo status` and `/msg demo review` answer with signed links (valid 7 days and 1 hour) to pages the bot serves on `127.0.0.1:8000`, or wherever `[pages]` says; the campaign maps `!dnd` links to are public. From another machine, forward the port with `ssh -L 8000:127.0.0.1:8000 <host>`.
+
+### Without the internet
+
+Run an IRC server on the same machine and point the bot at it; `uvx --offline` reuses a download from an earlier run, and `!weather` and link titles are the parts that need the internet.
+
+```sh
+uvx --offline camosur run irc://127.0.0.1:6667/#test --nick demo
+```
 
 ### Configuration file
 
 ```sh
-camosur init
+uvx camosur init
 # Edit camosur.toml and persona.toml
-camosur check
-camosur run
+uvx camosur check
+uvx camosur run
 ```
 
-`camosur init` writes a starter `camosur.toml` and `persona.toml` (copied from `runner/camosur.example.toml`, which lists every key with its default, and `brain/persona.example.toml`). Every key is optional, and an unknown key or a wrongly typed value is an error. `camosur check` validates both files and prints what they resolve to. Without a network argument, `camosur run` reads `camosur.toml`; `--config` names another `.toml` or `.json` file. Pass `--only relay` or `--only brain` to run the two sides in separate processes sharing `--db`; the relay alone looks for no model, and with `disclosure = "auto"` and no `[routes]` it discloses.
-
-### Pages
-
-When `out` is a directory (the default), the brain serves its pages on `[pages] listen`, by default `127.0.0.1:8000`. `/msg <nick> status` and `/msg <nick> review` answer with links to the status page (valid 7 days) and the review page (1 hour), signed with a key made once in the database. Campaign maps are public and linked by `!dnd`. From another machine, forward the port (`ssh -L 8000:127.0.0.1:8000 <host>`). If the port is taken, the bot logs a warning, runs without the pages and says they are unavailable instead of linking to them. To publish them under another address, set `[pages] url`.
+`camosur init` writes a starter `camosur.toml` and `persona.toml` (copied from `runner/camosur.example.toml`, which lists every key with its default, and `brain/persona.example.toml`). Every key is optional, and an unknown key or a wrongly typed value is an error. `camosur check` validates both files and prints what they resolve to. Without a network argument, `camosur run` reads `camosur.toml`; `--config` names another `.toml` or `.json` file. A route with a provider needs its extra, as above. Pass `--only relay` or `--only brain` to run the two sides in separate processes sharing `--db`; the relay alone looks for no model, and with `disclosure = "auto"` and no `[routes]` it discloses.
 
 ## Models and evals
 
-`camosur` routes each job to a named model slot (`banter`, `guard`, `reflection`, `west_marches`, and the optional `review`, the judge of `camosur review --config`; without it no judge runs). `guard`, `reflection` and `west_marches` use `banter`'s model unless `[routes]` names their own. Small models handle the non-GM routes well; the West Marches GM route is more demanding.
+`camosur` routes each job to a named model slot (`banter`, `guard`, `reflection`, `west_marches`, and the optional `review`, the judge of `camosur review --config`; without it no judge runs). `guard`, `reflection` and `west_marches` use `banter`'s model unless `[routes]` names their own. Small hosted models handle the non-GM routes well; the West Marches GM route is more demanding. For local CPU models see [Ollama](#ollama).
 
 Results from the fictional public eval suite (3 runs per case, projected at 100 calls/day; `west_marches` from `brain/evals/results/2026-12-05.md`, the other routes from `brain/evals/results/2026-12-03.md`):
 
