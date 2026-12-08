@@ -285,3 +285,11 @@ def test_a_typed_turn_story_names_the_character(west_marches_app, feed, db, cloc
     )
 
     assert told(db)[-1] == "alice swings."
+
+
+@pytest.mark.parametrize(
+    "copy",
+    ["Result: a hit", "*Next*: !dnd go se", "_RESULT: a miss_", "1. Result: a hit"],
+)
+def test_a_copy_of_a_line_code_writes_is_recognised(copy):
+    assert gm.BY_CODE.match(copy)

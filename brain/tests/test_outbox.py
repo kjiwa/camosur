@@ -340,3 +340,11 @@ def test_a_model_line_that_is_a_command_is_never_said(echo):
 
 def test_an_exclamation_is_still_said():
     assert [line.text for line in outbox.parse_reply("!!! run")] == ["!!! run"]
+
+
+def test_a_dropped_pattern_is_matched_past_scaffolding_and_before_the_limit():
+    text = "<camosur> Result: one\ncamosur: Result: two\nThe mud holds."
+
+    lines = outbox.parse_reply(text, 1, self_nick="camosur", drop=re.compile("Result:"))
+
+    assert [line.text for line in lines] == ["The mud holds."]

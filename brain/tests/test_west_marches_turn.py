@@ -34,7 +34,16 @@ from brain.tests.west_marches_support import (
 )
 from brain.turn.people import observe
 from brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_session
-from brain.west_marches import expedition, gm, guide, hexmap, sites, tools, town
+from brain.west_marches import (
+    ACTIVITY,
+    expedition,
+    gm,
+    guide,
+    hexmap,
+    sites,
+    tools,
+    town,
+)
 from brain.west_marches.activity import WEST_MARCHES
 from brain.west_marches.characters import Character
 from brain.west_marches.store import campaign_store
@@ -1619,3 +1628,34 @@ def test_a_refused_command_is_not_a_turn(west_marches_app, feed, db, clock):
     turn(west_marches_app, feed, ScriptedBedrock(), (ALICE, "!dnd death save"))
 
     assert last_turn(west_marches_app, exp) is None
+
+
+def test_a_story_that_copies_the_results_keeps_only_the_story(
+    west_marches_app, feed, db, clock
+):
+    start(west_marches_app, clock)
+    copied = "Result: alice short rest\n- Next: !dnd go se\nThe fire burns low.\nNobody stirs."
+
+    turn(
+        west_marches_app,
+        feed,
+        ScriptedBedrock(says(copied)),
+        (ALICE, "!dnd short rest"),
+    )
+
+    assert told(db)[1:] == ["The fire burns low.", "Nobody stirs."]
+
+
+def test_the_gm_is_not_shown_its_own_result_lines(west_marches_app, feed, db, clock):
+    start(west_marches_app, clock)
+    for text in ("Result: an old roll", "Next: !dnd go se", "The wind drops."):
+        attrs = {"text": text, "self": True, "activity": ACTIVITY}
+        feed.event(PK, "say", "camosur!~c@192.0.2.1", 30, attrs)
+    bedrock = ScriptedBedrock(says("You wait."))
+
+    turn(west_marches_app, feed, bedrock, (ALICE, "I wait"))
+
+    prompt = str(bedrock.requests[0])
+    assert "The wind drops." in prompt
+    assert "an old roll" not in prompt
+    assert "Next: !dnd go se" not in prompt

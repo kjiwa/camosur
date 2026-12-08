@@ -52,6 +52,8 @@ ROUND_ENDS = (
 )
 CODE_ROLLED = frozenset({"death_save", "foe_attack"})
 RESULT = "Result:"
+# The lines code writes. A model shown them copies them in place of the story.
+BY_CODE = re.compile(r"[\W\d_]*(?:result|next)[*_]*:", re.IGNORECASE)
 BUSY_LINE = "The GM could not answer just now (the model is busy); send your action again in a minute."
 UNPLAYED = "{}: the expedition ended first, so that was not played."
 NUMBER = re.compile(r"\d+")
@@ -169,7 +171,7 @@ def _tell_round(
     if reply is None:
         return played
     played = played._replace(asked=played.asked + 1)
-    if reply.filtered or not outbox.parse_reply(reply.text):
+    if reply.filtered or not outbox.parse_reply(reply.text, drop=BY_CODE):
         return played
     return played._replace(text=reply.text, raw_text=reply.raw_text)
 
@@ -616,7 +618,7 @@ def _talk(session: Session, exp: Expedition, last: dict | None) -> list[dict]:
         if e["kind"] not in HUMAN_KINDS:
             continue
         if e.get("self"):
-            if e.get("activity") == ACTIVITY:
+            if e.get("activity") == ACTIVITY and not BY_CODE.match(e.get("text", "")):
                 events.append(e)
             continue
         text = e.get("text", "")
@@ -739,6 +741,7 @@ def _narrate(
         limit,
         nicks=known_nicks,
         self_nick=session.nick,
+        drop=BY_CODE,
     )
     lines: list[outbox.Line] = []
     drop_reasons: list[str] = []
