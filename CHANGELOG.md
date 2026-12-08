@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.3
+
+- West Marches: a story no longer tells an earlier round as this one. On a turn of commands alone, the GM is given only that turn's results.
+
 ## 0.15.2
 
 - West Marches: a story no longer copies the `Result:` lines. The GM is not shown its earlier `Result:` and `Next:` lines, and a copy is dropped before the story's line limit.

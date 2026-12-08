@@ -433,6 +433,7 @@ def _answer_by_gm(
         session.nick,
         max_context_tokens=session.app.config.routes[ROUTE].max_context_tokens,
         done=[c.line for c in code.calls if c.ok],
+        playing=bool(code.free),
     )
     home = code.table.ending
     playing = bool(code.free)

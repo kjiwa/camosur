@@ -391,6 +391,7 @@ def prompt(
             list(case.transcript),
             SELF_NICK,
             done=[c.line for c in code.calls if c.ok],
+            playing=case.offered == "all",
         )
     if case.is_reflection:
         return prompts.prompt(
