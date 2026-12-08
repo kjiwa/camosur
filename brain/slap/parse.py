@@ -101,7 +101,9 @@ def clean_reply(
             if lowered.startswith(f"{prefix}: ") or lowered.startswith(f"{prefix}, "):
                 line = line[len(nick) + 2 :].strip()
                 break
-        return outbox.Line(SAY, line) if line else None
+        if not line or outbox.COMMAND.match(line):
+            return None
+        return outbox.Line(SAY, line)
     return None
 
 

@@ -329,7 +329,9 @@ def test_narration_kept_when_allowed_is_not_unbulleted():
     ]
 
 
-@pytest.mark.parametrize("echo", ["!dnd move se", "`!dnd explore`", "!slap alice"])
+@pytest.mark.parametrize(
+    "echo", ["!dnd move se", "`!dnd explore`", "!slap alice", "!8ball rain"]
+)
 def test_a_model_line_that_is_a_command_is_never_said(echo):
     lines = outbox.parse_reply(f"{echo}\nThe mud holds.\nBirds scatter.", 2)
 

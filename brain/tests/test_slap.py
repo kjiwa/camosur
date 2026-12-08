@@ -74,6 +74,11 @@ def test_clean_action_normalizes_prefixes():
     assert _clean_action("BOOPS Bob", ("camosur",)) == "BOOPS Bob"
 
 
+def test_clean_reply_never_says_a_command():
+    assert _clean_reply("!weather Oslo", ("camosur",), allow_action=False) is None
+    assert _clean_reply("camosur: !seen bob", ("camosur",), allow_action=False) is None
+
+
 def test_clean_reply_handles_say_quotes_prefixes_and_actions():
     assert _clean_reply("Nice try, Alice.", ("camosur",), allow_action=False) == (
         SAY,

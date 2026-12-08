@@ -19,7 +19,7 @@ MAX_LINE_SECONDS = 90
 HOUR = 3600
 SILENCE = "(silence)"
 # A line other bots in the channel would run, quoted or not.
-COMMAND = re.compile(r"[`*_\s]*![a-zA-Z]")
+COMMAND = re.compile(r"[`*_\s]*![a-zA-Z0-9]")
 CLOCK = r"(?:\d\d:\d\d\s+)?"
 ECHO = re.compile(rf"^{CLOCK}<[{NICK_CHARS}]+>(?:\s+|$)")
 NARRATION = re.compile(
