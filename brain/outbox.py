@@ -18,6 +18,8 @@ NOTICE_SECONDS = (30, 180)
 MAX_LINE_SECONDS = 90
 HOUR = 3600
 SILENCE = "(silence)"
+# A line other bots in the channel would run, quoted or not.
+COMMAND = re.compile(r"[`*_\s]*![a-zA-Z]")
 CLOCK = r"(?:\d\d:\d\d\s+)?"
 ECHO = re.compile(rf"^{CLOCK}<[{NICK_CHARS}]+>(?:\s+|$)")
 NARRATION = re.compile(
@@ -109,7 +111,8 @@ def parse_reply(
 ) -> list[Line]:
     """Sendable lines, at most `max_lines`. A line holding the silence marker never goes
     out; narration goes out only when `narration` is set, and then as written. Lists,
-    rules and a leading `self_nick:` are scaffolding, not speech."""
+    rules and a leading `self_nick:` are scaffolding, not speech, and a command is
+    never said."""
     lines = [
         restore_nick_case(
             XML_TAG.sub("", unwrap_nicks(ECHO.sub("", raw.strip()).strip(), nicks)),
@@ -130,7 +133,10 @@ def parse_reply(
             else:
                 LOG.debug("outbox drop reason=narration")
             continue
-        if bare := _unscaffold(raw, self_nick, listed):
+        bare = _unscaffold(raw, self_nick, listed)
+        if COMMAND.match(bare):
+            LOG.info("outbox drop reason=command")
+        elif bare:
             spoken.append(bare)
     if len(spoken) > max_lines:
         LOG.info(
