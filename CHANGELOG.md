@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.2
+
+- West Marches: a story no longer copies the `Result:` lines. The GM is not shown its earlier `Result:` and `Next:` lines, and a copy is dropped before the story's line limit.
+
 ## 0.15.1
 
 - A model reply line that is a `!` command is dropped, so the bot no longer echoes `!dnd ...` before a story.
