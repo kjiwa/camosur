@@ -108,11 +108,12 @@ def parse_reply(
     narration: bool = False,
     nicks: Collection[str] = (),
     self_nick: str = "",
+    drop: re.Pattern | None = None,
 ) -> list[Line]:
     """Sendable lines, at most `max_lines`. A line holding the silence marker never goes
     out; narration goes out only when `narration` is set, and then as written. Lists,
     rules and a leading `self_nick:` are scaffolding, not speech, and a command is
-    never said."""
+    never said, nor a line `drop` matches."""
     lines = [
         restore_nick_case(
             XML_TAG.sub("", unwrap_nicks(ECHO.sub("", raw.strip()).strip(), nicks)),
@@ -136,7 +137,7 @@ def parse_reply(
         bare = _unscaffold(raw, self_nick, listed)
         if COMMAND.match(bare):
             LOG.info("outbox drop reason=command")
-        elif bare:
+        elif bare and not (drop and drop.match(bare)):
             spoken.append(bare)
     if len(spoken) > max_lines:
         LOG.info(
