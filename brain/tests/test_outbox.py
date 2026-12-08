@@ -327,3 +327,16 @@ def test_narration_kept_when_allowed_is_not_unbulleted():
     assert outbox.parse_reply("* camosur waves", narration=True) == [
         Line("say", "* camosur waves")
     ]
+
+
+@pytest.mark.parametrize(
+    "echo", ["!dnd move se", "`!dnd explore`", "!slap alice", "!8ball rain"]
+)
+def test_a_model_line_that_is_a_command_is_never_said(echo):
+    lines = outbox.parse_reply(f"{echo}\nThe mud holds.\nBirds scatter.", 2)
+
+    assert [line.text for line in lines] == ["The mud holds.", "Birds scatter."]
+
+
+def test_an_exclamation_is_still_said():
+    assert [line.text for line in outbox.parse_reply("!!! run")] == ["!!! run"]

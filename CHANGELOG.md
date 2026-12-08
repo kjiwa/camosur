@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.1
+
+- A model reply line that is a `!` command is dropped, so the bot no longer echoes `!dnd ...` before a story.
+
 ## 0.15.0
 
 West Marches only.
