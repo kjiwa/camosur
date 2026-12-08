@@ -336,3 +336,23 @@ def test_what_code_did_this_turn_heads_the_message_and_is_not_to_be_redone(perso
 
 def test_the_rules_say_what_code_did_is_done_and_a_refusal_is_not_restated():
     assert "never restate a refusal" in context.RULES
+
+
+def test_a_turn_code_resolved_shows_no_earlier_results(persona):
+    table = make()
+    table = replace(
+        table, expedition=replace(table.expedition, log=("an earlier miss",))
+    )
+
+    _, (told,) = context.build(persona, table, HEARD, TALK, "camosur", done=["a hit"])
+    _, (asked,) = context.build(persona, table, HEARD, TALK, "camosur")
+
+    assert "an earlier miss" not in told["content"]
+    assert "Earlier turns are over" in told["content"]
+    assert "an earlier miss" in asked["content"]
+
+    _, (mixed,) = context.build(
+        persona, table, HEARD, TALK, "camosur", done=["a hit"], playing=True
+    )
+    assert "an earlier miss" in mixed["content"]
+    assert "Earlier turns are over" not in mixed["content"]

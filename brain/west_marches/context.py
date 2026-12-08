@@ -90,19 +90,23 @@ def build(
     self_nick: str,
     max_context_tokens: int | None = None,
     done: Sequence[str] = (),
+    playing: bool = False,
 ) -> tuple[str, list[dict]]:
     """`heard` are the lines being answered, `talk` the expedition's own recent lines,
-    `done` the result lines of what code did this turn, with their asides."""
+    `done` the result lines of what code did this turn, with their asides, `playing`
+    whether free text is left for the GM to play."""
     system = _system(persona, self_nick)
     exp = table.expedition
+    # Beside this turn's, earlier results get told as if they were new.
+    resolved = bool(done) and not playing
     head = [
         f"Expedition {exp.id}: {exp.goal}",
         _here(table),
         _contract(table),
         _foes(table),
         _party(table),
-        _results(table),
-        _done(done),
+        "" if resolved else _results(table),
+        _done(done, resolved),
     ]
     tail = "Lines to answer:\n" + context.render_transcript(heard, self_nick)
 
@@ -125,13 +129,18 @@ def build(
     return system, [{"role": "user", "content": message}]
 
 
-def _done(done: Sequence[str]) -> str:
+def _done(done: Sequence[str], resolved: bool) -> str:
     if not done:
         return ""
+    only = (
+        " Tell only what is listed here, in this order, a hit as a hit and a miss as a "
+        "miss. Earlier turns are over."
+    )
     return (
         "Done by code this turn, before you answer:\n"
         + "\n".join(f"- {line}" for line in done)
         + "\nThis is already done: narrate it from the party's place and do not repeat or retry it."
+        + (only if resolved else "")
     )
 
 
