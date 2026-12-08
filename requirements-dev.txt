@@ -1,5 +1,5 @@
 # Dev/test-only dependencies. Not shipped.
 pytest==9.2.0
-boto3==1.44.18
+boto3==1.44.19
 moto[s3,ssm]==5.2.6
 pydantic-ai-slim[bedrock,anthropic,openai]==2.78.0
