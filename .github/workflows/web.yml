@@ -4,10 +4,6 @@ name: web
 
 on:
   pull_request:
-    paths:
-      - 'brain/**/*.js'
-      - 'web/**'
-      - '.github/workflows/web.yml'
   push:
     branches: [main, master]
     paths:
