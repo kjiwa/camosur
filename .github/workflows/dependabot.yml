@@ -1,0 +1,12 @@
+name: dependabot
+
+on: pull_request
+
+permissions: {}
+
+jobs:
+  automerge:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: kjiwa/.github/.github/workflows/dependabot-automerge.yml@a70857f1470e2bede4008c22ae12cd15af819b63 # main
