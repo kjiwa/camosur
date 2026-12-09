@@ -107,7 +107,8 @@ def act(session: Session, heard: list[Heard], decision: Decision) -> Turn:
         return _answer_owed(session, heard, decision.action)
     if decision.chance is None:
         return Turn(decision.action)
-    return _roll(session, heard[-1], decision)
+    focus = _first_speaker(heard) if decision.action == "late" else [heard[-1]]
+    return _roll(session, focus, decision)
 
 
 def _tell_offline(session: Session, heard: list[Heard]) -> Turn:
@@ -144,12 +145,18 @@ def _answer_owed(session: Session, heard: list[Heard], action: str) -> Turn:
     return Turn(action, said=said)
 
 
-def _roll(session: Session, newest: Heard, decision: Decision) -> Turn:
+def _roll(session: Session, focus: list[Heard], decision: Decision) -> Turn:
     if session.app.rng.random() >= decision.chance:
         return Turn("pass", decision.chance)
-    other = _audience(session, newest.event).nick if decision.action == OTHER else ""
-    said = answer(session, [newest], directed=False, other=other)
+    newest = focus[-1].event
+    other = _audience(session, newest).nick if decision.action == OTHER else ""
+    said = answer(session, focus, directed=False, other=other)
     return Turn(decision.action, decision.chance, said)
+
+
+def _first_speaker(heard: list[Heard]) -> list[Heard]:
+    """The lines of whoever spoke first in `heard`."""
+    return [h for h in heard if h.who.handle == heard[0].who.handle]
 
 
 def owed(session: Session, heard: list[Heard]) -> list[Heard]:

@@ -604,6 +604,26 @@ def test_a_late_answer_to_camosurs_room_question_goes_to_the_model_unrolled(
     assert "heard=2 addressed=0 action=late chance=1.00 said=1\n" in logged(caplog)
 
 
+def test_a_late_answer_is_the_focus_when_someone_else_speaks_in_the_same_batch(
+    app, session, feed, bedrock, db
+):
+    ask_room(feed, ago=67 * 60)
+    app.rng.value = 0.99
+
+    deliver(
+        app,
+        feed.line(PK, BOB, "once, it never rose", ago=20),
+        feed.line(PK, ALICE, "lunch time here", ago=5),
+    )
+
+    (call,) = bedrock.calls
+    text = call["messages"][0]["content"][0]["text"]
+    focus = text.split("may not be meant for you")[1]
+    assert "once, it never rose" in focus
+    assert "lunch time here" not in focus
+    assert outbox(db)[0]["reply_to"] == "bob"
+
+
 def test_a_prompt_answer_to_camosurs_room_question_is_answered_directed(
     app, session, feed, bedrock, caplog
 ):

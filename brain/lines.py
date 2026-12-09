@@ -80,9 +80,12 @@ def seen_nicks(recent: list[dict]) -> tuple[str, ...]:
 def asks_room(text: str, seen: tuple[str, ...]) -> bool:
     """A question to the room: ends in `?`, has no `nick:` prefix and names no nick of `seen`."""
     text = text.strip()
-    if not text.endswith("?") or NICK_PREFIX.match(text):
-        return False
-    return not names(text, seen)
+    return text.endswith("?") and not _singles_out(text, seen)
+
+
+def _singles_out(text: str, seen: tuple[str, ...]) -> bool:
+    """True when `text` has a `nick:` prefix or names a nick of `seen`."""
+    return bool(NICK_PREFIX.match(text)) or names(text, seen)
 
 
 class Audience(NamedTuple):
@@ -148,7 +151,7 @@ def _open_to_room(line: dict, seen: tuple[str, ...]) -> bool:
     if not line.get("self") or line.get("reply_to"):
         return False
     if line.get("opener"):
-        return not names(line["text"], seen)
+        return not _singles_out(line["text"], seen)
     return asks_room(line["text"], seen)
 
 
@@ -190,9 +193,9 @@ def _targets_author(event: dict, author: str) -> bool:
 
 def _incoming(humans: list[dict], author: str, seen: tuple[str, ...]) -> _Link | None:
     """The latest line by someone else that names or targets the author. A line by camosur
-    counts when it records `reply_to` for them, names them and asks (ends in `?`) or opens
-    with `nick:`, or is its latest line and open to the room; a remark that merely
-    names someone does not make them its partner."""
+    counts when it records `reply_to` for them; names them and is an opener, asks (ends in
+    `?`) or opens with `nick:`; or is its latest line and open to the room. A remark that
+    merely names someone does not make them its partner."""
     latest = next((e for e in reversed(humans) if e.get("self")), None)
     for naming in reversed(humans):
         if _by(naming, author):
@@ -202,7 +205,7 @@ def _incoming(humans: list[dict], author: str, seen: tuple[str, ...]) -> _Link |
                 _targets_author(naming, author)
                 or (
                     names(naming["text"], (author,))
-                    and _invites(naming["text"], author)
+                    and (naming.get("opener") or _invites(naming["text"], author))
                 )
                 or (naming is latest and _open_to_room(naming, seen))
             ):

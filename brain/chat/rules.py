@@ -76,10 +76,9 @@ TURN = (
     Rule("held", "another activity keeps camosur in the channel", lambda s: s.held),
     Rule("quiet", "the level is 0", lambda s: not s.level.chime),
     Rule("queued", "camosur's own lines wait to be sent", lambda s: s.queued),
-    # Certain, not rolled: operator decision that the model judges a late answer.
     Rule(
         "late",
-        "the newest line is the first since camosur's opener or question to the room, past the adjacent-reply window: the model decides whether to answer, no roll",
+        "a line is the first since camosur's opener or question to the room, past the adjacent-reply window: the model decides whether to answer it, no roll",
         lambda s: s.late_reply,
         lambda s: 1.0,
     ),

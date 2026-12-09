@@ -473,3 +473,20 @@ def test_an_opener_that_names_someone_is_not_open_to_the_room():
     recent = [line("bob", "hi all", 400), opener(360, "bob how is the starter going")]
 
     assert not answers(line("ada", "once, it never rose", 5, 3), recent)
+
+
+def test_the_answer_of_the_person_an_opener_names_is_for_camosur():
+    recent = [
+        line("bob", "hi all", 400),
+        opener(360, "bob tell me how the starter turned out"),
+    ]
+
+    assert audience_of(line("bob", "flat as a brick", 5, 3), recent) == SELF
+
+
+def test_an_opener_addressed_to_an_absent_nick_is_not_open_to_the_room():
+    recent = [opener(360, "frank: how did the interview go")]
+    event = line("ada", "morning all", 5, 2)
+
+    assert audience_of(event, recent) == ROOM
+    assert not answers(event, recent)
