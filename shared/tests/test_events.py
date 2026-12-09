@@ -26,6 +26,13 @@ def test_event_item_carries_account_when_set():
     }
 
 
+def test_event_item_carries_opener_only_when_set():
+    opener = Event("say", "camosur", text="hi", self_line=True, opener=True)
+
+    assert opener.to_item()["opener"] is True
+    assert "opener" not in Event("say", "camosur", text="hi").to_item()
+
+
 def test_event_item_carries_reply_to_when_set():
     item = Event(
         "say", "camosur", text="hi", self_line=True, reply_to="frank"

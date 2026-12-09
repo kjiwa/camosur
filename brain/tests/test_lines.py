@@ -451,3 +451,25 @@ def test_a_line_naming_another_nick_does_not_answer_the_room_question():
 
     assert audience_of(event, recent) == other("bob")
     assert not answers(event, recent)
+
+
+OPENER_TEXT = "been baking sourdough all week, anyone else or is that just me"
+
+
+def opener(ago, text=OPENER_TEXT):
+    return {**line("camosur", text, ago, own=True), "opener": True}
+
+
+@pytest.mark.parametrize(("ago", "expected"), [(360, SELF), (67 * 60, ROOM)])
+def test_an_answer_to_an_opener_counts_without_a_question_mark(ago, expected):
+    recent = [opener(ago)]
+    event = line("ada", "once, it never rose", 5, 2)
+
+    assert audience_of(event, recent) == expected
+    assert answers(event, recent)
+
+
+def test_an_opener_that_names_someone_is_not_open_to_the_room():
+    recent = [line("bob", "hi all", 400), opener(360, "bob how is the starter going")]
+
+    assert not answers(line("ada", "once, it never rose", 5, 3), recent)

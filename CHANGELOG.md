@@ -2,7 +2,7 @@
 
 ## 0.15.4
 
-- Chat: an answer to camosur's question to the room is for camosur. The first line after it is answered directly within an hour; a later one, up to 12 hours, goes to the model without a roll (the new `late` turn rule), which may stay silent.
+- Chat: an answer to camosur's opener, or to its question to the room, is for camosur. Openers are now marked on the stored line, since most carry no question mark. The first line after it is answered directly within an hour; a later one, up to 12 hours, goes to the model without a roll (the new `late` turn rule), which may stay silent.
 
 ## 0.15.3
 

@@ -128,9 +128,9 @@ def answers_room_question(
     event: dict, recent: list[dict], nicks: tuple[str, ...]
 ) -> bool:
     """True when `event` names no one and is the first human line after camosur's latest
-    line, a question to the room, however long ago in `recent`."""
+    line, one open to the room, however long ago in `recent`."""
     humans, seen = _history(event, recent)
-    if not humans or not _open_question(humans[-1], seen):
+    if not humans or not _open_to_room(humans[-1], seen):
         return False
     return not _addressee(event["text"], nick_of(event["source"]), nicks, seen)
 
@@ -142,13 +142,14 @@ def _history(event: dict, recent: list[dict]) -> tuple[list[dict], tuple[str, ..
     return [e for e in before if e["kind"] in HUMAN_KINDS], seen_nicks(before)
 
 
-def _open_question(line: dict, seen: tuple[str, ...]) -> bool:
-    """True for a camosur line that asks the room and replies to no one."""
-    return (
-        bool(line.get("self"))
-        and not line.get("reply_to")
-        and asks_room(line["text"], seen)
-    )
+def _open_to_room(line: dict, seen: tuple[str, ...]) -> bool:
+    """True for a camosur line that replies to no one and either asks the room or opens a
+    conversation without naming anyone. An opener often asks without a `?`."""
+    if not line.get("self") or line.get("reply_to"):
+        return False
+    if line.get("opener"):
+        return not names(line["text"], seen)
+    return asks_room(line["text"], seen)
 
 
 def _addressee(
@@ -190,7 +191,7 @@ def _targets_author(event: dict, author: str) -> bool:
 def _incoming(humans: list[dict], author: str, seen: tuple[str, ...]) -> _Link | None:
     """The latest line by someone else that names or targets the author. A line by camosur
     counts when it records `reply_to` for them, names them and asks (ends in `?`) or opens
-    with `nick:`, or is its latest line and a question to the room; a remark that merely
+    with `nick:`, or is its latest line and open to the room; a remark that merely
     names someone does not make them its partner."""
     latest = next((e for e in reversed(humans) if e.get("self")), None)
     for naming in reversed(humans):
@@ -203,7 +204,7 @@ def _incoming(humans: list[dict], author: str, seen: tuple[str, ...]) -> _Link |
                     names(naming["text"], (author,))
                     and _invites(naming["text"], author)
                 )
-                or (naming is latest and _open_question(naming, seen))
+                or (naming is latest and _open_to_room(naming, seen))
             ):
                 return _Link(naming, naming, Audience(SELF))
             continue

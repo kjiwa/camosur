@@ -1752,6 +1752,22 @@ def test_an_opener_rolls_the_level_chance(
         assert "opener" not in out
 
 
+def test_an_openers_lines_are_marked_as_one(app, session, feed, bedrock, db):
+    open_room(feed)
+    app.rng.value = 0.0
+
+    tick(app)
+
+    assert [item["opener"] for item in outbox(db)] == [True]
+
+
+def test_a_reply_is_not_marked_as_an_opener(app, here, feed, bedrock, db):
+    deliver(app, feed.line(PK, BOB, "camosur: hello"))
+
+    assert outbox(db)
+    assert all("opener" not in item for item in outbox(db))
+
+
 def test_an_opener_is_guarded_and_a_drop_sends_nothing(
     app, session, feed, bedrock, db, caplog
 ):

@@ -134,7 +134,7 @@ def converse(
     kept, outcome, reason = check_guard(session, fresh, scene, output.cue)
     if outcome == "drop" and output.retry:
         return redraft(result.text, reason)
-    deliver(session, scene, kept, output.pace, output.activity or None)
+    deliver(session, scene, kept, output)
     return kept
 
 
@@ -164,7 +164,7 @@ def send(
 ) -> list[outbox.Line]:
     """Guards the screened `lines` and queues the ones that stay."""
     lines = guarded(session, lines, scene, output.cue)
-    deliver(session, scene, lines, output.pace, output.activity or None)
+    deliver(session, scene, lines, output)
     return lines
 
 
@@ -172,10 +172,10 @@ def deliver(
     session: Session,
     scene: Scene,
     out: list[outbox.Line],
-    pace: outbox.Pace,
-    activity: str | None = None,
+    output: Output,
 ) -> None:
     last = scene.last
+    activity = output.activity or None
     reply_to = (
         nick_of(last["source"])
         if activity is None
@@ -190,9 +190,10 @@ def deliver(
         scene.target,
         last["text"] if last else "",
         out,
-        pace,
+        output.pace,
         activity,
         reply_to=reply_to,
+        opener=output.opener,
     )
 
 

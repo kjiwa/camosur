@@ -79,7 +79,7 @@ TURN = (
     # Certain, not rolled: operator decision that the model judges a late answer.
     Rule(
         "late",
-        "the newest line is the first since camosur's question to the room, past the adjacent-reply window: the model decides whether to answer, no roll",
+        "the newest line is the first since camosur's opener or question to the room, past the adjacent-reply window: the model decides whether to answer, no roll",
         lambda s: s.late_reply,
         lambda s: 1.0,
     ),

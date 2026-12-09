@@ -184,6 +184,7 @@ def items(
     now: float,
     activity: str | None = None,
     reply_to: str | None = None,
+    opener: bool = False,
 ) -> list[dict]:
     built = []
     for line, moment in zip(lines, times, strict=True):
@@ -198,5 +199,7 @@ def items(
             item["activity"] = activity
         if reply_to:
             item["reply_to"] = reply_to
+        if opener:
+            item["opener"] = True
         built.append(item)
     return built

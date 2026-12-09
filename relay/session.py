@@ -180,6 +180,8 @@ class Session(irc.Client):
         attrs = {"activity": activity} if activity else {}
         if reply_to := item.get("reply_to"):
             attrs["reply_to"] = reply_to
+        if item.get("opener"):
+            attrs["opener"] = True
         for chunk in chunks[:MAX_CHUNKS]:
             await self.send_text(target, VERB_OF[kind], chunk)
             self.relay.emit(pk, kind, self.nick, text=chunk, self_line=True, **attrs)
