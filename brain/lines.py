@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 HUMAN_KINDS = (SAY, ACT)
 NICK_CHARS = r"A-Za-z0-9_\-\[\]\\`^{|}"
+NICK_PREFIX = re.compile(rf"[{NICK_CHARS}]+[:,]\s")
 # Kummerfeld et al. 2019: 99.8% of linked messages and 100% of adjacent replies fall within 1 h.
 ADJACENT_SELF_WINDOW = 3600
 
@@ -76,6 +77,17 @@ def seen_nicks(recent: list[dict]) -> tuple[str, ...]:
     return tuple(nick_of(e["source"]) for e in recent if "!" in e["source"])
 
 
+def asks_room(text: str, seen: tuple[str, ...]) -> bool:
+    """A question to the room: ends in `?`, has no `nick:` prefix and names no nick of `seen`."""
+    text = text.strip()
+    return text.endswith("?") and not _singles_out(text, seen)
+
+
+def _singles_out(text: str, seen: tuple[str, ...]) -> bool:
+    """True when `text` has a `nick:` prefix or names a nick of `seen`."""
+    return bool(NICK_PREFIX.match(text)) or names(text, seen)
+
+
 class Audience(NamedTuple):
     kind: str
     nick: str = ""
@@ -100,21 +112,47 @@ def audience(
     """Who `event` is for: `nicks` or another nick seen in `recent` when its text names one;
     else whoever the author is in a live exchange with, judged at the event's own time;
     else the room. Lines of `recent` at or after `event` are ignored."""
-    before = sorted((e for e in recent if e["sk"] < event["sk"]), key=sk_of)
-    seen = seen_nicks(before)
+    humans, seen = _history(event, recent)
     author = nick_of(event["source"])
     named = _addressee(event["text"], author, nicks, seen)
     if named:
         return named
-    humans = [e for e in before if e["kind"] in HUMAN_KINDS]
     links = (
         _outgoing(humans, author, nicks, seen),
-        _incoming(humans, author),
+        _incoming(humans, author, seen),
     )
     link = max(filter(None, links), key=lambda x: sk_of(x.anchor), default=None)
     if link and _live(event, humans, link, rhythm):
         return link.target
     return Audience(ROOM)
+
+
+def answers_room_question(
+    event: dict, recent: list[dict], nicks: tuple[str, ...]
+) -> bool:
+    """True when `event` names no one and is the first human line after camosur's latest
+    line, one open to the room, however long ago in `recent`."""
+    humans, seen = _history(event, recent)
+    if not humans or not _open_to_room(humans[-1], seen):
+        return False
+    return not _addressee(event["text"], nick_of(event["source"]), nicks, seen)
+
+
+def _history(event: dict, recent: list[dict]) -> tuple[list[dict], tuple[str, ...]]:
+    """The human-kind lines of `recent` before `event`, oldest first, and the nicks seen
+    by then."""
+    before = sorted((e for e in recent if e["sk"] < event["sk"]), key=sk_of)
+    return [e for e in before if e["kind"] in HUMAN_KINDS], seen_nicks(before)
+
+
+def _open_to_room(line: dict, seen: tuple[str, ...]) -> bool:
+    """True for a camosur line that replies to no one and either asks the room or opens a
+    conversation without naming anyone. An opener often asks without a `?`."""
+    if not line.get("self") or line.get("reply_to"):
+        return False
+    if line.get("opener"):
+        return not _singles_out(line["text"], seen)
+    return asks_room(line["text"], seen)
 
 
 def _addressee(
@@ -153,16 +191,23 @@ def _targets_author(event: dict, author: str) -> bool:
     return bool(reply_to) and casefold(reply_to) == casefold(author)
 
 
-def _incoming(humans: list[dict], author: str) -> _Link | None:
+def _incoming(humans: list[dict], author: str, seen: tuple[str, ...]) -> _Link | None:
     """The latest line by someone else that names or targets the author. A line by camosur
-    counts when it records `reply_to` for them, asks (ends in `?`), or opens with `nick:`;
-    a remark that merely names someone does not make them its partner."""
+    counts when it records `reply_to` for them; names them and is an opener, asks (ends in
+    `?`) or opens with `nick:`; or is its latest line and open to the room. A remark that
+    merely names someone does not make them its partner."""
+    latest = next((e for e in reversed(humans) if e.get("self")), None)
     for naming in reversed(humans):
         if _by(naming, author):
             continue
         if naming.get("self"):
-            if _targets_author(naming, author) or (
-                names(naming["text"], (author,)) and _invites(naming["text"], author)
+            if (
+                _targets_author(naming, author)
+                or (
+                    names(naming["text"], (author,))
+                    and (naming.get("opener") or _invites(naming["text"], author))
+                )
+                or (naming is latest and _open_to_room(naming, seen))
             ):
                 return _Link(naming, naming, Audience(SELF))
             continue

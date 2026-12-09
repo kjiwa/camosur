@@ -256,6 +256,27 @@ def test_outbox_reply_to_propagates_to_emitted_self_event():
     scenario(body)
 
 
+def test_outbox_opener_mark_propagates_to_emitted_self_event():
+    async def body():
+        store, server = FakeStore(), FakeServer()
+        async with running(store, server):
+            await server.until(lambda: server.welcomed)
+            store.outbox.append(
+                {
+                    "sk": "t#1",
+                    "target": "#a",
+                    "text": "quiet in here",
+                    "kind": "say",
+                    "opener": True,
+                }
+            )
+            await wait_for(lambda: len(store.events) == 1)
+        _, _, event = store.events[0]
+        assert event["opener"] is True
+
+    scenario(body)
+
+
 def test_session_persists_active_nick_on_welcome_and_rename():
     async def body():
         store, server = FakeStore(), FakeServer(taken={"camosur"})

@@ -25,6 +25,7 @@ OUTPUT = Output(
     "banter", outbox.MAX_LINES, False, guard.PROMPT, outbox.CHAT_PACE, fresh=True
 )
 DIRECTED_OUTPUT = replace(OUTPUT, retry=True)
+OPENER_OUTPUT = replace(OUTPUT, opener=True)
 FAREWELL_OUTPUT = Output(
     "banter", outbox.MAX_LINES, False, guard.FAREWELL, outbox.CHAT_PACE
 )
@@ -113,13 +114,7 @@ def converse(
     link_titles = [(item.url, item.formatted()) for item in resolved_titles]
     scene = Scene(target, last, transcript, people)
     system, messages = build_prompt(session, scene, brief, link_titles)
-    if cue == context.FAREWELL:
-        output = FAREWELL_OUTPUT
-    elif directed:
-        output = DIRECTED_OUTPUT
-    else:
-        output = OUTPUT
-    out = shared.converse(session, output, system, messages, scene)
+    out = shared.converse(session, _output(cue, directed), system, messages, scene)
     if session.hushed_at is not None:
         mark_hushed(session, session.hushed_at)
         session.hushed_at = None
@@ -129,6 +124,14 @@ def converse(
             mark_session(session, OPENED)
             mark_session(session, CAUGHT_UP)
     return out
+
+
+def _output(cue: str | None, directed: bool) -> Output:
+    if cue == context.FAREWELL:
+        return FAREWELL_OUTPUT
+    if cue == context.OPENER:
+        return OPENER_OUTPUT
+    return DIRECTED_OUTPUT if directed else OUTPUT
 
 
 def _told_to_stop(

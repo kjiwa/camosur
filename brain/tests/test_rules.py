@@ -23,6 +23,7 @@ CALM = Situation(
     audience="room",
     others=0,
     room_question=False,
+    late_reply=False,
     caught_up=False,
     level=LEVEL,
 )
@@ -56,6 +57,7 @@ TURN_ROWS = [
     ("held", when(held=True), Decision("held")),
     ("quiet", when(level=chattiness.level(0)), Decision("quiet")),
     ("queued", when(queued=True), Decision("queued")),
+    ("late", when(late_reply=True), Decision("late", 1.0)),
     ("other", when(audience="other"), Decision("other", LEVEL.chime)),
     ("ignored", when(engaged=True), Decision("ignored")),
     (
@@ -159,6 +161,33 @@ def test_ignored_does_not_apply_once_a_line_landed_or_the_window_expired():
 
 def test_queued_beats_ignored():
     assert decide(when(queued=True, engaged=True)) == Decision("queued")
+
+
+@pytest.mark.parametrize(
+    ("facts", "action"),
+    [
+        ({"hushed": True}, "hushed"),
+        ({"status": "soft"}, "quiet"),
+        ({"held": True}, "held"),
+        ({"level": chattiness.level(0)}, "quiet"),
+        ({"queued": True}, "queued"),
+    ],
+)
+def test_what_silences_camosur_beats_a_late_reply(facts, action):
+    assert decide(when(late_reply=True, **facts)) == Decision(action)
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        {"engaged": True},
+        {"audience": "other"},
+        {"engaged": True, "landed": True},
+        {"room_question": True},
+    ],
+)
+def test_a_late_reply_beats_every_roll_and_ignored(facts):
+    assert decide(when(late_reply=True, **facts)) == Decision("late", 1.0)
 
 
 def test_owed_beats_the_opener():

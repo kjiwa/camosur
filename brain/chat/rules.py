@@ -28,6 +28,7 @@ class Situation:
     audience: str
     others: int
     room_question: bool
+    late_reply: bool
     caught_up: bool
     level: Level
 
@@ -75,6 +76,12 @@ TURN = (
     Rule("held", "another activity keeps camosur in the channel", lambda s: s.held),
     Rule("quiet", "the level is 0", lambda s: not s.level.chime),
     Rule("queued", "camosur's own lines wait to be sent", lambda s: s.queued),
+    Rule(
+        "late",
+        "a line is the first since camosur's opener or question to the room, past the adjacent-reply window: the model decides whether to answer it, no roll",
+        lambda s: s.late_reply,
+        lambda s: 1.0,
+    ),
     Rule(
         "ignored",
         "camosur spoke this session within the thread window and no line for it has followed: do not roll",

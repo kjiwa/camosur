@@ -16,7 +16,7 @@ class Output:
     """How an activity's replies are produced and checked: model route, the most lines
     sent, whether narration lines go out, the guard's rules for the reply and the pace its
     lines are typed at. When `fresh` is set, a drafted line camosur already said in the
-    transcript is not sent."""
+    transcript is not sent. `opener` marks lines that start a conversation."""
 
     route: str
     max_lines: int
@@ -26,6 +26,7 @@ class Output:
     activity: str = ""
     retry: bool = False
     fresh: bool = False
+    opener: bool = False
 
 
 @dataclass(frozen=True)

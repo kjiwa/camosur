@@ -580,6 +580,86 @@ def test_a_line_naming_camosur_keeps_the_directed_prompt(app, here, feed, bedroc
     assert context.FOLLOWUP not in text
 
 
+ROOM_QUESTION = "has anyone here ever baked sourdough?"
+
+
+def ask_room(feed, ago):
+    feed.line(PK, "camosur", ROOM_QUESTION, ago=ago, own=True)
+
+
+def test_a_late_answer_to_camosurs_room_question_goes_to_the_model_unrolled(
+    app, session, feed, bedrock, caplog
+):
+    ask_room(feed, ago=67 * 60)
+    app.rng.value = 0.99
+
+    deliver(
+        app,
+        feed.line(PK, BOB, "once, it never rose", ago=20),
+        feed.line(PK, BOB, "too cold I think", ago=5),
+    )
+
+    (call,) = bedrock.calls
+    assert "may not be meant for you" in call["messages"][0]["content"][0]["text"]
+    assert "heard=2 addressed=0 action=late chance=1.00 said=1\n" in logged(caplog)
+
+
+def test_a_late_answer_is_the_focus_when_someone_else_speaks_in_the_same_batch(
+    app, session, feed, bedrock, db
+):
+    ask_room(feed, ago=67 * 60)
+    app.rng.value = 0.99
+
+    deliver(
+        app,
+        feed.line(PK, BOB, "once, it never rose", ago=20),
+        feed.line(PK, ALICE, "lunch time here", ago=5),
+    )
+
+    (call,) = bedrock.calls
+    text = call["messages"][0]["content"][0]["text"]
+    focus = text.split("may not be meant for you")[1]
+    assert "once, it never rose" in focus
+    assert "lunch time here" not in focus
+    assert outbox(db)[0]["reply_to"] == "bob"
+
+
+def test_a_prompt_answer_to_camosurs_room_question_is_answered_directed(
+    app, session, feed, bedrock, caplog
+):
+    ask_room(feed, ago=5 * 60)
+    app.rng.value = 0.99
+
+    deliver(
+        app,
+        feed.line(PK, BOB, "once, it never rose", ago=20),
+        feed.line(PK, BOB, "too cold I think", ago=5),
+    )
+
+    (call,) = bedrock.calls
+    text = call["messages"][0]["content"][0]["text"]
+    assert context.FOLLOWUP in text
+    assert "may not be meant for you" not in text
+    out = logged(caplog)
+    assert "action=answer" in out
+    assert "action=ignored" not in out
+
+
+def test_a_declined_late_answer_costs_no_second_call(
+    app, session, feed, bedrock, db, caplog
+):
+    ask_room(feed, ago=67 * 60)
+    app.rng.value = 0.99
+    bedrock.text = outbox_module.SILENCE
+
+    deliver(app, feed.line(PK, BOB, "once, it never rose", ago=20))
+    deliver(app, feed.line(PK, BOB, "too cold I think", ago=5))
+
+    assert len(bedrock.calls) == 1
+    assert outbox(db) == []
+    assert logged(caplog).count("action=late") == 1
+
+
 def queue_line(app, text, target="#lobby", seconds=20):
     line = outbox_module.Line("say", text)
     app.store.put_outbox(
@@ -1690,6 +1770,22 @@ def test_an_opener_rolls_the_level_chance(
         assert f"opener chance={chance:.2f} action={action}\n" in out
     else:
         assert "opener" not in out
+
+
+def test_an_openers_lines_are_marked_as_one(app, session, feed, bedrock, db):
+    open_room(feed)
+    app.rng.value = 0.0
+
+    tick(app)
+
+    assert [item["opener"] for item in outbox(db)] == [True]
+
+
+def test_a_reply_is_not_marked_as_an_opener(app, here, feed, bedrock, db):
+    deliver(app, feed.line(PK, BOB, "camosur: hello"))
+
+    assert outbox(db)
+    assert all("opener" not in item for item in outbox(db))
 
 
 def test_an_opener_is_guarded_and_a_drop_sends_nothing(

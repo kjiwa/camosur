@@ -20,6 +20,7 @@ class Event:
     activity: str | None = None
     account: str | None = None
     reply_to: str | None = None
+    opener: bool = False
 
     def to_item(self) -> dict:
         item = {"kind": self.kind, "source": self.source}
@@ -37,4 +38,6 @@ class Event:
                 item[name] = value
         if self.self_line:
             item["self"] = True
+        if self.opener:
+            item["opener"] = True
         return item

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.4
+
+- Chat: an answer to camosur's opener, or to its question to the room, is for camosur. Openers are now marked on the stored line, since most carry no question mark. The first line after it is answered directly within an hour; a later one, while camosur is still here, goes to the model without a roll (the new `late` turn rule), which may stay silent. The answer of someone an opener names is also for camosur, question mark or not.
+
 ## 0.15.3
 
 - West Marches: a story no longer tells an earlier round as this one. On a turn of commands alone, the GM is given only that turn's results.

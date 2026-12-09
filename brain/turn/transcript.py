@@ -32,7 +32,7 @@ def queued_events(session: Session) -> list[dict]:
             "text": item["text"],
             "self": True,
         }
-        for key in ("activity", "reply_to"):
+        for key in ("activity", "reply_to", "opener"):
             if item.get(key):
                 event[key] = item[key]
         events.append(event)

@@ -15,6 +15,7 @@ def queue(
     activity: str | None = None,
     min_delay: float = 0.0,
     reply_to: str | None = None,
+    opener: bool = False,
 ):
     if not lines:
         return
@@ -27,7 +28,14 @@ def queue(
     if pace.hourly:
         times = _within_hour(session, times)
     items = outbox.items(
-        session.network, target, lines, times, session.now, activity, reply_to
+        session.network,
+        target,
+        lines,
+        times,
+        session.now,
+        activity,
+        reply_to,
+        opener,
     )
     session.store.put_outbox(items)
     if casefold(target) == casefold(session.target):
