@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.4
+
+- Chat: an answer to camosur's question to the room is for camosur. The first line after it is answered directly within an hour; a later one, up to 12 hours, goes to the model without a roll (the new `late` turn rule), which may stay silent.
+
 ## 0.15.3
 
 - West Marches: a story no longer tells an earlier round as this one. On a turn of commands alone, the GM is given only that turn's results.

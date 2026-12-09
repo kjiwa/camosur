@@ -1,6 +1,5 @@
 """Whether and how to speak: the turn taken on unanswered lines and its log line."""
 
-import re
 from collections.abc import Callable
 
 from brain import outbox
@@ -19,16 +18,16 @@ from brain.chat.reply import answer
 from brain.chat.rules import Decision, Situation, decide
 from brain.lines import (
     HUMAN_KINDS,
-    NICK_CHARS,
     OTHER,
     ROOM,
     SELF,
     Audience,
+    answers_room_question,
+    asks_room,
     audience,
     chat_events,
     is_own,
     last_self_sk,
-    names,
     seen_nicks,
     sk_of,
 )
@@ -45,7 +44,6 @@ from brain.turn.session import (
 from shared.events import NOTICE
 from shared.keys import iso
 
-NICK_PREFIX = re.compile(rf"[{NICK_CHARS}]+[:,]\s")
 OFFLINE_NOTICE = (
     "I have no language model, so I can't chat; !help lists what works. To add one, set "
     "ANTHROPIC_API_KEY or OPENAI_API_KEY (or run Ollama) and restart me."
@@ -93,6 +91,7 @@ def situate(session: Session, heard: list[Heard]) -> Situation:
         audience=audiences[-1] if audiences else ROOM,
         others=audiences.count(OTHER),
         room_question=bool(heard) and room_question(session, heard[-1].event),
+        late_reply=bool(heard) and _answers_room_question(session, heard[0].event),
         caught_up=done(session, CAUGHT_UP),
         level=chattiness.level(session.chattiness),
     )
@@ -160,13 +159,9 @@ def owed(session: Session, heard: list[Heard]) -> list[Heard]:
 
 
 def room_question(session: Session, newest: dict) -> bool:
-    """A question to the room: ends in `?`, has no `nick:` prefix and names no known nick."""
-    text = newest["text"].strip()
-    if not text.endswith("?") or NICK_PREFIX.match(text):
-        return False
-    return not names(
-        text, seen_nicks(chat_events(session.recent, session.ignore_prefixes))
-    )
+    """Whether `newest` asks the room, judged against the nicks in the session."""
+    recent = chat_events(session.recent, session.ignore_prefixes)
+    return asks_room(newest["text"], seen_nicks(recent))
 
 
 def widened(session: Session) -> Session:
@@ -216,6 +211,12 @@ def _audience(session: Session, event: dict) -> Audience:
         chat_events(session.recent, session.ignore_prefixes),
         session.nicks,
         session.rhythm,
+    )
+
+
+def _answers_room_question(session: Session, event: dict) -> bool:
+    return answers_room_question(
+        event, chat_events(session.recent, session.ignore_prefixes), session.nicks
     )
 
 

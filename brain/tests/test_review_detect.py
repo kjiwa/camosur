@@ -40,7 +40,7 @@ def test_answered_other_ignores_a_line_for_the_room():
 
 def test_unheard_streak_flags_a_second_chance_line_no_one_answered():
     first_heard = say(90, ADA, "lunch was good")
-    first = own(100, "what was on it?")
+    first = own(100, "that sounds tasty")
     second_heard = say(190, BOB, "same here")
     second = own(200, "lunch sounds good")
     turns = [turn(95, first_heard), turn(195, second_heard)]
@@ -51,7 +51,7 @@ def test_unheard_streak_flags_a_second_chance_line_no_one_answered():
 
 def test_unheard_streak_ignores_a_line_that_named_camosur_in_between():
     first_heard = say(90, ADA, "lunch was good")
-    first = own(100, "what was on it?")
+    first = own(100, "that sounds tasty")
     landed = say(150, GRACE, "camosur: soup")
     second_heard = say(190, BOB, "same here")
     second = own(200, "lunch sounds good")
@@ -63,7 +63,7 @@ def test_unheard_streak_ignores_a_line_that_named_camosur_in_between():
 
 def test_unheard_streak_ignores_a_second_line_past_the_thread_window():
     first_heard = say(90, ADA, "lunch was good")
-    first = own(100, "what was on it?")
+    first = own(100, "that sounds tasty")
     second_heard = say(2000, BOB, "same here")
     second = own(2010, "lunch sounds good")
     turns = [turn(95, first_heard), turn(2005, second_heard)]

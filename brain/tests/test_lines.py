@@ -1,6 +1,6 @@
 import pytest
 
-from brain.lines import Audience, audience, seen_nicks
+from brain.lines import Audience, answers_room_question, audience, seen_nicks
 from brain.rhythm import Rhythm
 from shared.keys import event_sk
 
@@ -9,6 +9,7 @@ NOW = 1_000_000.0
 RHYTHM = Rhythm(settle=20, settle_cap=45, thread=600, thread_lines=3)
 SELF = Audience("self")
 ROOM = Audience("room")
+ROOM_QUESTION = "has anyone here ever baked sourdough?"
 
 
 def other(nick):
@@ -372,3 +373,81 @@ def test_a_human_link_keeps_the_exchange_across_other_lines():
     ]
 
     assert audience_of(line("ada", "ugh, mine was long", 60, 4), recent) == other("bo")
+
+
+def room_question(ago, seq=1):
+    return line("camosur", ROOM_QUESTION, ago, seq, own=True)
+
+
+def answers(event, recent):
+    return answers_room_question(event, [*recent, event], NICKS)
+
+
+def test_a_prompt_answer_to_camosurs_room_question_is_for_camosur():
+    recent = [room_question(360)]
+    first = line("ada", "once, it never rose", 60, 2)
+
+    assert audience_of(first, recent) == SELF
+    assert audience_of(line("ada", "too cold I think", 5, 3), [*recent, first]) == SELF
+
+
+def test_a_late_answer_to_camosurs_room_question_is_for_the_room_but_answers_it():
+    recent = [room_question(67 * 60 + 5)]
+    event = line("ada", "once, it never rose", 5, 2)
+
+    assert audience_of(event, recent) == ROOM
+    assert answers(event, recent)
+
+
+@pytest.mark.parametrize("ago", [360, 67 * 60])
+def test_only_the_first_line_after_the_question_answers_it(ago):
+    recent = [room_question(ago), line("ada", "once, it never rose", 60, 2)]
+
+    assert not answers(line("ada", "too cold I think", 5, 3), recent)
+
+
+def test_another_persons_line_between_takes_the_answer_slot():
+    recent = [room_question(360), line("bob", "long day here", 60, 2)]
+    event = line("ada", "once, it never rose", 5, 3)
+
+    assert audience_of(event, recent) == ROOM
+    assert not answers(event, recent)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        line("camosur", "bob: ever baked sourdough?", 360, 2, own=True),
+        {**line("camosur", ROOM_QUESTION, 360, 2, own=True), "reply_to": "bob"},
+    ],
+)
+def test_a_question_for_someone_else_is_not_a_room_question(question):
+    recent = [line("bob", "hello", 400, 1), question]
+    event = line("ada", "once, it never rose", 5, 3)
+
+    assert audience_of(event, recent) == ROOM
+    assert not answers(event, recent)
+
+
+def test_a_remark_to_the_room_draws_no_answer():
+    recent = [line("camosur", "my sourdough never rose", 360, own=True)]
+    event = line("ada", "too cold I think", 5, 2)
+
+    assert audience_of(event, recent) == ROOM
+    assert not answers(event, recent)
+
+
+def test_a_later_camosur_line_closes_the_room_question():
+    recent = [room_question(360), line("camosur", "mine never rose", 300, 2, own=True)]
+    event = line("ada", "too cold I think", 5, 3)
+
+    assert audience_of(event, recent) == ROOM
+    assert not answers(event, recent)
+
+
+def test_a_line_naming_another_nick_does_not_answer_the_room_question():
+    recent = [line("bob", "hello", 400, 1), room_question(360, 2)]
+    event = line("ada", "bob: you bake, right", 5, 3)
+
+    assert audience_of(event, recent) == other("bob")
+    assert not answers(event, recent)
