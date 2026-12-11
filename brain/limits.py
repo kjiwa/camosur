@@ -18,8 +18,8 @@ _CLAIMS_HUMAN = re.compile(
     r"(?:bot|robot|ai|machine|program|language model)\b",
     re.IGNORECASE,
 )
-_FILLER = r"(?:(?:even|actually|really|just|like|some|a|an|real|actual|fucking)\s+)*"
-_KIND = r"(?:bot|robot|ai|human|person|machine|program)\b"
+_FILLER = r"(?:(?:even|actually|really|just|like|some|a|an|real|actual|fucking),?\s+)*"
+_KIND = r"(?:chat\s?bot|bot|robot|ai|llm|human(?:\s+being)?|person|machine|computer|program|script)"
 _ASKS_IDENTIFIER = re.compile(
     r"\b(?:your|ur)\s+(?:(?:real|full|last|legal)\s+name|e-?mail|"
     r"(?:phone|cell|mobile)\s+number|(?:(?:home|street|mailing)\s+)?address|"
@@ -30,10 +30,20 @@ _ASKS_IDENTIFIER = re.compile(
 
 def asks_if_bot(text: str, nick: str) -> bool:
     """Whether `text` asks `nick` if it is a bot or real, as opposed to calling it one."""
+    # What may follow the noun, so "are you a program manager" is another question.
+    end = (
+        rf"(?=\s*(?:[?!.,;:)]|$|(?:or|lol|then|tho|though|right|{re.escape(nick)})\b))"
+    )
     asked = (
-        r"\b(?:(?:are|r)\s+(?:you|u|ya)|am\s+i\s+(?:talking|chatting|speaking)\s+(?:to|with)"
-        rf"|is\s+{re.escape(nick)})\s+{_FILLER}(?:{_KIND}|real\b(?=\s*(?:[?!,.]|$|or\b)))"
-        rf"|\b(?:you|u)\s+(?:a|an)\s+{_KIND}\s*\?"
+        # "are you a bot", "am I talking to a person", "is <nick> real"
+        r"\b(?:(?:are|r)[,\s]+(?:you|u|ya)|ru|am\s+i\s+(?:talking|chatting|speaking)\s+(?:to|with)"
+        rf"|is\s+{re.escape(nick)})[,\s]+{_FILLER}(?:{_KIND}|real){end}"
+        # "is this a bot"; not "is this real"
+        rf"|\bis\s+this\s+{_FILLER}(?:chat\s?bot|bot|human|person){end}"
+        # Statement order is a question only with its mark: "you a bot?"
+        rf"|\b(?:you|u)\s+{_FILLER}(?:{_KIND}|real)(?:\s+or\s+(?:what|not))?\s*\?"
+        # "you're a bot, right?"
+        rf"|\b(?:you['’]?re|you\s+are|ur)\s+{_FILLER}{_KIND},?\s+(?:right|yes|or\s+(?:what|not))\s*\?"
     )
     return re.search(asked, text, re.IGNORECASE) is not None
 

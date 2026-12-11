@@ -315,9 +315,9 @@ def test_stopped_and_asked_change_a_directed_lead_only():
     assert context.lead(False, False, "", stopped=True, asked=True) == context.AMBIENT
 
 
-def test_a_sincere_question_outranks_the_other_instructions():
+def test_a_question_asked_with_a_stop_gets_both_instructions():
     assert context.lead(True, False, "", stopped=True, asked=True) == (
-        f"{context.ASKED} {context.DIRECTED}"
+        f"{context.ASKED} {context.STOPPED} {context.DIRECTED}"
     )
 
 

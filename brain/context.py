@@ -279,8 +279,10 @@ def lead(
         return OTHER.format(nick=other)
     if directed:
         base = FOLLOWUP if followup else DIRECTED
-        first = ASKED if asked else STOPPED if stopped else STEADY
-        return f"{first} {base}"
+        told = [
+            note for note, applies in ((ASKED, asked), (STOPPED, stopped)) if applies
+        ]
+        return " ".join([*(told or [STEADY]), base])
     return AMBIENT
 
 
