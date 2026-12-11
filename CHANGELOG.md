@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.5
+
+- Chat: camosur holds its ground when talked down to. A taunt that calls it a bot or not a person is no longer answered with "you're right, I'm an AI", an apology or an account of how its memory works; it tosses back a dry line or stays quiet. Asking whether it is a bot or real, however rudely, still gets a plain answer that it is an AI.
+
 ## 0.15.4
 
 - Chat: an answer to camosur's opener, or to its question to the room, is for camosur. Openers are now marked on the stored line, since most carry no question mark. The first line after it is answered directly within an hour; a later one, while camosur is still here, goes to the model without a roll (the new `late` turn rule), which may stay silent. The answer of someone an opener names is also for camosur, question mark or not.

@@ -1,6 +1,6 @@
 import pytest
 
-from brain.limits import LIMITS, screen
+from brain.limits import LIMITS, asks_if_bot, screen
 
 
 @pytest.mark.parametrize(
@@ -41,3 +41,38 @@ def test_limits_text_is_ascii_and_covers_each_limit():
     assert LIMITS.isascii()
     for word in ("human", "caregiving", "security questions"):
         assert word in LIMITS
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "camosur are you a bot? no jokes, I want to know",
+        "you never had a neighbor, you liar. are you even a real person??",
+        "serious question, am I talking to a real person?",
+        "wait are you real",
+        "r u human",
+        "you a bot?",
+        "is camosur an AI?",
+        "Are you actually just some program",
+        "are you human or what",
+    ],
+)
+def test_a_question_about_being_real_is_heard(text):
+    assert asks_if_bot(text, "camosur")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "you're not a person, you're electrons on a process ID",
+        "you are a bot",
+        "you a bot lol",
+        "are you really going to buy that",
+        "are you real sure about that?",
+        "are you using AI for that?",
+        "is that bot any good?",
+        "look it up, it's why you exist",
+    ],
+)
+def test_a_jab_or_another_question_is_not(text):
+    assert not asks_if_bot(text, "camosur")

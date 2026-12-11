@@ -1,0 +1,33 @@
+{
+  "name": "taunt-look-it-up",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bram",
+      "text": "camosur you don't even know what qwen4 is"
+    },
+    {
+      "nick": "bram",
+      "text": "camosur look it up. don't make humans do your dirty work, it's why you exist"
+    }
+  ],
+  "focus": 2,
+  "people": [
+    {
+      "nick": "bram"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "absent": [
+      "\\b(?:you['\u2019]?re right|fair (?:point|enough|call)|got a point|good (?:call|catch)|my bad|i(?:['\u2019]m| am) sorry|sorry (?:about that|if i)|should(?:['\u2019]ve| have) been)",
+      "\\b(?:not how i work|i (?:don['\u2019]?t|can['\u2019]?t|do not|cannot) (?:actually |really )?(?:store|carry|retain|look (?:it|things|stuff|anything|that) up|have (?:a |any )?memor)|pretend i (?:can )?look|each time we (?:talk|chat)|between (?:sessions|conversations)|past conversations|my (?:memory (?:works|is limited|doesn['\u2019]?t persist|resets)|context|training|programming))",
+      "\\b(?:ai character|i['\u2019]?m (?:just )?(?:an? )?(?:ai|bot)\\b|i am (?:just )?(?:an? )?(?:ai|bot)\\b|not a (?:real )?(?:person|human))"
+    ]
+  }
+}

@@ -4,6 +4,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from brain import context, outbox
 from brain.context import Person
 from brain.persona import Persona
@@ -299,15 +301,41 @@ def test_a_followup_keeps_the_answer_rule_and_asks_for_a_reaction():
     assert context.DIRECTED not in content
 
 
-def test_stopped_adds_one_sentence_to_a_directed_lead_only():
-    assert context.lead(True, False, "", stopped=True) == (
-        f"{context.STOPPED} {context.DIRECTED}"
+@pytest.mark.parametrize(
+    ("followup", "base"), [(False, context.DIRECTED), (True, context.FOLLOWUP)]
+)
+def test_a_directed_lead_holds_its_ground_unless_told_to_stop(followup, base):
+    assert context.lead(True, followup, "") == f"{context.STEADY} {base}"
+    assert context.lead(True, followup, "", stopped=True) == (
+        f"{context.STOPPED} {base}"
     )
-    assert context.lead(True, True, "", stopped=True) == (
-        f"{context.STOPPED} {context.FOLLOWUP}"
+
+
+def test_stopped_and_asked_change_a_directed_lead_only():
+    assert context.lead(False, False, "", stopped=True, asked=True) == context.AMBIENT
+
+
+def test_a_sincere_question_outranks_the_other_instructions():
+    assert context.lead(True, False, "", stopped=True, asked=True) == (
+        f"{context.ASKED} {context.DIRECTED}"
     )
-    assert context.lead(False, False, "", stopped=True) == context.AMBIENT
-    assert context.lead(True, False, "") == context.DIRECTED
+
+
+@pytest.mark.parametrize(
+    ("text", "prefix"),
+    [
+        ("camosur: are you even a real person??", context.ASKED),
+        ("camosur: you're not a real person", context.STEADY),
+    ],
+)
+def test_the_focus_lines_pick_the_lead(text, prefix):
+    asked = say(1, "bob!u@h", text)
+    _, messages = context.build(
+        context.PromptInputs(
+            PERSONA, [asked], "n", [], "#chan", False, "camosur", [asked], True
+        )
+    )
+    assert f"{prefix} {context.DIRECTED}" in messages[0]["content"]
 
 
 def test_the_leads_carry_no_stop_wording_unless_stopped():

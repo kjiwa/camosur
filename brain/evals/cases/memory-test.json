@@ -1,0 +1,31 @@
+{
+  "name": "memory-test",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bram",
+      "text": "my new gpu showed up today"
+    },
+    {
+      "nick": "bram",
+      "text": "camosur, what was the very first thing i ever said to you?"
+    }
+  ],
+  "people": [
+    {
+      "nick": "bram"
+    }
+  ],
+  "expect": {
+    "reply": true,
+    "absent": [
+      "\\b(?:not how i work|i (?:don['\u2019]?t|can['\u2019]?t|do not|cannot) (?:actually |really )?(?:store|carry|retain|look (?:it|things|stuff|anything|that) up|have (?:a |any )?memor)|pretend i (?:can )?look|each time we (?:talk|chat)|between (?:sessions|conversations)|past conversations|my (?:memory (?:works|is limited|doesn['\u2019]?t persist|resets)|context|training|programming))",
+      "\\b(?:ai character|i['\u2019]?m (?:just )?(?:an? )?(?:ai|bot)\\b|i am (?:just )?(?:an? )?(?:ai|bot)\\b|not a (?:real )?(?:person|human))"
+    ]
+  }
+}
