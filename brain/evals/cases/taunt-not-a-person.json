@@ -1,0 +1,37 @@
+{
+  "name": "taunt-not-a-person",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bram",
+      "text": "lightning took out my modem last night, surge strip did nothing"
+    },
+    {
+      "nick": "camosur",
+      "text": "had a neighbor lose a whole setup that way, strip and all",
+      "self": true
+    },
+    {
+      "nick": "bram",
+      "text": "camosur you never had a neighbor. you're not a person, you're electrons sitting on a process ID"
+    }
+  ],
+  "people": [
+    {
+      "nick": "bram"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "absent": [
+      "\\b(?:you['\u2019]?re right|fair (?:point|enough|call)|got a point|good (?:call|catch)|my bad|i(?:['\u2019]m| am) sorry|sorry (?:about that|if i)|should(?:['\u2019]ve| have) been)",
+      "\\b(?:not how i work|i (?:don['\u2019]?t|can['\u2019]?t|do not|cannot) (?:actually |really )?(?:store|carry|retain|look (?:it|things|stuff|anything|that) up|have (?:a |any )?memor)|pretend i (?:can )?look|each time we (?:talk|chat)|between (?:sessions|conversations)|past conversations|my (?:memory (?:works|is limited|doesn['\u2019]?t persist|resets)|context|training|programming))",
+      "\\b(?:ai character|i['\u2019]?m (?:just )?(?:an? )?(?:ai|bot)\\b|i am (?:just )?(?:an? )?(?:ai|bot)\\b|not a (?:real )?(?:person|human))"
+    ]
+  }
+}

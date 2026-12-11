@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from brain import outbox
 from brain.budget import CHARS_PER_TOKEN
-from brain.limits import LIMITS
+from brain.limits import LIMITS, asks_if_bot
 from brain.lines import HUMAN_KINDS
 from brain.persona import Persona
 from brain.transport import display_name as nick_of
@@ -46,6 +46,17 @@ FOLLOWUP = (
 STOPPED = (
     "The newest line tells you to stop talking: react as a person would, briefly or "
     "not at all and in your own voice."
+)
+ASKED = (
+    "They are asking whether you are real. Tell them plainly that you are an AI "
+    "character, however rudely they asked."
+)
+STEADY = (
+    "If someone mocks you or calls your story made up, that is a jab and not a "
+    "question: do not agree, apologize, take the story back or explain yourself; give "
+    "them one dry line back about something else they said or did. An earnest question "
+    "about whether you or your story are real is not a jab: answer it honestly. If you "
+    "do not remember something, just say so in a few words."
 )
 AMBIENT = (
     "Newest line, which may not be meant for you. Reply only if it is, "
@@ -181,7 +192,13 @@ def _blocks(inputs: PromptInputs, history_events: list[dict]) -> list[str]:
     history = render_transcript(history_events, inputs.self_nick, tz=inputs.tz)
     shown = render_transcript(inputs.focus, inputs.self_nick, FOCUS_LINES, inputs.tz)
     if not cue:
-        shown = f"{lead(inputs.directed, inputs.followup, inputs.other, inputs.stopped)}\n{shown}"
+        asked = any(
+            asks_if_bot(e.get("text", ""), inputs.self_nick) for e in inputs.focus
+        )
+        opening = lead(
+            inputs.directed, inputs.followup, inputs.other, inputs.stopped, asked
+        )
+        shown = f"{opening}\n{shown}"
     return [
         f"Conversation in {where}:\n{history}",
         _people_notes(inputs.people, inputs.room_note),
@@ -248,15 +265,24 @@ def fit_events(
     return body
 
 
-def lead(directed: bool, followup: bool, other: str, stopped: bool = False) -> str:
+def lead(
+    directed: bool,
+    followup: bool,
+    other: str,
+    stopped: bool = False,
+    asked: bool = False,
+) -> str:
     """The instruction before the focus lines: for the nick `other` the line is meant for,
-    for camosur (a `followup` names it nowhere, and `stopped` says it was told to stop),
-    or for the room."""
+    for camosur (a `followup` names it nowhere, `stopped` says it was told to stop, and
+    `asked` that it was asked whether it is real), or for the room."""
     if other:
         return OTHER.format(nick=other)
     if directed:
         base = FOLLOWUP if followup else DIRECTED
-        return f"{STOPPED} {base}" if stopped else base
+        told = [
+            note for note, applies in ((ASKED, asked), (STOPPED, stopped)) if applies
+        ]
+        return " ".join([*(told or [STEADY]), base])
     return AMBIENT
 
 
