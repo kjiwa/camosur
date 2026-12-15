@@ -77,6 +77,24 @@ def test_local_midnight_ends_a_day_hard(store):
     assert call(store, next_day)
 
 
+def test_resume_lifts_hard_but_the_next_reserve_marks_it_again_at_the_cap(store):
+    for _ in range(5):
+        call(store, NOON)
+    assert budget.status(store, NOON, CAPS) == "hard"
+    budget.resume(store)
+    assert "hard_until" not in store.budget_state()
+    assert budget.status(store, NOON, CAPS) == "soft"
+    assert call(store, NOON) is None
+    assert budget.status(store, NOON, CAPS) == "hard"
+
+
+def test_resume_with_the_caps_clear_leaves_normal_and_other_state_alone(store):
+    store.update_budget_state({"hard_until": "2026-11-21", "signed_off": "2026-11-20"})
+    budget.resume(store)
+    assert budget.status(store, NOON, CAPS) == "normal"
+    assert store.budget_state()["signed_off"] == "2026-11-20"
+
+
 def test_month_cap_hard_lasts_until_the_first(store):
     caps = Budget(
         usd_per_day=1.0, usd_per_month=0.02, soft_ratio=0.8, lines_per_hour=10

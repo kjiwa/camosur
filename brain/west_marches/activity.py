@@ -10,7 +10,7 @@ from brain.lines import HUMAN_KINDS, sk_of
 from brain.store import Store
 from brain.turn.marks import mark_answered
 from brain.turn.people import resolve
-from brain.turn.session import Heard, Session
+from brain.turn.session import Heard, Session, budget_status
 from brain.west_marches import expedition, gm, guide, post, table
 from brain.west_marches.commands import (
     DND_PREFIX,
@@ -24,7 +24,7 @@ from brain.west_marches.commands import (
 from brain.west_marches.commands import (
     register_owner_commands as register_campaign_owner_commands,
 )
-from brain.west_marches.store import campaign_store
+from brain.west_marches.store import CampaignStore, campaign_store
 
 OPEN_TO_ANYONE = ("help", "status")
 WORD_MAX = 30
@@ -112,6 +112,14 @@ def _no_expedition(
 
 
 register_channel_commands()
+
+
+def _pause(gs: CampaignStore, campaign: str, exp: expedition.Expedition):
+    """The expedition paused and saved; one that is not active or already paused as is."""
+    paused = expedition.pause(exp)
+    if paused != exp and gs.save_expedition(campaign, paused, {}):
+        return paused
+    return exp
 
 
 class WestMarches:
@@ -238,7 +246,10 @@ class WestMarches:
         meta = gs.campaign(campaign)
         town_name = meta.get("town", "town")
         limit = expedition.idle_limit(meta)
+        closed = budget_status(session) == "hard"
         for exp in gs.expeditions(campaign).values():
+            if closed:
+                exp = _pause(gs, campaign, exp)
             if expedition.timed_out(exp, session.now, limit):
                 table.bring_home(
                     session.store, campaign, exp, session.now, author=session.nick

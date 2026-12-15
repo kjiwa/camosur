@@ -279,7 +279,7 @@ def _where(gs: CampaignStore, campaign: str, handle: str) -> str:
         return "in town"
     named = f"expedition {_id(mine)} ({mine.goal})"
     if mine.status == ACTIVE:
-        return f"on {named}"
+        return f"on {named}, paused" if mine.paused else f"on {named}"
     return f"in town, in proposed {named}"
 
 

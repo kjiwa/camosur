@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.0
+
+- West Marches: an expedition is paused while the budget is hard, and a paused expedition never times out. The pause ends at the next party turn with a result, so a table the budget closed for a day comes back to the same expedition. `!dnd status` says `paused`; a member can still leave or end it, and the owner can end it.
+- Budget: the owner command `budget resume` lifts a hard stop and answers with the state line. It returns on the next model call if a cap is still spent.
+- The stored expedition gains a field: 0.16 cannot load an expedition that 0.17.0 wrote.
+
 ## 0.16.0
 
 - Supervised networks: `supervised = true` under `[networks.<name>]` keeps camosur in a channel only while a member is logged in to one of that network's `owner_accounts`, which the key requires. When the last one leaves, quits or logs out, camosur parts and stays out; `channel list` and the status page show the channel as waiting for its owner, and an invite from an owner account brings it back. After a reconnect it joins each channel once to look. A waiting channel gets no periodic tick, so no opener is written for it. The relay logs `supervision action=part|join`.
