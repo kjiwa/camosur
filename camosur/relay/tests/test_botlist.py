@@ -16,7 +16,7 @@ TILDE = NetworkConfig(
     botlist=True,
     maintainer="daVE|",
     description="AI conversational IRC bot",
-    botlist_commands=("!dnd",),
+    botlist_commands=("!seen",),
 )
 TILDE_CONFIG = Config(networks={"tilde": TILDE}, version="test0000")
 
@@ -35,7 +35,7 @@ def test_botlist_replies_with_maintainer_description_and_commands():
             await server.until(lambda: notices(server))
             await asyncio.sleep(0.05)
         assert notices(server) == [
-            "NOTICE alice :Maintainer: daVE| | AI conversational IRC bot | Commands: !dnd"
+            "NOTICE alice :Maintainer: daVE| | AI conversational IRC bot | Commands: !seen"
         ]
         assert [e for _, _, e in store.events if e["kind"] == "say"] == []
 
@@ -51,7 +51,7 @@ def test_rollcall_replies_with_commands_and_never_echoes_triggers():
             server.send(":alice!~a@h1 PRIVMSG #bots :!ROLLCALL ")
             await server.until(lambda: notices(server))
             await asyncio.sleep(0.05)
-        assert notices(server) == ["NOTICE alice :Commands: !dnd"]
+        assert notices(server) == ["NOTICE alice :Commands: !seen"]
         assert "!botlist" not in notices(server)[0].lower()
         assert "!rollcall" not in notices(server)[0].lower()
         assert [e for _, _, e in store.events if e["kind"] == "say"] == []
@@ -115,12 +115,12 @@ def test_botlist_derives_commands_from_store_when_unset():
     async def body():
         store, server = FakeStore(), FakeServer()
         store.joined = {"#bots"}
-        store.public_commands = ("!dnd", "!slap")
+        store.public_commands = ("!seen", "!slap")
         async with running(store, server, config=derived_config):
             await server.until(lambda: "JOIN #bots" in server.lines)
             server.send(":alice!~a@h1 PRIVMSG #bots :!rollcall")
             await server.until(lambda: notices(server))
             await asyncio.sleep(0.05)
-        assert notices(server) == ["NOTICE alice :Commands: !dnd, !slap"]
+        assert notices(server) == ["NOTICE alice :Commands: !seen, !slap"]
 
     scenario(body)

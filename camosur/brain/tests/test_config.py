@@ -64,7 +64,6 @@ def test_routes_take_their_shape_from_their_name_and_fall_back_to_banter():
         "banter": (True, 300),
         "guard": (False, 30),
         "reflection": (False, 4000),
-        "west_marches": (True, 400),
     }
 
 
@@ -119,17 +118,9 @@ def test_persona_signoffs_are_sentence_case_without_exclamations(persona):
         assert "!" not in line
 
 
-def test_persona_camp_lines_are_sentence_case_without_exclamations(persona):
-    assert persona.activity_lines("west_marches", "camp")
-    for line in persona.activity_lines("west_marches", "camp"):
-        assert line[0].isupper()
-        assert "!" not in line
-
-
 def test_persona_schema_and_example(persona):
     assert persona.name == "wren"
     assert persona.samples
-    assert persona.activity_prompt("west_marches")
     assert persona.background
     assert persona.signoff
     assert repr(persona).isascii()

@@ -93,7 +93,7 @@ def test_a_run_with_no_routes_and_no_provider_is_offline(tmp_path):
     options = runner_config.Options(nick="demo", probes=NOTHING)
     spec = runner_config.from_urls(["irc.example.com"], options)
     assert spec.brain.offline
-    assert spec.brain.routes["west_marches"].input_usd_per_mtok == 0
+    assert spec.brain.routes["banter"].input_usd_per_mtok == 0
 
 
 def test_a_route_set_without_banter_and_no_provider_is_an_error(tmp_path):
@@ -263,7 +263,7 @@ def test_load_supports_multiple_networks(tmp_path):
         "botlist = true\n"
         'maintainer = "daVE|"\n'
         'description = "AI conversational IRC bot"\n'
-        'botlist_commands = ["!dnd"]\n'
+        'botlist_commands = ["!seen"]\n'
         'sasl_username = "wren_bot"\n'
         'sasl_password_env = "TILDE_SASL"\n'
         'owner_accounts = ["erin_acct"]\n'
@@ -277,7 +277,7 @@ def test_load_supports_multiple_networks(tmp_path):
     assert tilde.botlist is True
     assert tilde.maintainer == "daVE|"
     assert tilde.description == "AI conversational IRC bot"
-    assert tilde.botlist_commands == ("!dnd",)
+    assert tilde.botlist_commands == ("!seen",)
     assert tilde.sasl_username == "wren_bot"
     assert tilde.sasl_password_env == "TILDE_SASL"
     assert spec.brain.owner_for("efnet").masks == ("*!*k@efnet.example",)

@@ -32,7 +32,6 @@ def test_help_has_one_line_per_noun_and_a_footer(store):
     assert {line for line in lines if line.startswith("  ")} == expected_nouns
     assert any(line == "Core:" for line in lines)
     assert any(line == "Chat:" for line in lines)
-    assert any(line == "Activities:" for line in lines)
     assert lines[-1] == '"help <noun>" shows its commands'
 
 
@@ -80,7 +79,6 @@ def test_a_bare_noun_runs_its_default_verb(store):
         ("mask", "list"),
         ("directive", "list"),
         ("channel", "list"),
-        ("campaign", "list"),
         ("budget", "show"),
         ("schedule", "show"),
         ("presence", "show"),
@@ -195,8 +193,6 @@ def test_help_lists_the_nouns_in_a_fixed_order(store):
         "  presence: whether the bot is here, and arriving or leaving on request",
         "  flag: bookmark channel moments for eval samples",
         "  review: answer the review's checks and list the open ones",
-        "Activities:",
-        "  campaign: West Marches campaigns and their channels",
         '"help <noun>" shows its commands',
     ]
 
@@ -281,53 +277,6 @@ def test_registry_hidden_and_aliases(store):
     assert res.lines == ["!test item show: show item"]
     res_all = run_in(reg, store, CONFIG, LOCAL, "help", sender="alice")
     assert all("secret" not in line for line in res_all.lines)
-
-
-def _activity_commands_on_a_new_registry():
-    from camosur.brain.chat.commands import register_owner_commands as register_chat
-    from camosur.brain.commands.registry import CommandRegistry
-    from camosur.brain.west_marches.commands import (
-        register_owner_commands as register_games,
-    )
-
-    registry = CommandRegistry()
-    register_chat(registry)
-    register_games(registry)
-    register_games(registry)
-    return registry
-
-
-def _assert_has_activity_commands(registry):
-    for noun in ("directive", "schedule", "presence", "flag"):
-        assert registry.sections.get(noun) == "Chat"
-    assert [c.verb for c in registry.commands if c.noun == "campaign"].count(
-        "list"
-    ) == 1
-
-
-def test_each_registry_gets_the_activity_commands():
-    first = _activity_commands_on_a_new_registry()
-    second = _activity_commands_on_a_new_registry()
-    _assert_has_activity_commands(first)
-    _assert_has_activity_commands(second)
-
-
-def test_a_registry_built_after_one_is_collected_gets_the_activity_commands():
-    for _ in range(20):
-        registry = _activity_commands_on_a_new_registry()
-        _assert_has_activity_commands(registry)
-        del registry
-
-
-def test_every_dnd_noun_has_its_own_help_summary():
-    from camosur.brain.west_marches.commands import (
-        DND_REGISTRY,
-        register_channel_commands,
-    )
-
-    register_channel_commands()
-    summaries = DND_REGISTRY.nouns
-    assert len(set(summaries.values())) == len(summaries), summaries
 
 
 def test_a_long_line_splits_between_words():

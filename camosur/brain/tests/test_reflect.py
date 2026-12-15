@@ -440,7 +440,7 @@ def test_lines_older_than_twenty_six_hours_are_ignored(app, feed, bedrock):
 def test_own_lines_dm_lines_and_game_lines_are_not_conversation(app, feed, bedrock, db):
     owner = "daVE|!~erin@2001:db8:754:3c00:1:2:3:4"
     feed.line("camosur!~c@h", "talking to myself", own=True)
-    feed.line(ALICE, "!dnd character new Aldric Fighter Human")
+    feed.line(ALICE, "!seen bob")
     feed.line(owner, "person list", pk="PRIV#efnet#dave")
     feed.line(ALICE, "hi there", pk="PRIV#efnet#alice")
     db.put(
@@ -967,7 +967,7 @@ def test_reflection_drops_plugin_commands_even_with_empty_ignore_prefixes(
         ("*!*erin@2001:db8:754:3c??:*",),
         ignore_prefixes=(),
     )
-    feed.line(ALICE, "!dnd roll stealth")
+    feed.line(ALICE, "!weather")
     feed.line(ALICE, "!slap bob")
     feed.line(ALICE, "!help")
 

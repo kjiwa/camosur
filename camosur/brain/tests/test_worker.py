@@ -250,7 +250,36 @@ def test_first_step_publishes_public_commands_to_self_commands(calls):
     app, db, _ = make()
     app.store.update_runtime({"reflected_night": "2026-11-20"})
     worker.Worker(app, db).step()
-    assert app.store.commands() == ("!help", "!dnd", "!slap", "!seen", "!weather")
+    assert app.store.commands() == ("!help", "!slap", "!seen", "!weather")
+
+
+def test_each_step_hands_every_activity_its_map_state(calls, monkeypatch):
+    seen = []
+    plugin = SimpleNamespace(publish_maps=lambda app, state: seen.append((app, state)))
+    bare = SimpleNamespace()
+    monkeypatch.setattr(worker.activities, "activities", lambda: (bare, plugin))
+    app, db, _ = make()
+    app.store.update_runtime({"reflected_night": "2026-11-20"})
+    w = worker.Worker(app, db)
+    w.step()
+    w.step()
+    assert [a for a, _ in seen] == [app, app]
+    assert seen[0][1] is seen[1][1] is w.published_maps
+
+
+def test_a_failing_map_hook_is_logged_and_the_step_goes_on(calls, monkeypatch, caplog):
+    def boom(app, state):
+        raise RuntimeError("no bucket")
+
+    monkeypatch.setattr(
+        worker.activities, "activities", lambda: (SimpleNamespace(publish_maps=boom),)
+    )
+    app, db, _ = make()
+    app.store.update_runtime({"reflected_night": "2026-11-20"})
+    with caplog.at_level(logging.ERROR):
+        worker.Worker(app, db).step()
+    assert "maps" in caplog.text
+    assert calls.ticks == 1
 
 
 def test_answers_are_polled_every_5_seconds_while_the_link_is_live(calls):

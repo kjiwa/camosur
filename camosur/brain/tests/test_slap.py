@@ -511,6 +511,5 @@ def test_slap_prompt_includes_identity_and_typing_but_excludes_chat_only_fields(
         "Sample lines:",
         app.persona.interests[0],
         app.persona.samples[0],
-        app.persona.activity_prompt("west_marches"),
     ):
         assert excluded not in system

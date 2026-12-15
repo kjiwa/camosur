@@ -117,28 +117,7 @@ def get(url: str, token: str) -> int:
         return response.status
 
 
-async def play_alone(chat: Chat):
-    """One owner from a new campaign to the end of an expedition."""
-    table = "PRIVMSG #test :"
-    await chat.hear(
-        "demo", "campaign create west #test", "NOTICE alice :created campaign"
-    )
-    await chat.hear("#test", "!dnd status", f"{table}Next:")
-    await chat.hear(
-        "#test", "!dnd character new Pim fighter human", f"{table}created Pim"
-    )
-    await chat.hear("#test", "!dnd expedition propose look about", f"{table}proposed")
-    started = await chat.hear("#test", "!dnd expedition start", f"{table}Next:")
-    assert "!dnd go <" in started
-    await chat.hear("#test", "!dnd go e", f"{table}Result: moved e")
-    await chat.hear("#test", "!dnd attack the-dark", f"{table}no foes stand here")
-    await chat.hear("#test", "!dnd look about", f"{table}No language")
-    await chat.hear("#test", "!dnd expedition end", f"{table}expedition 0001 ended")
-
-
-def test_an_offline_run_claims_tells_each_person_once_and_plays_dnd(
-    capsys, caplog, tmp_path
-):
+def test_an_offline_run_claims_and_tells_each_person_once(capsys, caplog, tmp_path):
     listen = free_port()
 
     async def scenario(chat, banner):
@@ -151,7 +130,6 @@ def test_an_offline_run_claims_tells_each_person_once_and_plays_dnd(
         await chat.hear("#test", "!slap alice", "PRIVMSG #test :\x01ACTION ")
         await chat.hear("#test", "!seen nobody", "PRIVMSG #test :")
         await chat.hear("#test", "!help", "NOTICE alice :!help")
-        await play_alone(chat)
         line = await chat.hear("demo", "status", "NOTICE alice :page: ")
         url, _, token = line.split("page: ", 1)[1].partition("#token=")
         assert get(url.removesuffix("/signin") + "/status", token) == 200
@@ -160,7 +138,7 @@ def test_an_offline_run_claims_tells_each_person_once_and_plays_dnd(
     run_bot(scenario, capsys, offline_file(tmp_path, listen))
     loud = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
     assert loud == []
-    assert "hi there" not in caplog.text and "the dark" not in caplog.text
+    assert "hi there" not in caplog.text
     day = date.today()
     assert Store(Db("camosur.db")).spend(day.isoformat(), f"{day:%Y-%m}") == (0, 0)
 

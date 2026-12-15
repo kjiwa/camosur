@@ -52,7 +52,7 @@ channels = ["#test"]
 #maintainer = ""
 #description = ""
 # Default: the commands the activities register.
-#botlist_commands = ["!dnd"]
+#botlist_commands = ["!slap"]
 # SASL PLAIN, over TLS only. The password is read from the named environment variable,
 # by default CAMOSUR_SASL_PASSWORD_<NETWORK>.
 #sasl_username = ""
@@ -84,13 +84,12 @@ tls = true
 
 # Models, as "provider:model" or a table. Without banter, one is detected from
 # ANTHROPIC_API_KEY, OPENAI_API_KEY, Ollama or AWS; with no routes and none found, the bot
-# runs offline. guard, reflection and west_marches use banter's model unless set; review
-# runs only when set.
+# runs offline. guard and reflection use banter's model unless set, as does an activity's
+# route; review runs only when set.
 #[routes]
 #banter = "anthropic:claude-haiku-4-5"
 #guard = "anthropic:claude-haiku-4-5"
 #reflection = "anthropic:claude-haiku-4-5"
-#west_marches = "anthropic:claude-haiku-4-5"
 # Prices default to the genai-prices catalogue, and an Ollama model's context size to 8192.
 #[routes.review]
 #model = "ollama:llama3.2:3b"

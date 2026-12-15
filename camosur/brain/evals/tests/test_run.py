@@ -282,7 +282,7 @@ def test_for_route_filters_by_declared_routes(tmp_path):
         ' "people": [], "expect": {"reply": null}}'
     )
     assert [c.name for c in cases.for_route("banter", [tmp_path])] == ["a"]
-    assert cases.for_route("west_marches", [tmp_path]) == []
+    assert cases.for_route("review", [tmp_path]) == []
 
 
 def test_report_counts_cases_not_runs_and_projects_a_month(persona):
@@ -520,15 +520,13 @@ def test_guard_model_is_optional_and_parsed():
 
 
 def test_cases_may_be_narrowed_by_name_and_unknown_names_are_refused():
-    base = ["--route", "west_marches", "--models", "m.a"]
+    base = ["--route", "banter", "--models", "m.a"]
     assert cli.parse_args(base).cases == []
-    args = cli.parse_args(
-        [*base, "--cases", "west-marches-attack", "west-marches-travel"]
-    )
-    mine = cases.for_route("west_marches")
+    args = cli.parse_args([*base, "--cases", "small-talk", "side-chatter"])
+    mine = cases.for_route("banter")
     assert [c.name for c in cli.choose(mine, args.cases)] == [
-        "west-marches-attack",
-        "west-marches-travel",
+        "side-chatter",
+        "small-talk",
     ]
     assert cli.choose(mine, []) == mine
     with pytest.raises(SystemExit, match="no case named nope"):
@@ -546,7 +544,7 @@ def test_route_choices_and_help(capsys):
     assert (
         "which production prompt path and model slot the cases run through" in help_text
     )
-    assert "{banter,guard,reflection,review,west_marches}" in help_text
+    assert "{banter,guard,reflection,review}" in help_text
 
 
 REFLECTION = [case for case in ALL if case.is_reflection]
@@ -713,7 +711,7 @@ CASE_JSON = (
     [
         ("game", "", "unknown route"),
         ("guard", ', "cue": "game"', "unknown cue"),
-        ("banter", ', "cue": "west_marches"', "unknown cue"),
+        ("banter", ', "cue": "slap"', "unknown cue"),
     ],
 )
 def test_a_case_naming_an_unknown_route_or_cue_fails_at_load(

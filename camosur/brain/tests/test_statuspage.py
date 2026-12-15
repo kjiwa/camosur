@@ -171,8 +171,8 @@ def put_event(store, name, stamp, text, **fields):
     )
 
 
-def test_channels_report_chattiness_campaign_and_line_times(store):
-    seed_channel(store, "#Lobby", chattiness=4, campaign="west")
+def test_channels_report_chattiness_and_line_times(store):
+    seed_channel(store, "#Lobby", chattiness=4)
     seed_channel(store, "#quiet")
     seed_channel(store, "#left", joined=False)
     put_event(store, "#Lobby", "2027-01-15T07:00:00.000Z", "hello there friend")
@@ -188,14 +188,10 @@ def test_channels_report_chattiness_campaign_and_line_times(store):
     rows = build(store)["channels"]["rows"]
     assert [row["label"] for row in rows] == ["#Lobby", "#quiet"]
     assert rows[0]["value"] == "chattiness 4 of 5 (chatty)"
-    assert "campaign west" in rows[0]["caption"]
     assert "last heard 2027-01-14 23:00" in rows[0]["caption"]
     assert "last said 2027-01-14 23:30" in rows[0]["caption"]
     assert rows[1]["value"] == "chattiness 3 of 5 (normal)"
-    assert (
-        "campaign none; last heard none recent; last said none recent"
-        in rows[1]["caption"]
-    )
+    assert "last heard none recent; last said none recent" in rows[1]["caption"]
 
 
 def test_a_channel_on_an_unconfigured_network_is_not_listed(store):

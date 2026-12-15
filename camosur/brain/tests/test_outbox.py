@@ -58,16 +58,6 @@ def test_chat_pace_keeps_the_numbers_chat_always_had():
     assert outbox.CHAT_PACE == outbox.Pace((2, 8), 25, 6, True)
 
 
-def test_every_command_step_is_the_one_in_outbox():
-    import camosur.brain.activities  # noqa: F401 - breaks the help import cycle
-    from camosur.brain.help import activity as help_activity
-    from camosur.brain.turn import owner
-    from camosur.brain.west_marches import post
-
-    for module in (owner, help_activity, post):
-        assert module.COMMAND_STEP is outbox.COMMAND_STEP
-
-
 def test_delays_cap_each_line():
     lines = [Line("say", "x" * 5000), Line("say", "y" * 5000)]
     times = outbox.delays("r" * 9000, lines, random.Random(3), outbox.CHAT_PACE)
@@ -330,7 +320,7 @@ def test_narration_kept_when_allowed_is_not_unbulleted():
 
 
 @pytest.mark.parametrize(
-    "echo", ["!dnd move se", "`!dnd explore`", "!slap alice", "!8ball rain"]
+    "echo", ["!slap alice", "`!slap alice`", "!seen alice", "!8ball rain"]
 )
 def test_a_model_line_that_is_a_command_is_never_said(echo):
     lines = outbox.parse_reply(f"{echo}\nThe mud holds.\nBirds scatter.", 2)
