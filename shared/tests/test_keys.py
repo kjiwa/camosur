@@ -30,7 +30,7 @@ def test_sort_keys_embed_the_timestamp():
     assert outbox_sk(1_800_000_000, "abc") <= outbox_due_bound(1_800_000_000)
 
 
-@pytest.mark.parametrize("name", ["#lobby", "#a#b", "##", "nick", "#"])
+@pytest.mark.parametrize("name", ["#lobby", "#a#b", "##", "##ada|", "nick", "#"])
 def test_every_builder_round_trips_a_name_containing_hash(name):
     assert split_id(channel_id("efnet", name)) == ("efnet", name)
     assert split_pk(chan_pk("tilde-chat", name)) == ("tilde-chat", name)

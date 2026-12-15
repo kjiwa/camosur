@@ -73,20 +73,56 @@ def test_unheard_streak_ignores_a_second_line_past_the_thread_window():
 
 
 def test_talked_over_flags_a_line_between_two_lines_of_one_burst():
-    reply = own(5, "haha")
+    reply = own(5, "haha", reply_to="Ada")
     room = window([say(0, ADA, "so then"), reply, say(12, ADA, "and then the")])
 
     assert detect.talked_over(room) == [detect.Hit(TALKED_OVER, reply["sk"])]
 
 
 def test_talked_over_ignores_a_line_after_the_pause():
-    room = window([say(0, ADA, "so then"), own(30, "haha"), say(36, ADA, "and then")])
+    reply = own(30, "haha", reply_to="ada")
+    room = window([say(0, ADA, "so then"), reply, say(36, ADA, "and then")])
 
     assert detect.talked_over(room) == []
 
 
 def test_talked_over_ignores_a_line_the_speaker_did_not_continue_after():
-    room = window([say(0, ADA, "so then"), own(5, "haha"), say(12, BOB, "ha")])
+    reply = own(5, "haha", reply_to="ada")
+    room = window([say(0, ADA, "so then"), reply, say(12, BOB, "ha")])
+
+    assert detect.talked_over(room) == []
+
+
+def test_talked_over_ignores_an_answer_to_a_burst_that_names_camosur():
+    asked = say(0, ADA, "camosur what is your problem")
+    again = say(6, ADA, "camosur say something or")
+    reply = own(12, "what did I do?", reply_to="ada")
+    room = window([asked, again, reply, say(20, ADA, "you know what")])
+
+    assert detect.talked_over(room) == []
+
+
+def test_talked_over_ignores_an_answer_to_someone_who_keeps_talking_to_camosur():
+    asked = say(0, ADA, "camosur: irc or matrix?")
+    answer = own(30, "irc, it just works", reply_to="ada")
+    more = say(60, ADA, "matrix is fine for work chat though")
+    late = own(68, "work chat is where it earns its keep", reply_to="ada")
+    events = [asked, answer, more, late, say(76, ADA, "we bridge it to irc anyway")]
+
+    assert detect.talked_over(window(events)) == []
+
+
+def test_talked_over_ignores_a_reply_to_someone_else_that_lands_in_a_burst():
+    asked = say(0, BOB, "cheap drives are a gamble")
+    burst = say(10, ADA, "saw a huge tv on sale today")
+    reply = own(15, "seen enough dead ones", reply_to="bob")
+    room = window([asked, burst, reply, say(22, ADA, "so cheap")])
+
+    assert detect.talked_over(room) == []
+
+
+def test_talked_over_ignores_a_line_that_replies_to_no_one():
+    room = window([say(0, ADA, "so then"), own(5, "haha"), say(12, ADA, "and then")])
 
     assert detect.talked_over(room) == []
 

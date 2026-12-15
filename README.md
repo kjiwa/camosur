@@ -91,6 +91,14 @@ uvx camosur run
 
 `camosur init` writes a starter `camosur.toml` and `persona.toml` (copied from `runner/camosur.example.toml`, which lists every key with its default, and `brain/persona.example.toml`). Every key is optional, and an unknown key or a wrongly typed value is an error. `camosur check` validates both files and prints what they resolve to. Without a network argument, `camosur run` reads `camosur.toml`; `--config` names another `.toml` or `.json` file. A route with a provider needs its extra, as above. Pass `--only relay` or `--only brain` to run the two sides in separate processes sharing `--db`; the relay alone looks for no model, and with `disclosure = "auto"` and no `[routes]` it discloses.
 
+### Supervised networks
+
+Some networks admit a language-model bot to a channel only while a person responsible for it is there. `supervised = true` under `[networks.<name>]` holds camosur to that: it stays in a channel only while another member is logged in to one of the network's `owner_accounts`. When the last one leaves, quits or logs out it parts, `channel list` and the status page show the channel as waiting for its owner, and an `/invite` from an owner account brings it back. After a reconnect it joins each channel once to look.
+
+The server must list `WHOX` and offer the `extended-join`, `account-notify` and `account-tag` capabilities; without them camosur cannot see an owner, so it leaves, and the relay log names what is missing. Give the bot its own account with `sasl_username`, and consider `default_chattiness = "shy"`, which never opens a conversation.
+
+[Libera.Chat](https://libera.chat/policies/) is such a network. It also asks for the channel operators' consent and a note in the topic that a language model reads the channel, and the bot's account is registered with NickServ from your own client, since connections from cloud hosts must log in with SASL.
+
 ## Models and evals
 
 `camosur` routes each job to a named model slot (`banter`, `guard`, `reflection`, `west_marches`, and the optional `review`, the judge of `camosur review --config`; without it no judge runs). `guard`, `reflection` and `west_marches` use `banter`'s model unless `[routes]` names their own. Small hosted models handle the non-GM routes well; the West Marches GM route is more demanding. For local CPU models see [Ollama](#ollama).

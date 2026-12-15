@@ -15,6 +15,10 @@ CLOSED = "server closed the connection"
 CHANTYPES = "#&"
 PRIVMSG = "PRIVMSG"
 ACTION = "ACTION"
+# WHOX fields, in the order a 354 reply carries them: token, channel, user, host, nick, account.
+WHOX_FIELDS = "%tcuhna"
+WHOX_TOKEN = "1"
+WHOX_LOGGED_OUT = "0"
 
 LOG = logging.getLogger(__name__)
 
@@ -74,9 +78,11 @@ class Client:
         self.registered = False
         self.is_ready = False
         self.bot_mode = ""
+        self.whox = False
         self.motd_timer: asyncio.TimerHandle | None = None
         self.channels: dict[str, str] = {}
         self.members: dict[str, dict[str, str]] = {}
+        self.listed: set[str] = set()
         self.available_caps: dict[str, str] = {}
         self.requested_caps: set[str] = set()
         self.enabled_caps: set[str] = set()
@@ -99,6 +105,13 @@ class Client:
 
     def members_changed(self, channel: str, members: dict[str, str]) -> None:
         """The member map (folded nick to prefix) of a joined channel changed."""
+
+    def account_changed(self, channel: str) -> None:
+        """A member of a joined channel logged in to or out of an account."""
+
+    def invited(self, channel: str, prefix: str, account: str) -> None:
+        """Someone invited the client to `channel`, case-folded; `account` is theirs,
+        empty when the server did not say."""
 
     def ctcp_request(
         self, prefix: str, target: str, command: str, replied: bool
@@ -200,6 +213,7 @@ class Client:
         "QUIT": "on_quit",
         "NICK": "on_nick",
         "ACCOUNT": "on_account",
+        "INVITE": "on_invite",
         "TOPIC": "on_topic",
         "PRIVMSG": "on_privmsg",
         "ERROR": "on_error",
@@ -207,6 +221,7 @@ class Client:
         numerics.RPL_ISUPPORT: "on_isupport",
         numerics.RPL_ISON: "on_ison",
         numerics.RPL_WHOREPLY: "on_who_reply",
+        numerics.RPL_WHOSPCRPL: "on_whox_reply",
         numerics.RPL_ENDOFWHO: "on_end_of_who",
         numerics.ERR_CANNOTSENDTOCHAN: "on_send_refused",
         numerics.RPL_LOGGEDIN: "on_sasl_logged_in",
@@ -324,6 +339,8 @@ class Client:
                 self.nicklen = int(value)
             elif key == "BOT" and len(value) == 1 and value.isalpha():
                 self.bot_mode = value
+            elif key == "WHOX":
+                self.whox = True
 
     def on_end_of_motd(self, msg: message.Message) -> None:
         self.become_ready()
@@ -368,10 +385,27 @@ class Client:
             user, host, nick = msg.params[2], msg.params[3], msg.params[5]
             self.members[channel][self.fold(nick)] = f"{nick}!{user}@{host}"
 
+    def on_whox_reply(self, msg: message.Message) -> None:
+        if len(msg.params) < 7 or msg.params[1] != WHOX_TOKEN:
+            return
+        channel = self.fold(msg.params[2])
+        if channel in self.members:
+            user, host, nick, account = msg.params[3:7]
+            folded = self.fold(nick)
+            self.members[channel][folded] = f"{nick}!{user}@{host}"
+            self._set_account(folded, account, WHOX_LOGGED_OUT)
+
     def on_end_of_who(self, msg: message.Message) -> None:
         channel = self.fold(msg.params[1])
         if channel in self.members:
+            self.listed.add(channel)
             self.members_changed(channel, self.members[channel])
+
+    def _set_account(self, folded_nick: str, account: str, logged_out: str) -> None:
+        if account and account != logged_out:
+            self.accounts[folded_nick] = account
+        else:
+            self.accounts.pop(folded_nick, None)
 
     def _account_of(self, msg: message.Message) -> str:
         if "account-tag" in self.enabled_caps:
@@ -385,22 +419,22 @@ class Client:
         channel = self.fold(msg.params[0])
         folded_nick = self.fold(msg.nick)
         if len(msg.params) >= 2:
-            ext = "" if msg.params[1] == "*" else msg.params[1]
-            if ext:
-                self.accounts[folded_nick] = ext
-            else:
-                self.accounts.pop(folded_nick, None)
-            account = ext
+            self._set_account(folded_nick, msg.params[1], "*")
+            account = self.accounts.get(folded_nick, "")
         else:
             account = self._account_of(msg)
         if self.is_me(msg.nick):
             self.channels[channel] = msg.params[0]
             self.members[channel] = {}
-            self.send("WHO", msg.params[0])
+            self.listed.discard(channel)
+            self.send("WHO", msg.params[0], *self._who_fields())
         elif channel in self.members:
             self.members[channel][folded_nick] = msg.prefix
             self.members_changed(channel, self.members[channel])
         self.channel_event(channel, "JOIN", msg.prefix, **self._account_attrs(account))
+
+    def _who_fields(self) -> tuple[str, ...]:
+        return (f"{WHOX_FIELDS},{WHOX_TOKEN}",) if self.whox else ()
 
     def on_part(self, msg: message.Message) -> None:
         channel = self.fold(msg.params[0])
@@ -470,11 +504,13 @@ class Client:
         if not msg.params:
             return
         folded = self.fold(msg.nick)
-        acct = msg.params[0]
-        if not acct or acct == "*":
-            self.accounts.pop(folded, None)
-        else:
-            self.accounts[folded] = acct
+        self._set_account(folded, msg.params[0], "*")
+        for channel in self.channels_of(folded):
+            self.account_changed(channel)
+
+    def on_invite(self, msg: message.Message) -> None:
+        if self.is_me(msg.params[0]):
+            self.invited(self.fold(msg.params[1]), msg.prefix, self._account_of(msg))
 
     def on_topic(self, msg: message.Message) -> None:
         channel = self.fold(msg.params[0])
@@ -539,7 +575,10 @@ class Client:
     def drop_member(self, channel: str, nick: str) -> None:
         if self.is_me(nick):
             self.channels.pop(channel, None)
-            self.members.pop(channel, None)
+            self.listed.discard(channel)
+            for member in self.members.pop(channel, {}):
+                if not self.channels_of(member):
+                    self.accounts.pop(member, None)
             return
         folded = self.fold(nick)
         members = self.members.get(channel)

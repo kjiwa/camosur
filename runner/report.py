@@ -119,6 +119,7 @@ def _network(spec: RunSpec, name: str) -> Section:
         "botlist_commands": net.botlist_commands,
         "sasl_username": net.sasl_username,
         "sasl_password_env": net.sasl_password_env,
+        "supervised": net.supervised,
     }
 
 

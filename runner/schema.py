@@ -77,6 +77,7 @@ NETWORK = {
     "botlist_commands": STRINGS,
     "sasl_username": STRING,
     "sasl_password_env": STRING,
+    "supervised": BOOLEAN,
     **SHARED,
 }
 SERVER = {"host": STRING, "port": INTEGER, "tls": BOOLEAN, "fingerprint": STRING}

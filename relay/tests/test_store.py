@@ -146,3 +146,10 @@ def test_a_new_reason_replaces_the_stored_one(store, db, clock):
     store.put_link("efnet", False, "first", clock.now)
     store.put_link("efnet", False, "OSError", clock.now + 60)
     assert link(db)["error"] == "OSError"
+
+
+def test_put_waiting_stores_the_channels_under_the_network(store, db):
+    store.put_waiting("efnet", ["##ada|"])
+    assert db.get(net_pk("efnet"), "WAITING")["channels"] == ["##ada|"]
+    store.put_waiting("efnet", [])
+    assert db.get(net_pk("efnet"), "WAITING")["channels"] == []

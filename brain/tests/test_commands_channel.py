@@ -207,3 +207,23 @@ def test_channel_list_shows_a_pinned_channel(store):
     )
 
     assert "pinned" in ask(store, "channel list")[0]
+
+
+def test_a_channel_name_with_two_hashes_and_a_pipe_works_in_every_command(store):
+    assert ask(store, "channel join ##Ada|") == [
+        "joining ##Ada|; the relay follows within a minute"
+    ]
+    assert ask(store, "channel set ##ada\\ shy")[0].startswith(
+        "##Ada| chattiness 1 shy"
+    )
+    assert ask(store, "channel list") == [
+        "##Ada|: joined, chattiness 1 shy, pinned, no campaign"
+    ]
+    store.db.put("NET#efnet", "WAITING", {"channels": ["##ada|"]})
+    assert ask(store, "channel list") == [
+        "##Ada|: waiting for its owner, chattiness 1 shy, pinned, no campaign"
+    ]
+    assert ask(store, "channel part ##ADA|") == [
+        "leaving ##Ada|; the relay follows within a minute"
+    ]
+    assert [i["name"] for i in store.channel_items()] == ["##Ada|"]

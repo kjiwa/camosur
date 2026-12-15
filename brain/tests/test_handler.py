@@ -241,6 +241,19 @@ def test_channels_on_unconfigured_networks_are_not_ticked_or_chatty(app, db, cap
     assert open_session(app, PK, 60, 10).chattiness == 3
 
 
+def test_a_channel_waiting_for_its_owner_is_not_ticked(app, db, caplog):
+    tick(app)
+    db.put("NET#efnet", "WAITING", {"channels": ["#lobby"]})
+    tick(app)
+
+    assert [
+        line for line in logged(caplog).splitlines() if "tick channels=" in line
+    ] == [
+        "tick channels=1 busy=0 failed=0",
+        "tick channels=0 busy=0 failed=0",
+    ]
+
+
 def test_a_stored_one_off_window_lets_a_tick_arrive_outside_the_weekly_ones(
     app, db, clock, store
 ):
@@ -922,6 +935,31 @@ def test_probable_link_notifies_the_owner_once_and_is_not_recorded_in_seen(
     assert "mask add alice" in notice["text"]
     assert store.seen("alice", "efnet")["prefix"] == ALICE
     assert db.get("PERSON#alice", "PROBABLE#efnet:alice@203.0.113")
+
+
+def test_a_probable_link_first_seen_in_a_dm_still_notifies_the_owner_in_a_channel(
+    app, feed, store, db
+):
+    store.put_seen(
+        "alice",
+        "efnet",
+        {
+            "prefix": ALICE,
+            "connected": False,
+            "confidence": "certain",
+            "seen_at": int(store.clock()) - 60,
+        },
+    )
+    db.put(PK, "MEMBERS", {"members": {"dave": OWNER_PREFIX}})
+    moved = "alice_!~alice@203.0.113.77"
+
+    deliver(app, feed.line("PRIV#efnet#alice_", moved, "hello"))
+    assert outbox(db) == []
+    assert db.get("PERSON#alice", "PROBABLE#efnet:alice@203.0.113") is None
+
+    deliver(app, feed.line(PK, moved, "hello"))
+    (notice,) = outbox(db)
+    assert "mask add alice" in notice["text"]
 
 
 def test_probable_link_with_owner_offline_queues_nothing(app, feed, db):

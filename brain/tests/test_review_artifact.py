@@ -19,7 +19,7 @@ def talked_over_room():
             say(-650, BOB, "yo"),
             say(-600, ADA, "earlier"),
             heard,
-            own(5, "haha"),
+            own(5, "haha", reply_to="ada"),
             say(12, ADA, "and then"),
         ],
         [turn(3, heard)],

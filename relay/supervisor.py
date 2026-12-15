@@ -118,6 +118,9 @@ class Relay:
     def emit_link(self, network: str, connected: bool, error: str = "") -> None:
         self._enqueue(("link", network, connected, error, time.time()))
 
+    def emit_waiting(self, network: str, channels: list[str]) -> None:
+        self._enqueue(("waiting", network, channels))
+
     async def run(self) -> int:
         background = [
             asyncio.create_task(self.write_events()),
@@ -162,6 +165,8 @@ class Relay:
             self.store.put_nick(*item[1:])
         elif item[0] == "link":
             self.store.put_link(*item[1:])
+        elif item[0] == "waiting":
+            self.store.put_waiting(*item[1:])
         else:
             self.store.put_members(*item[1:])
 

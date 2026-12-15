@@ -11,6 +11,7 @@ from shared.keys import (
     NICK_SK,
     PAGE_KEY,
     RUNTIME_KEY,
+    WAITING_SK,
     net_pk,
 )
 
@@ -64,6 +65,11 @@ class State(Base):
 
     def link(self, network: str) -> dict:
         return strip(self.db.get(net_pk(network), LINK_SK))
+
+    def waiting(self, network: str) -> frozenset[str]:
+        """The folded channels the relay left until an owner is in them."""
+        item = self.db.get(net_pk(network), WAITING_SK) or {}
+        return frozenset(item.get("channels", ()))
 
     def commands(self) -> tuple[str, ...]:
         """Public activity command triggers published for the relay."""

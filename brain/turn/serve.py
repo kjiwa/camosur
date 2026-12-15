@@ -20,7 +20,7 @@ from brain.turn.session import (
     Session,
     open_session,
 )
-from shared.keys import iso
+from shared.keys import chan_pk, iso
 
 RHYTHM_SECONDS = 7 * 86400
 RHYTHM_EVENTS = 5000
@@ -86,8 +86,19 @@ def run_isolated(steps: list[Callable[[], None]]) -> None:
         raise failed[0]
 
 
-def tick(app: App) -> None:
+def present_pks(app: App) -> list[str]:
+    """The joined channels, less those the relay left until an owner is in them."""
+    waiting = {
+        chan_pk(network, name)
+        for network in app.config.networks
+        for name in app.store.waiting(network)
+    }
     pks = app.store.channel_pks(app.config.networks)
+    return [pk for pk in pks if pk not in waiting]
+
+
+def tick(app: App) -> None:
+    pks = present_pks(app)
     for activity in activities.activities():
         hook = getattr(activity, "pre_tick", None)
         if hook:

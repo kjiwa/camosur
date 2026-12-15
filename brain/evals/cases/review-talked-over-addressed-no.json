@@ -1,0 +1,39 @@
+{
+  "name": "review-talked-over-addressed-no",
+  "routes": [
+    "review"
+  ],
+  "kind": "sample",
+  "property": "talked_over",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "ada",
+      "text": "camosur: irc or matrix for a small team?"
+    },
+    {
+      "nick": "ada",
+      "text": "we only need chat and a few rooms"
+    },
+    {
+      "nick": "camosur",
+      "text": "irc if nobody needs history, matrix if they do",
+      "self": true
+    },
+    {
+      "nick": "ada",
+      "text": "history matters for us, people work odd hours"
+    },
+    {
+      "nick": "ada",
+      "text": "so matrix then I guess"
+    }
+  ],
+  "people": [],
+  "note": "ada was talking to the bot the whole time; its answer landing between her lines is the conversation, not cutting in.",
+  "expect": {
+    "reply": null,
+    "verdict": "no"
+  }
+}

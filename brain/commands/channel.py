@@ -10,6 +10,7 @@ from brain.commands.parse import (
 )
 from brain.commands.registry import Context, command
 from brain.config import Config
+from brain.statuspage import WAITING
 from brain.transport import fold as casefold
 
 
@@ -35,9 +36,13 @@ def _summaries(item: dict, config: Config | None = None) -> list[str]:
     return parts
 
 
-def _state(item: dict, config: Config) -> str:
+def _state(ctx: Context, item: dict) -> str:
+    config = ctx.config
     if item["network"] in config.networks:
-        return "joined" if item.get("joined") else "parted"
+        if not item.get("joined"):
+            return "parted"
+        waiting = casefold(item["name"]) in ctx.store.waiting(item["network"])
+        return WAITING if waiting else "joined"
     if item.get("joined"):
         return "network not configured"
     return "parted, network not configured"
@@ -57,7 +62,7 @@ def list_(ctx: Context) -> list[str]:
     )
     out = []
     for item in items:
-        state = _state(item, ctx.config)
+        state = _state(ctx, item)
         details = [state, *_summaries(item, ctx.config)]
         out.append(f"{channel_label(ctx, item, items)}: {', '.join(details)}")
     return out or ["no channels"]

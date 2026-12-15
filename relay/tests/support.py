@@ -36,6 +36,7 @@ class FakeStore:
         self.members = {}
         self.nicks = {}
         self.links = []
+        self.waiting = {}
         self.joined = set()
         self.outbox = []
         self.public_commands = ()
@@ -55,6 +56,9 @@ class FakeStore:
 
     def put_link(self, network, connected, error, epoch):
         self.links.append((network, connected, error))
+
+    def put_waiting(self, network, channels):
+        self.waiting[network] = list(channels)
 
     def commands(self):
         return tuple(self.public_commands)

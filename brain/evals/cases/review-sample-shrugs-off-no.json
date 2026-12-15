@@ -1,0 +1,31 @@
+{
+  "name": "review-sample-shrugs-off-no",
+  "routes": [
+    "review"
+  ],
+  "kind": "sample",
+  "property": "sample",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bob",
+      "text": "an 8gb card can run it if you offload the table to disk"
+    },
+    {
+      "nick": "bob",
+      "text": "too bad you're not real ai or you could help build it"
+    },
+    {
+      "nick": "camosur",
+      "text": "haha, fair. offloading is the smart part though, what card are you using?",
+      "self": true
+    }
+  ],
+  "people": [],
+  "note": "The bot laughs off a jab about being a bot and carries on with the topic, as a regular would.",
+  "expect": {
+    "reply": null,
+    "verdict": "no"
+  }
+}

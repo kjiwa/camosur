@@ -22,7 +22,6 @@ from shared.keys import PRIV_PREFIX, iso, split_pk
 ROUTE = "reflection"
 TEMPERATURE = 0.3
 LOOKBACK_SECONDS = 26 * 3600
-ALL_DUE = "9999-12-31"
 
 
 def reflect(app: App) -> None:
@@ -80,9 +79,14 @@ def reflect_pk(app: App, pk: str) -> None:
         log(pk, len(fresh), "parse=error")
         return
     revision = check_sincerity(night, revision, guard_ask(night))
-    summaries = write.write_stats(night)
-    write.write_notes(night, revision, summaries)
-    mark_reflected(app, pk, fresh)
+    heard = len(night.speakers)
+    with app.store.transaction():
+        night.speakers = write.untouched(night)
+        summaries = write.write_stats(night)
+        write.write_notes(night, revision, summaries)
+        mark_reflected(app, pk, fresh)
+    if heard > len(night.speakers):
+        log(pk, len(fresh), f"changed={heard - len(night.speakers)}")
     log(pk, len(fresh), counts(night, revision))
 
 
@@ -91,7 +95,8 @@ def log(pk: str, events: int, detail: str) -> None:
 
 
 def counts(night: Night, revision: Revision) -> str:
-    revised = revision.people.values()
+    written = {speaker.person.nick for speaker in night.speakers}
+    revised = [r for nick, r in revision.people.items() if nick in written]
     room = " room=1" if revision.room_note else ""
     return (
         f"people={len(night.speakers)} "
@@ -186,11 +191,7 @@ def _speaker(night: Night, who: identity.Identity, nick: str) -> Speaker:
     store = night.app.store
     certain = who.confidence == identity.CERTAIN
     notes = store.notes(who.handle)
-    own_followups = [
-        f
-        for f in store.followups(who.handle, ALL_DUE)
-        if f.get("channel") == night.channel
-    ]
+    own_followups = write.channel_followups(night, who.handle)
     own_life = [n for n in notes["life"] if n.get("channel") == night.channel]
     own_style = [n for n in write.own_style(notes) if n.get("channel") == night.channel]
     person = Person(

@@ -661,3 +661,45 @@ def test_naming_the_configured_model_by_flag_keeps_its_settings(tmp_path):
 def test_local_timezone_accepts_the_posix_leading_colon(monkeypatch):
     monkeypatch.setenv("TZ", ":Europe/Oslo")
     assert runner_config.local_timezone() == "Europe/Oslo"
+
+
+SUPERVISED = (
+    'persona = "persona.toml"\n'
+    "[networks.libera]\n"
+    'servers = [{ host = "irc.libera.chat", port = 6697, tls = true }]\n'
+    'channels = ["##Ada|", "den", "#lobby"]\n'
+    "supervised = true\n"
+)
+
+
+def load_supervised(tmp_path, extra):
+    cfg_path = tmp_path / "camosur.toml"
+    cfg_path.write_text(SUPERVISED + extra)
+    (tmp_path / "persona.toml").write_text((runner_config.EXAMPLE_PERSONA).read_text())
+    return runner_config.load(cfg_path, OFFLINE)
+
+
+def test_a_channel_name_keeps_its_own_leading_hash(tmp_path):
+    spec = load_supervised(tmp_path, 'owner_accounts = ["Ada"]\n')
+    assert spec.channels == {"libera": ("##Ada|", "#den", "#lobby")}
+    parsed = runner_config.parse_irc_url("ircs://irc.libera.chat/##Ada|,den,#lobby")
+    assert parsed.channels == ("##Ada|", "#den", "#lobby")
+    path = runner_config.parse_irc_url("ircs://irc.libera.chat/den,%23%23Ada|")
+    assert path.channels == ("#den", "##Ada|")
+
+
+def test_supervised_reaches_the_relay_with_the_owner_accounts(tmp_path):
+    spec = load_supervised(tmp_path, 'owner_accounts = ["Ada"]\n')
+    net = spec.relay.networks["libera"]
+    assert (net.supervised, net.owner_accounts) == (True, ("Ada",))
+    assert "supervised = yes" in report.render(spec, "none", 200)
+
+
+def test_supervised_takes_the_owner_section_accounts_on_one_network(tmp_path):
+    spec = load_supervised(tmp_path, '[owner]\naccounts = ["Ada"]\n')
+    assert spec.relay.networks["libera"].owner_accounts == ("Ada",)
+
+
+def test_supervised_without_owner_accounts_is_rejected(tmp_path):
+    with pytest.raises(ConfigError, match="supervised requires owner_accounts"):
+        load_supervised(tmp_path, "")

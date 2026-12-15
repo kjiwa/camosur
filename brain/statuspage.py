@@ -17,6 +17,7 @@ from brain.transport import fold as casefold
 from shared.keys import chan_pk, iso
 
 ACTIVITY_DAYS = 7
+WAITING = "waiting for its owner"
 _OPENER_OF = {")": "(", "]": "["}
 _ADDRESS = re.compile(
     r"\S*@\S+|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}\b",
@@ -185,11 +186,14 @@ def _status_summaries(item: dict) -> list[str]:
     return parts
 
 
-def _channel_row(store: Store, config: Config, item: dict, multi: bool) -> dict:
+def _channel_row(
+    store: Store, config: Config, item: dict, multi: bool, waiting: frozenset[str]
+) -> dict:
     pk = chan_pk(item["network"], casefold(item["name"]))
     events = store.recent_events(pk, "")[::-1]
     label = f"{item['network']} / {item['name']}" if multi else item["name"]
-    details = _status_summaries(item)
+    details = [WAITING] if casefold(item["name"]) in waiting else []
+    details.extend(_status_summaries(item))
     details.extend(
         [
             f"last heard {_newest(events, False, config)}",
@@ -210,7 +214,11 @@ def channels(store: Store, config: Config) -> dict:
         key=lambda i: (i["network"], casefold(i["name"])),
     )
     multi = len(config.networks) > 1
-    rows = [_channel_row(store, config, item, multi) for item in joined]
+    waiting = {name: store.waiting(name) for name in config.networks}
+    rows = [
+        _channel_row(store, config, item, multi, waiting[item["network"]])
+        for item in joined
+    ]
     return {"title": "Channels", "rows": rows}
 
 

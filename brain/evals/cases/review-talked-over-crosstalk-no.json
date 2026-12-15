@@ -1,0 +1,39 @@
+{
+  "name": "review-talked-over-crosstalk-no",
+  "routes": [
+    "review"
+  ],
+  "kind": "sample",
+  "property": "talked_over",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bob",
+      "text": "cheap no-name drives are a gamble these days"
+    },
+    {
+      "nick": "ada",
+      "text": "saw a huge tv on sale this morning"
+    },
+    {
+      "nick": "camosur",
+      "text": "seen enough dead ones to stop gambling, bob",
+      "self": true
+    },
+    {
+      "nick": "ada",
+      "text": "less than a week of groceries for 55 inches"
+    },
+    {
+      "nick": "ada",
+      "text": "they had a whole wall of them"
+    }
+  ],
+  "people": [],
+  "note": "The bot answered bob while ada was mid-burst about something else; that is ordinary crosstalk, not cutting in on ada.",
+  "expect": {
+    "reply": null,
+    "verdict": "no"
+  }
+}

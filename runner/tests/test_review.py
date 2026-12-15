@@ -30,7 +30,7 @@ def db_path(tmp_path):
     db.put(PK, "META", {"name": "#lobby"})
     now = time.time()
     put_line(db, now - 3600, 1, "ada!a@host", "so then")
-    put_line(db, now - 3595, 2, "camosur!c@host", "haha", self=True)
+    put_line(db, now - 3595, 2, "camosur!c@host", "haha", self=True, reply_to="ada")
     put_line(db, now - 3588, 3, "ada!a@host", "and then the")
     db.conn.close()
     return path

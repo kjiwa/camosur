@@ -774,3 +774,90 @@ def test_a_server_error_reason_outlives_a_silent_server():
 
 def scenario_result(coroutine):
     return asyncio.run(coroutine())
+
+
+ADA = {"##Ada|": {"ada": ("~a", "h1"), "bob": ("~b", "h2")}}
+
+
+def test_whox_join_fills_member_accounts():
+    async def body():
+        server = FakeServer(members=ADA, accounts={"ada": "Ada"})
+        async with connected(server, join=("##Ada|",)) as client:
+            await wait_for(lambda: "##ada|" in client.member_maps)
+            assert "WHO ##Ada| %tcuhna,1" in server.lines
+            assert client.member_maps["##ada|"] == {
+                "ada": "ada!~a@h1",
+                "bob": "bob!~b@h2",
+            }
+            assert client.accounts == {"ada": "Ada"}
+            assert client.listed == {"##ada|"}
+            server.send(":srv 354 camosur 9 ##Ada| ~e h3 eve Ada")
+            server.send(":srv 354 camosur 1 ##Ada| ~e h3")
+            server.send(":bob!~b@h2 PRIVMSG ##Ada| :done")
+            await wait_for(lambda: "PRIVMSG" in client.kinds("##ada|"))
+            assert client.accounts == {"ada": "Ada"}
+
+    scenario(body)
+
+
+def test_a_channel_is_not_listed_until_its_who_ends():
+    async def body():
+        server = FakeServer(members=ADA, accounts={})
+        server.on_who = lambda msg: None
+        async with connected(server, join=("##Ada|",)) as client:
+            await server.until(lambda: "WHO ##Ada| %tcuhna,1" in server.lines)
+            assert client.listed == set()
+            server.send(":srv 315 camosur ##Ada| :End of WHO list")
+            await wait_for(lambda: client.listed == {"##ada|"})
+            client.send("PART", "##Ada|")
+            await client.flush()
+            await wait_for(lambda: not client.channels)
+            assert client.listed == set()
+
+    scenario(body)
+
+
+def test_an_account_change_is_reported_for_each_shared_channel():
+    async def body():
+        server = FakeServer(members=ADA, accounts={"ada": "Ada"})
+        async with connected(server, join=("##Ada|",)) as client:
+            await wait_for(lambda: "##ada|" in client.member_maps)
+            server.send(":ada!~a@h1 ACCOUNT *")
+            await wait_for(lambda: client.account_changes == ["##ada|"])
+            assert client.accounts == {}
+            server.send(":bob!~b@h2 ACCOUNT Bob")
+            await wait_for(lambda: len(client.account_changes) == 2)
+            assert client.accounts == {"bob": "Bob"}
+
+    scenario(body)
+
+
+def test_an_invite_reports_the_channel_and_the_inviters_account():
+    async def body():
+        server = FakeServer(caps="account-tag")
+        async with connected(server) as client:
+            await server.until(lambda: server.welcomed)
+            server.send("@account=Ada :ada!~a@h1 INVITE bob ##Ada|")
+            server.send("@account=Ada :ada!~a@h1 INVITE camosur ##Ada|")
+            server.send(":eve!~e@h3 INVITE camosur ##Ada|")
+            await wait_for(lambda: len(client.invites) == 2)
+            assert client.invites == [
+                ("##ada|", "ada!~a@h1", "Ada"),
+                ("##ada|", "eve!~e@h3", ""),
+            ]
+
+    scenario(body)
+
+
+def test_leaving_a_channel_forgets_the_accounts_seen_only_there():
+    async def body():
+        members = {**ADA, "#Den": {"bob": ("~b", "h2")}}
+        server = FakeServer(members=members, accounts={"ada": "Ada", "bob": "Bob"})
+        async with connected(server, join=("##Ada|", "#Den")) as client:
+            await wait_for(lambda: client.listed == {"##ada|", "#den"})
+            client.send("PART", "##Ada|")
+            await client.flush()
+            await wait_for(lambda: "##ada|" not in client.channels)
+            assert client.accounts == {"bob": "Bob"}
+
+    scenario(body)
