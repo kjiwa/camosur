@@ -13,11 +13,19 @@ from camosur.brain.tests.west_marches_support import (
     discover_hex,
     open_campaign,
 )
-from camosur.brain.west_marches import expedition, guide, hexmap, journal, sites
+from camosur.brain.west_marches import (
+    campaigns,
+    expedition,
+    guide,
+    hexmap,
+    journal,
+    sites,
+)
 from camosur.brain.west_marches.characters import ALIVE, DYING, Character
 from camosur.brain.west_marches.commands import (
     DND_REGISTRY,
     GUEST,
+    TEXT,
     register_channel_commands,
     run_dnd,
 )
@@ -391,7 +399,8 @@ def test_leave_before_start_just_leaves(store):
 
 def test_leave_after_start_returns_to_town_with_no_xp_and_the_rest_play_on(store):
     started(store, "ada", "bob")
-    campaign_store(store).save_expedition(
+    campaigns.save_expedition(
+        campaign_store(store),
         CAMPAIGN,
         expedition.Expedition(
             **{**campaign_store(store).expedition(CAMPAIGN, "0001").__dict__, "xp": 300}
@@ -421,7 +430,8 @@ def test_the_last_member_leaving_brings_the_expedition_home(store):
 @pytest.mark.parametrize("party", [("ada",), ("ada", "bob")])
 def test_a_dying_member_who_leaves_wakes_with_1_hp(store, party):
     started(store, *party)
-    campaign_store(store).save_expedition(
+    campaigns.save_expedition(
+        campaign_store(store),
         CAMPAIGN,
         campaign_store(store).expedition(CAMPAIGN, "0001"),
         {"ada": replace(sheet(store, "ada"), status=DYING, hp=0)},
@@ -454,7 +464,7 @@ def test_end_brings_the_party_home_by_any_member(store):
 def pause(store):
     gs = campaign_store(store)
     exp = gs.expedition(CAMPAIGN, "0001")
-    assert gs.save_expedition(CAMPAIGN, expedition.pause(exp), {})
+    assert campaigns.save_expedition(gs, CAMPAIGN, expedition.pause(exp), {})
     assert gs.expedition(CAMPAIGN, "0001").paused
 
 
@@ -515,8 +525,11 @@ def test_map_summarizes_around_the_town_without_grid(store):
 def test_map_shows_the_party_on_expedition(store):
     exp = started(store, "ada")
     discover_hex(campaign_store(store), CAMPAIGN, 1, 0, {"terrain": "F", "feature": ""})
-    campaign_store(store).save_expedition(
-        CAMPAIGN, expedition.Expedition(**{**exp.__dict__, "hex": (1, 0)}), {}
+    campaigns.save_expedition(
+        campaign_store(store),
+        CAMPAIGN,
+        expedition.Expedition(**{**exp.__dict__, "hex": (1, 0)}),
+        {},
     )
     lines = as_(store, "ada", "map")
     assert lines[0] == "Party at 1,0: forest, ring 1; town 1 hex w. 1 hex explored."
@@ -669,7 +682,7 @@ def seed_world(store, db):
     exp = campaign_store(store).expedition(CAMPAIGN, "0002")
     logged = expedition.add_log(exp, "ada hp 3/12")
     logged = expedition.add_log(logged, "the party rests")
-    campaign_store(store).save_expedition(CAMPAIGN, logged, {})
+    campaigns.save_expedition(campaign_store(store), CAMPAIGN, logged, {})
     discover_hex(
         campaign_store(store),
         CAMPAIGN,
@@ -800,7 +813,7 @@ def test_status_after_an_expedition_recalls_its_outcome_and_the_two_newest_entri
         gs.add_journal(
             CAMPAIGN,
             LOCAL.timestamp() - age,
-            journal.entry("Ada", text, "0001", author_handle="ada"),
+            journal.entry("Ada", text, "0001", author_handle="ada", policy=TEXT),
         )
     as_(store, "ada", "expedition end")
     log = len(gs.expedition(CAMPAIGN, "0001").log)
@@ -1131,7 +1144,7 @@ def test_forget_removes_a_hireling_name_after_the_hireling_is_gone(
             assert run_dnd(store, CONFIG, LOCAL, "expedition start").lines
             gs = campaign_store(store)
             logged = expedition.add_log(gs.expedition(CAMPAIGN, "0001"), "Zorin hits")
-            assert gs.save_expedition(CAMPAIGN, logged, {})
+            assert campaigns.save_expedition(gs, CAMPAIGN, logged, {})
         else:
             as_(store, "ada", verb)
     discover_hex(

@@ -11,6 +11,7 @@ from camosur.brain.tests.west_marches_support import discover_hex, hire
 from camosur.brain.web import assets as web
 from camosur.brain.west_marches import (
     assets,
+    campaigns,
     emblems,
     hexmap,
     maps,
@@ -79,13 +80,13 @@ def _world(store, handles=HANDLES, seed=SEED, note=NOTE, combat=True):
     done = _expedition(
         handles, id="0001", status=DONE, done=False, ended=1_800_090_000.0, xp=40
     )
-    gs.save_expedition(CAMP, done, {})
+    campaigns.save_expedition(gs, CAMP, done, {})
     if combat:
         target = town.board(seed, {}, set())[0].hex
         foes = (tools.spawn("Goblin", 1), tools.spawn("Wolf", 1))
         log = ("Mira Vale hits goblin-1", f"{tools.NOTED} 1,0", "goblin-1 hp 0/7")
         live = _expedition(handles, foes=foes, log=log, target=target)
-        gs.save_expedition(CAMP, live, {})
+        campaigns.save_expedition(gs, CAMP, live, {})
     return store
 
 
@@ -232,7 +233,9 @@ def test_hex_notes_never_enter_the_results(store):
 def test_results_are_the_last_ten_newest_first(store):
     _world(store, combat=False)
     log = tuple(f"line {n}" for n in range(30))
-    campaign_store(store).save_expedition(CAMP, _expedition(HANDLES, log=log), {})
+    campaigns.save_expedition(
+        campaign_store(store), CAMP, _expedition(HANDLES, log=log), {}
+    )
     assert _snapshot(store).results == tuple(f"line {n}" for n in range(29, 19, -1))
 
 
@@ -246,9 +249,9 @@ def test_a_goal_typed_by_a_player_never_reaches_the_page(store, afield):
     home = _expedition(
         HANDLES, id="0001", status=DONE, ended=1_800_090_000.0, goal=FREE_GOAL
     )
-    gs.save_expedition(CAMP, home, {})
+    campaigns.save_expedition(gs, CAMP, home, {})
     if afield:
-        gs.save_expedition(CAMP, _expedition(HANDLES, goal=FREE_GOAL), {})
+        campaigns.save_expedition(gs, CAMP, _expedition(HANDLES, goal=FREE_GOAL), {})
     assert "ZQGOAL" not in page.render_page(_snapshot(store))
 
 
@@ -284,7 +287,7 @@ def test_results_in_town_are_those_of_the_last_expedition_home(store):
         ended=1_800_090_000.0,
         log=("goblin-1 hp 0/7",),
     )
-    campaign_store(store).save_expedition(CAMP, home, {})
+    campaigns.save_expedition(campaign_store(store), CAMP, home, {})
     shown = _snapshot(store)
     assert shown.results == ("goblin-1 hp 0/7",)
     assert "From expedition 1." in page.render_page(shown)
@@ -316,7 +319,9 @@ def test_dynamic_strings_are_escaped(store):
     evil = "<script>alert(1)</script> & co"
     item = build(SRD, evil, "Human", "Fighter").item()
     gs.put_pc(CAMP, HANDLES[0], item)
-    gs.save_expedition(CAMP, _expedition(HANDLES, goal=evil, log=(evil,)), {})
+    campaigns.save_expedition(
+        gs, CAMP, _expedition(HANDLES, goal=evil, log=(evil,)), {}
+    )
     html = page.render_page(_snapshot(store))
     assert evil not in html
     assert "&lt;script&gt;alert(1)&lt;/script&gt; &amp; co" in html

@@ -2,9 +2,9 @@
 
 from camosur.brain.commands.parse import text
 from camosur.brain.commands.registry import PLAYER, CommandError, Context
-from camosur.brain.west_marches import characters
+from camosur.brain.west_marches import characters, roster
 from camosur.brain.west_marches.characters import Character, CharacterError
-from camosur.brain.west_marches.commands import DND_REGISTRY, typed_as
+from camosur.brain.west_marches.commands import DND_REGISTRY, TEXT, typed_as
 from camosur.brain.west_marches.commands.play import (
     campaign_of,
     canonical,
@@ -12,6 +12,7 @@ from camosur.brain.west_marches.commands.play import (
     refusing,
     require_name,
 )
+from camosur.brain.west_marches.roster import RosterError
 from camosur.brain.west_marches.store import campaign_store
 from camosur.brain.west_marches.table import srd
 
@@ -44,27 +45,6 @@ def show(ctx: Context) -> list[str]:
     return _sheet(character(ctx, campaign_of(ctx)))
 
 
-def _seat(ctx: Context, campaign: str, built: Character) -> bool:
-    """Stores the new character; a dead one is replaced unless it is still in an
-    open expedition. False when a living character is there."""
-    gs = campaign_store(ctx.store)
-    with ctx.store.transaction():
-        item = gs.pc(campaign, ctx.sender)
-        if not item:
-            return gs.create_pc(campaign, ctx.sender, built.item())
-        old = Character.from_item(item)
-        if old.status != characters.DEAD:
-            return False
-        open_one = gs.open_expedition(campaign, ctx.sender)
-        if open_one is not None:
-            raise CommandError(
-                f"{old.name} is dead and still in expedition {open_one.id}; "
-                f'"{typed_as("expedition", "leave")}" first'
-            )
-        gs.put_pc(campaign, ctx.sender, built.item())
-    return True
-
-
 @DND_REGISTRY.command(
     "character",
     "new",
@@ -84,7 +64,11 @@ def new(ctx: Context, name: str, class_: str, race: str) -> list[str]:
             canonical(sheet.races, race),
             canonical(sheet.classes, class_),
         )
-    if not _seat(ctx, campaign, built):
+    with refusing(RosterError):
+        seated = roster.seat(
+            campaign_store(ctx.store), TEXT, campaign, ctx.sender, built
+        )
+    if not seated:
         raise CommandError(
             f'you already have a character in {campaign}; "{typed_as("character")}" shows it'
         )

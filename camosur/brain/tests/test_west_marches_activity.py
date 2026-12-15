@@ -32,9 +32,17 @@ from camosur.brain.tests.west_marches_support import (
 )
 from camosur.brain.turn.people import observe
 from camosur.brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_session
-from camosur.brain.west_marches import camp_lines, characters, expedition, gm, guide
+from camosur.brain.west_marches import (
+    camp_lines,
+    campaigns,
+    characters,
+    expedition,
+    gm,
+    guide,
+)
 from camosur.brain.west_marches.activity import WEST_MARCHES
 from camosur.brain.west_marches.characters import Character, build
+from camosur.brain.west_marches.commands import TEXT
 from camosur.brain.west_marches.store import campaign_store
 
 HOUR = 3600.0
@@ -383,7 +391,9 @@ def test_a_dying_solo_pc_at_timeout_is_ready_for_a_new_expedition(app, here, clo
     gs.put_pc("west", "ada", dying.item())
     WEST_MARCHES.tick(session(app))
     back = Character.from_item(gs.pc("west", "ada"))
-    again = expedition.propose("0002", "ada", "again", gs.expeditions("west").values())
+    again = expedition.propose(
+        "0002", "ada", "again", gs.expeditions("west").values(), policy=TEXT
+    )
     assert expedition.start(again, {"ada": back}, clock.now)[0].status == "active"
 
 
@@ -409,7 +419,9 @@ def test_a_recent_party_turn_holds_chat(app, here, clock):
     open_campaign(app.store)
     exp = away(app.store, clock.now - HOUR)
     gs = campaign_store(app.store)
-    assert gs.save_expedition("west", replace(exp, last_turn=clock.now - 60), {})
+    assert campaigns.save_expedition(
+        gs, "west", replace(exp, last_turn=clock.now - 60), {}
+    )
     assert WEST_MARCHES.holds(session(app))
 
 
@@ -454,7 +466,9 @@ def test_forget_ends_and_reports_a_proposal_the_handle_was_alone_in(app, here):
     open_campaign(app.store)
     gs = campaign_store(app.store)
     gs.create_pc("west", "ada", build(SRD, "Ada", "Human", "Fighter").item())
-    gs.create_expedition("west", expedition.propose("", "ada", "find the tower", []))
+    campaigns.create_expedition(
+        gs, "west", expedition.propose("", "ada", "find the tower", [], policy=TEXT)
+    )
     assert WEST_MARCHES.forget(app.store, "ada") == [
         "ended expedition 0001 in west: nobody else was in it",
         "deleted character Ada in west",

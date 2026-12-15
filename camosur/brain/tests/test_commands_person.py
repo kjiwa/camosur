@@ -3,8 +3,9 @@ import pytest
 from camosur.brain.commands.person import _place
 from camosur.brain.testing import add_person, ask, seen_at
 from camosur.brain.tests.west_marches_support import away, open_campaign
-from camosur.brain.west_marches import expedition
+from camosur.brain.west_marches import campaigns, expedition
 from camosur.brain.west_marches.characters import build
+from camosur.brain.west_marches.commands import TEXT
 from camosur.brain.west_marches.srd import SRD_DIR, Srd
 from camosur.brain.west_marches.store import campaign_store
 
@@ -189,9 +190,9 @@ def _pc_world(store):
     for campaign in ("open", "shut"):
         for handle in ("bob", "carol"):
             gs.create_pc(campaign, handle, item)
-    exp = expedition.propose("", "bob", "x", [])
+    exp = expedition.propose("", "bob", "x", [], policy=TEXT)
     exp = expedition.join(exp, "carol", [])
-    return gs.create_expedition("open", exp)
+    return campaigns.create_expedition(gs, "open", exp)
 
 
 def test_person_rm_removes_characters_pointers_and_expedition_seats(store):

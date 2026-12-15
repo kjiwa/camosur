@@ -3,10 +3,10 @@
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
 
-from camosur.brain.memory import contains_identifier
 from camosur.brain.west_marches import characters, rules, town
 from camosur.brain.west_marches.characters import ALIVE, Character
 from camosur.brain.west_marches.srd import Srd
+from camosur.brain.west_marches.text import TextPolicy
 
 PROPOSED = "proposed"
 ACTIVE = "active"
@@ -85,11 +85,13 @@ def propose(
     others,
     target: tuple | None = None,
     name: str | None = None,
+    *,
+    policy: TextPolicy,
 ) -> Expedition:
     goal = goal.strip()
     if not goal or len(goal) > GOAL_MAX or not all(" " <= c <= "~" for c in goal):
         raise ExpeditionError(f"a goal is 1 to {GOAL_MAX} printable ASCII characters")
-    if contains_identifier(goal):
+    if policy.names_someone(goal):
         raise ExpeditionError("a goal cannot carry a personal identifier")
     _require_free(leader, others, name)
     return Expedition(id_, leader, (leader,), goal, target=target)

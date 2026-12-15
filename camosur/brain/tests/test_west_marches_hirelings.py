@@ -5,6 +5,7 @@ import pytest
 
 from camosur.brain.tests.west_marches_support import CAMPAIGN, away, hire, open_campaign
 from camosur.brain.west_marches import (
+    campaigns,
     characters,
     encounters,
     expedition,
@@ -14,6 +15,7 @@ from camosur.brain.west_marches import (
     town,
 )
 from camosur.brain.west_marches.characters import Character, CharacterError, build
+from camosur.brain.west_marches.commands import TEXT
 from camosur.brain.west_marches.srd import SRD_DIR, Srd
 from camosur.brain.west_marches.store import campaign_store
 
@@ -30,7 +32,7 @@ def hired(name="Bram", handle="ada", class_="Fighter"):
 
 
 def proposed(*party):
-    exp = expedition.propose("0001", party[0], "find the tower", [])
+    exp = expedition.propose("0001", party[0], "find the tower", [], policy=TEXT)
     for handle in party[1:]:
         exp = expedition.join(exp, handle, [])
     return exp
@@ -155,7 +157,15 @@ def hired_away(store, party=("ada",), **changes):
 
 
 def at_table(store, exp, *speakers):
-    return table.load(store, CAMPAIGN, exp, Random(1), NOW, frozenset(speakers))
+    return table.load(
+        campaign_store(store),
+        CAMPAIGN,
+        exp,
+        Random(1),
+        NOW,
+        frozenset(speakers),
+        policy=TEXT,
+    )
 
 
 def stored_hireling(store, exp):
@@ -183,7 +193,7 @@ def test_a_hireling_acts_only_when_its_hirer_speaks(store):
 def test_save_writes_the_hireling_into_the_expedition_and_not_as_a_pc(store):
     t = at_table(store, hired_away(store), "ada")
     hurt = replace(t.pcs["hire:1"], hp=1)
-    assert table.save(store, replace(t, pcs={**t.pcs, "hire:1": hurt}))
+    assert table.save(campaign_store(store), replace(t, pcs={**t.pcs, "hire:1": hurt}))
     assert stored_hireling(store, t.expedition).hp == 1
     assert list(campaign_store(store).campaign_pcs(CAMPAIGN)) == ["ada"]
     assert campaign_store(store).expedition(CAMPAIGN, t.expedition.id).party == ("ada",)
@@ -193,10 +203,10 @@ def test_bring_home_pays_a_hireling_half_a_share_of_coin_and_no_xp(store):
     exp = hired_away(store)
     exp = replace(exp, target=(1, 0), done=True, xp=100)
     gs = campaign_store(store)
-    assert gs.save_expedition(CAMPAIGN, exp, {})
+    assert campaigns.save_expedition(gs, CAMPAIGN, exp, {})
     before = Character.from_item(gs.pc(CAMPAIGN, "ada"))
 
-    assert table.bring_home(store, CAMPAIGN, exp, NOW)
+    assert table.bring_home(campaign_store(store), CAMPAIGN, exp, NOW, policy=TEXT)
 
     after = Character.from_item(gs.pc(CAMPAIGN, "ada"))
     assert after.xp - before.xp == (100 + 200) * 2 // 3
@@ -210,10 +220,10 @@ def test_bring_home_pays_a_hireling_half_a_share_of_coin_and_no_xp(store):
 def test_a_hireling_alone_completes_no_contract(store):
     exp = replace(hired_away(store), target=(1, 0), done=True, xp=100)
     gs = campaign_store(store)
-    assert gs.save_expedition(CAMPAIGN, exp, {})
+    assert campaigns.save_expedition(gs, CAMPAIGN, exp, {})
     kill(store, "ada")
 
-    assert table.bring_home(store, CAMPAIGN, exp, NOW)
+    assert table.bring_home(campaign_store(store), CAMPAIGN, exp, NOW, policy=TEXT)
 
     saved = gs.expedition(CAMPAIGN, exp.id)
     assert (saved.done, saved.xp) == (False, 100)

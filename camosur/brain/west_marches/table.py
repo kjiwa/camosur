@@ -4,12 +4,12 @@ from dataclasses import dataclass, field, replace
 from functools import cache
 from random import Random
 
-from camosur.brain.store import Store
-from camosur.brain.west_marches import expedition, journal, loot, town
+from camosur.brain.west_marches import campaigns, expedition, journal, loot, town
 from camosur.brain.west_marches.characters import DEAD, Character
 from camosur.brain.west_marches.expedition import Expedition
+from camosur.brain.west_marches.repository import Repository
 from camosur.brain.west_marches.srd import SRD_DIR, Srd
-from camosur.brain.west_marches.store import CampaignStore, campaign_store
+from camosur.brain.west_marches.text import TextPolicy
 
 
 @cache
@@ -20,9 +20,10 @@ def srd() -> Srd:
 @dataclass(frozen=True)
 class Table:
     """One GM turn's state. `pcs` holds the players and then the hirelings, `actors`
-    the handles whose lines are being answered and their hirelings, `touched` the hexes to write back, `ending` set when the party should go home.
-    `acted` tallies what each actor and foe has spent this turn and `hirelings_turn` is
-    set while the round's end plays them; neither is stored."""
+    the handles whose lines are being answered and their hirelings, `touched` the hexes
+    to write back, `ending` set when the party should go home, `policy` the host's rules
+    for a player's words. `acted` tallies what each actor and foe has spent this turn and
+    `hirelings_turn` is set while the round's end plays them; neither is stored."""
 
     campaign: str
     seed: int
@@ -32,6 +33,7 @@ class Table:
     pcs: dict[str, Character]
     hexes: dict[tuple, dict]
     actors: frozenset[str]
+    policy: TextPolicy
     touched: frozenset[tuple] = frozenset()
     ending: bool = False
     moved: bool = False
@@ -41,30 +43,32 @@ class Table:
 
 
 def load(
-    store: Store,
+    repo: Repository,
     campaign: str,
     exp: Expedition,
     rng: Random,
     now: float,
     actors: frozenset[str],
+    *,
+    policy: TextPolicy,
 ) -> Table:
-    gs = campaign_store(store)
     return Table(
         campaign=campaign,
-        seed=gs.campaign(campaign)["seed"],
+        seed=repo.campaign(campaign)["seed"],
         rng=rng,
         now=now,
         expedition=exp,
-        pcs=_party(store, campaign, exp),
-        hexes=gs.hexes(campaign),
+        pcs=_party(repo, campaign, exp),
+        hexes=repo.hexes(campaign),
         actors=actors | expedition.hirelings_of(exp, actors),
+        policy=policy,
     )
 
 
-def _party(store: Store, campaign: str, exp: Expedition) -> dict[str, Character]:
+def _party(repo: Repository, campaign: str, exp: Expedition) -> dict[str, Character]:
     players = {
         handle: item
-        for handle, item in campaign_store(store).campaign_pcs(campaign).items()
+        for handle, item in repo.campaign_pcs(campaign).items()
         if handle in exp.party
     }
     return {
@@ -74,23 +78,22 @@ def _party(store: Store, campaign: str, exp: Expedition) -> dict[str, Character]
 
 
 def _write(
-    gs: CampaignStore, campaign: str, exp: Expedition, pcs: dict[str, Character]
+    repo: Repository, campaign: str, exp: Expedition, pcs: dict[str, Character]
 ) -> bool:
     """Saves the players as PCs and the hirelings inside the expedition."""
     exp = expedition.with_sheets(exp, pcs)
     players = {h: c for h, c in pcs.items() if h not in exp.hirelings}
-    return gs.save_expedition(campaign, exp, players)
+    return campaigns.save_expedition(repo, campaign, exp, players)
 
 
-def save(store: Store, table: Table) -> bool:
+def save(repo: Repository, table: Table) -> bool:
     """Writes the expedition, its party and the touched hexes together; False, writing
     nothing, when the expedition can no longer be saved."""
-    gs = campaign_store(store)
-    with store.transaction():
-        if not _write(gs, table.campaign, table.expedition, table.pcs):
+    with repo.transaction():
+        if not _write(repo, table.campaign, table.expedition, table.pcs):
             return False
         for q, r in table.touched:
-            gs.put_hex(table.campaign, q, r, table.hexes[(q, r)])
+            repo.put_hex(table.campaign, q, r, table.hexes[(q, r)])
     return True
 
 
@@ -102,21 +105,24 @@ def stamp(table: Table) -> Table:
     )
 
 
-def settle(store: Store, table: Table, author: str) -> bool:
+def settle(repo: Repository, table: Table, author: str) -> bool:
     """`save`, then the party goes home when the turn ended the expedition."""
-    if not save(store, table):
+    if not save(repo, table):
         return False
     if table.ending:
         ended = expedition.with_sheets(table.expedition, table.pcs)
-        bring_home(store, table.campaign, ended, table.now, author=author)
+        bring_home(
+            repo, table.campaign, ended, table.now, author=author, policy=table.policy
+        )
     return True
 
 
-def contracts(store: Store, campaign: str) -> list[town.Contract]:
+def contracts(repo: Repository, campaign: str) -> list[town.Contract]:
     """The contracts on the board: sites not cleared and not an open expedition's target."""
-    gs = campaign_store(store)
-    seed = gs.campaign(campaign)["seed"]
-    return town.board(seed, gs.hexes(campaign), gs.open_targets(campaign))
+    seed = repo.campaign(campaign)["seed"]
+    return town.board(
+        seed, repo.hexes(campaign), campaigns.open_targets(repo, campaign)
+    )
 
 
 def _returned(exp: Expedition, pcs: dict[str, Character]) -> tuple:
@@ -132,17 +138,24 @@ def _returned(exp: Expedition, pcs: dict[str, Character]) -> tuple:
 
 
 def bring_home(
-    store: Store, campaign: str, exp: Expedition, now: float, author: str = "GM"
+    repo: Repository,
+    campaign: str,
+    exp: Expedition,
+    now: float,
+    author: str = "GM",
+    *,
+    policy: TextPolicy,
 ) -> bool:
     """Ends the active expedition: the party returns to town with its share of the xp, and
     of the bounty when its contract is done, and the journal gets a code-only summary.
     False when the expedition changed first."""
-    gs = campaign_store(store)
     ended = expedition.end(exp, now)
-    ended, back = _returned(ended, _party(store, campaign, ended))
-    entry = journal.entry(author, expedition.summary(srd(), ended), ended.id)
-    with store.transaction():
-        if not _write(gs, campaign, ended, back):
+    ended, back = _returned(ended, _party(repo, campaign, ended))
+    entry = journal.entry(
+        author, expedition.summary(srd(), ended), ended.id, policy=policy
+    )
+    with repo.transaction():
+        if not _write(repo, campaign, ended, back):
             return False
-        gs.add_journal(campaign, now, entry)
+        repo.add_journal(campaign, now, entry)
     return True

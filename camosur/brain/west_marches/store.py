@@ -2,15 +2,13 @@
 
 import re
 import uuid
-from collections.abc import Mapping
 from dataclasses import replace
 
 from camosur.brain.store import Store
 from camosur.brain.store.base import Base
 from camosur.brain.store.common import strip
 from camosur.brain.transport import fold as casefold
-from camosur.brain.west_marches.characters import Character
-from camosur.brain.west_marches.expedition import ACTIVE, DONE, Expedition
+from camosur.brain.west_marches.expedition import DONE, Expedition
 from camosur.shared.keys import chan_pk, iso, person_pk, split_id
 
 CAMPAIGN_PREFIX = "CAMPAIGN#"
@@ -142,56 +140,8 @@ class CampaignStore(Base):
             for item in items
         }
 
-    def open_targets(self, campaign: str) -> set[tuple]:
-        """The target hexes of the proposed and active expeditions."""
-        return {
-            e.target
-            for e in self.expeditions(campaign).values()
-            if e.status != DONE and e.target is not None
-        }
-
-    def open_expedition(self, campaign: str, handle: str) -> Expedition | None:
-        """The handle's proposed or active expedition."""
-        return next(
-            (
-                e
-                for e in self.expeditions(campaign).values()
-                if e.status != DONE and handle in e.party
-            ),
-            None,
-        )
-
-    def create_expedition(self, campaign: str, exp: Expedition) -> Expedition:
-        """Writes the expedition under the campaign's next id and returns it with that id."""
-        with self.db.transaction():
-            ids = self.expeditions(campaign)
-            numbered = replace(exp, id=f"{max(map(int, ids), default=0) + 1:04d}")
-            self.db.put(
-                campaign_pk(campaign),
-                f"{EXPEDITION_PREFIX}{numbered.id}",
-                numbered.item(),
-            )
-        return numbered
-
-    def save_expedition(
-        self, campaign: str, exp: Expedition, pcs: Mapping[str, Character]
-    ) -> bool:
-        """Writes the expedition and its PCs together; False, writing nothing, when it
-        would be a second active expedition or seat a handle in two open ones."""
-        with self.db.transaction():
-            others = [e for e in self.expeditions(campaign).values() if e.id != exp.id]
-            if exp.status == ACTIVE and any(e.status == ACTIVE for e in others):
-                return False
-            if exp.status != DONE and any(
-                e.status != DONE and set(e.party) & set(exp.party) for e in others
-            ):
-                return False
-            self.db.put(
-                campaign_pk(campaign), f"{EXPEDITION_PREFIX}{exp.id}", exp.item()
-            )
-            for handle, character in pcs.items():
-                self.put_pc(campaign, handle, character.item())
-        return True
+    def put_expedition(self, campaign: str, exp: Expedition) -> None:
+        self.db.put(campaign_pk(campaign), f"{EXPEDITION_PREFIX}{exp.id}", exp.item())
 
     def hexes(self, campaign: str) -> dict[tuple, dict]:
         """The discovered hexes keyed by (q, r)."""

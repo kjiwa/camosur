@@ -6,6 +6,7 @@ from contextlib import contextmanager
 
 from camosur.brain.commands.registry import CommandError, Context
 from camosur.brain.memory import contains_identifier
+from camosur.brain.west_marches import campaigns
 from camosur.brain.west_marches.characters import Character
 from camosur.brain.west_marches.commands import typed_as, usage
 from camosur.brain.west_marches.expedition import Expedition
@@ -90,4 +91,4 @@ def bot_nick(ctx: Context) -> str:
 
 def my_expedition(ctx: Context, campaign: str) -> Expedition | None:
     """The sender's proposed or active expedition."""
-    return campaign_store(ctx.store).open_expedition(campaign, ctx.sender)
+    return campaigns.open_expedition(campaign_store(ctx.store), campaign, ctx.sender)

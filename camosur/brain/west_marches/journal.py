@@ -3,7 +3,7 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from camosur.brain.memory import contains_identifier
+from camosur.brain.west_marches.text import TextPolicy
 
 MAX_CHARS = 300
 
@@ -17,6 +17,8 @@ def entry(
     text: str,
     expedition: str | None,
     author_handle: str = "",
+    *,
+    policy: TextPolicy,
 ) -> dict:
     if not text.strip():
         raise JournalError("journal text is empty")
@@ -24,7 +26,7 @@ def entry(
         raise JournalError(f"journal text is over {MAX_CHARS} characters")
     if not all(" " <= c <= "~" for c in text):
         raise JournalError("journal text must be printable ASCII")
-    if contains_identifier(text):
+    if policy.names_someone(text):
         raise JournalError("journal text carries a personal identifier")
     item = {"author": author, "text": text, "expedition": expedition}
     if author_handle:

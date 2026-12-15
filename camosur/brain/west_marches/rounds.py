@@ -12,12 +12,27 @@ nothing.
 
 from dataclasses import replace
 from random import Random
+from typing import NamedTuple
 
-from camosur.brain.west_marches import rules, tools, typed
+from camosur.brain.west_marches import rules, tools
 from camosur.brain.west_marches.characters import ALIVE, DYING, STABLE, Character
 from camosur.brain.west_marches.table import Table, srd
 from camosur.brain.west_marches.tools import BONUSED, TURN, Call
-from camosur.brain.west_marches.typed import Act
+
+
+class Act(NamedTuple):
+    tool: str
+    args: dict
+
+
+def weapons(character: Character) -> list[str]:
+    """The weapons carried, the class's own first."""
+    return [name for name in character.gear if name in srd().equipment["weapons"]]
+
+
+def hit_dice_to_spend(character: Character) -> int:
+    return int(character.hp < character.hp_max)
+
 
 # SRD 5.1, Sneak Attack: "The attack must use a finesse or a ranged weapon."
 SNEAK_PROPERTY, SNEAK_KIND = "finesse", "ranged"
@@ -255,7 +270,7 @@ def _hirelings_act(board: Table) -> Played:
         board = replace(board, actors=board.actors | {key})
         board, made = _heal(board, key, character)
         if not made:
-            board, made = _attack(board, key, typed.weapons(character)[0], None)
+            board, made = _attack(board, key, weapons(character)[0], None)
         calls += made
     return board, calls
 
@@ -342,7 +357,7 @@ def _rest(board: Table, handle: str, act: Act) -> Played:
 def _hireling_rest(act: Act, key: str, character: Character) -> dict:
     if act.tool == "long_rest":
         return {"pc": key}
-    return {"pc": key, "hit_dice": typed.hit_dice_to_spend(character)}
+    return {"pc": key, "hit_dice": hit_dice_to_spend(character)}
 
 
 def _perform(board: Table, handle: str, act: Act) -> Played:

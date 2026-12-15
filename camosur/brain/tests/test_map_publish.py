@@ -3,6 +3,7 @@ import pytest
 from camosur.brain.app import ignore
 from camosur.brain.config import Config
 from camosur.brain.tests.west_marches_support import discover_hex
+from camosur.brain.west_marches import campaigns
 from camosur.runner.maps import map_publisher
 
 
@@ -173,7 +174,7 @@ def test_worker_publishes_map_only_when_public_state_changes(db):
         started=1_700_000_000.0,
         hex=(1, 0),
     )
-    gs.save_expedition("west", exp, {})
+    campaigns.save_expedition(gs, "west", exp, {})
     publish_all(app, state)
     assert len(published) == 3
     assert "Party at 1,0: forest (ruins)" in published[2][2]

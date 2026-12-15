@@ -148,7 +148,7 @@ def _results(exp: Expedition | None) -> tuple:
 
 def _board(store: Store, campaign: str) -> tuple:
     offers = []
-    for contract in table.contracts(store, campaign):
+    for contract in table.contracts(campaign_store(store), campaign):
         paid = town.bounty(srd(), contract.hex)
         offers.append(page.Offer(contract.site, contract.bearing, paid.xp, paid.cp))
     return tuple(offers)

@@ -37,8 +37,8 @@ from camosur.brain.west_marches import (
     rounds,
     table,
     tools,
-    typed,
 )
+from camosur.brain.west_marches.commands import TEXT
 
 OFFERED = ("all", "none")  # a game turn with free text, or one code played alone
 
@@ -56,7 +56,7 @@ class Setup:
     party: dict[str, dict]
     foes: tuple[str, ...]
     rng: int
-    done: tuple[typed.Act, ...] = ()
+    done: tuple[rounds.Act, ...] = ()
     offered: str = "all"
 
 
@@ -82,7 +82,7 @@ def setup(raw: dict) -> Setup:
         party=spec["party"],
         foes=tuple(spec.get("foes", ())),
         rng=spec["rng"],
-        done=tuple(typed.Act(d["tool"], d["args"]) for d in raw.get("done", ())),
+        done=tuple(rounds.Act(d["tool"], d["args"]) for d in raw.get("done", ())),
         offered=offered,
     )
 
@@ -122,6 +122,7 @@ def board(case: Case) -> table.Table:
         pcs=pcs,
         hexes=here,
         actors=speakers | expedition.hirelings_of(exp, speakers),
+        policy=TEXT,
     )
 
 

@@ -38,7 +38,7 @@ from camosur.brain.west_marches import (
     typed,
 )
 from camosur.brain.west_marches.characters import ALIVE
-from camosur.brain.west_marches.commands import DND_PREFIX
+from camosur.brain.west_marches.commands import DND_PREFIX, TEXT
 from camosur.brain.west_marches.expedition import Expedition
 from camosur.brain.west_marches.store import campaign_store
 from camosur.brain.west_marches.table import Table
@@ -299,7 +299,7 @@ class ByCode(NamedTuple):
         return frozenset(h.who.handle for h in self.free)
 
 
-def _travel(board: Table, handle: str, text: str) -> typed.Act | None:
+def _travel(board: Table, handle: str, text: str) -> rounds.Act | None:
     pc = board.pcs.get(handle)
     if pc is None or pc.status != ALIVE:
         return None
@@ -307,7 +307,7 @@ def _travel(board: Table, handle: str, text: str) -> typed.Act | None:
     return None if order is None else typed.travel(order)
 
 
-def _act(board: Table, line: Heard, offline: bool) -> typed.Act | None:
+def _act(board: Table, line: Heard, offline: bool) -> rounds.Act | None:
     """The act code plays for the line, None for free text. `WordsError` refuses it:
     a command whose words do not fit is the GM's to read, and offline there is none."""
     handle = line.who.handle
@@ -381,12 +381,13 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
         LOG.info("west_marches turn result=idle")
         return step
     at = table.load(
-        store,
+        gs,
         campaign,
         exp,
         session.app.rng,
         session.now,
         frozenset(h.who.handle for h in heard),
+        policy=TEXT,
     )
     offline = session.app.config.offline
     code = _resolve(at, heard, offline)
@@ -535,7 +536,7 @@ def specs_for(calls: tuple[Call, ...], free: bool) -> list[llm.ToolSpec]:
     if not free:
         return []
     spent = CODE_ROLLED | {c.name for c in calls if c.name == "move"}
-    return [s for s in tools.SPECS if s.name not in spent]
+    return [llm.ToolSpec(*s) for s in tools.SPECS if s.name not in spent]
 
 
 def _ask(session: Session, specs: list[llm.ToolSpec]) -> Ask:
@@ -556,7 +557,7 @@ def _ask(session: Session, specs: list[llm.ToolSpec]) -> Ask:
 
 def _settle(session: Session, played: Played) -> str:
     """Writes what the turn changed; "conflict" when the expedition could not be saved."""
-    saved = table.settle(session.store, played.table, session.nick)
+    saved = table.settle(campaign_store(session.store), played.table, session.nick)
     return "ok" if saved else "conflict"
 
 
@@ -570,12 +571,13 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
     if not campaign or speaking_route(session.app.config) is None:
         return step
     at = table.load(
-        store,
+        gs,
         campaign,
         exp,
         session.app.rng,
         session.now,
         frozenset(exp.party),
+        policy=TEXT,
     )
     if session.app.config.offline:
         return _close(session, at, exp.leader, step)
