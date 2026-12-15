@@ -19,7 +19,7 @@ def talked_over_room():
             say(-650, BOB, "yo"),
             say(-600, ADA, "earlier"),
             heard,
-            own(5, "haha"),
+            own(5, "haha", reply_to="ada"),
             say(12, ADA, "and then"),
         ],
         [turn(3, heard)],
@@ -67,8 +67,7 @@ def test_a_finding_also_carries_the_lines_that_followed_its_anchor():
 
 
 def test_the_same_channel_name_on_two_networks_stays_two_channels():
-    room = talked_over_room()
-    other = window(room.events, room.turns, channel="#lobby", network="libera")
+    other = window(talked_over_room().events, channel="#lobby", network="libera")
 
     doc = build([talked_over_room(), other])
 

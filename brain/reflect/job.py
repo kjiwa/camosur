@@ -95,7 +95,8 @@ def log(pk: str, events: int, detail: str) -> None:
 
 
 def counts(night: Night, revision: Revision) -> str:
-    revised = revision.people.values()
+    written = {speaker.person.nick for speaker in night.speakers}
+    revised = [r for nick, r in revision.people.items() if nick in written]
     room = " room=1" if revision.room_note else ""
     return (
         f"people={len(night.speakers)} "

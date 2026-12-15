@@ -2,12 +2,12 @@
 
 ## 0.16.0
 
-- Supervised networks: `supervised = true` under `[networks.<name>]` keeps camosur in a channel only while a member is logged in to one of that network's `owner_accounts`, which the key requires. When the last one leaves, quits or logs out, camosur parts and stays out; `channel list` and the status page show the channel as waiting for its owner, and an invite from an owner account brings it back. After a reconnect it joins each channel once to look. The relay logs `supervision action=part|join`.
+- Supervised networks: `supervised = true` under `[networks.<name>]` keeps camosur in a channel only while a member is logged in to one of that network's `owner_accounts`, which the key requires. When the last one leaves, quits or logs out, camosur parts and stays out; `channel list` and the status page show the channel as waiting for its owner, and an invite from an owner account brings it back. After a reconnect it joins each channel once to look. A waiting channel gets no periodic tick, so no opener is written for it. The relay logs `supervision action=part|join`.
 - IRC client: where the server lists `WHOX`, the `WHO` sent on joining asks for accounts, so the members already in a channel are known by account. An `ACCOUNT` change and an `INVITE` are reported to the session, and leaving a channel forgets the accounts seen only there.
 - Relay: an outbox line for a channel camosur is not in is dropped and logged, not sent.
 - Config: a channel name keeps its own leading `#`. `channels = ["##ada"]` and `ircs://host/##ada` used to join `#ada`.
 - Review: `talked_over` flags only a reply to the person who was mid-burst and not talking to camosur; a reply to someone else, or to a person addressing camosur, is not one. The judge is told that camosur speaks from a past of its own and shrugs off bot remarks in character.
-- Reflection: an owner command during the model call wins. A person forgotten, removed or re-noted while the night's notes were being written is left as the owner set them and picked up the next night.
+- Reflection: an owner command during the model call wins. A person forgotten, removed or re-noted while the night's notes were being written is left as the owner set them; that night's lines add nothing for them.
 - Config: `[owner] handle` is folded to lowercase, as owner commands fold it.
 - Breaking for code that stands in for `relay.store.Store`: the relay calls its new `put_waiting`.
 

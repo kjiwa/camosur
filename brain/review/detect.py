@@ -115,16 +115,6 @@ def _speaker(event: dict) -> str:
     return casefold(nick_of(event["source"]))
 
 
-def _answered(window: Window) -> dict[str, str]:
-    """Each reply's sort key with the speaker of the newest line its turn heard."""
-    speakers = {e["sk"]: _speaker(e) for e in window.events}
-    return {
-        reply["sk"]: speakers[turn["anchor_sk"]]
-        for turn, reply in _replies(window)
-        if turn["anchor_sk"] in speakers
-    }
-
-
 def _mid_burst(window: Window, before: dict, line: dict, after: dict) -> bool:
     """True when `line` fell inside the pause of a speaker who then carried on."""
     if before.get("self") or not line.get("self") or after.get("self"):
@@ -138,14 +128,13 @@ def _mid_burst(window: Window, before: dict, line: dict, after: dict) -> bool:
 def talked_over(window: Window) -> list[Hit]:
     """Replies to a speaker who was not talking to camosur, sent inside that speaker's
     pause. An answer to someone else that lands in the burst is ordinary crosstalk."""
-    answered = _answered(window)
     hits = []
     for before, line, after in zip(
         window.events, window.events[1:], window.events[2:], strict=False
     ):
         if (
             _mid_burst(window, before, line, after)
-            and answered.get(line["sk"]) == _speaker(before)
+            and casefold(line.get("reply_to", "")) == _speaker(before)
             and audience(before, window.events, window.nicks, window.rhythm).kind
             != SELF
         ):

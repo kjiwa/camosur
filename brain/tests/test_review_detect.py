@@ -73,23 +73,22 @@ def test_unheard_streak_ignores_a_second_line_past_the_thread_window():
 
 
 def test_talked_over_flags_a_line_between_two_lines_of_one_burst():
-    heard = say(0, ADA, "so then")
-    reply = own(5, "haha")
-    room = window([heard, reply, say(12, ADA, "and then the")], [turn(3, heard)])
+    reply = own(5, "haha", reply_to="Ada")
+    room = window([say(0, ADA, "so then"), reply, say(12, ADA, "and then the")])
 
     assert detect.talked_over(room) == [detect.Hit(TALKED_OVER, reply["sk"])]
 
 
 def test_talked_over_ignores_a_line_after_the_pause():
-    heard = say(0, ADA, "so then")
-    room = window([heard, own(30, "haha"), say(36, ADA, "and then")], [turn(25, heard)])
+    reply = own(30, "haha", reply_to="ada")
+    room = window([say(0, ADA, "so then"), reply, say(36, ADA, "and then")])
 
     assert detect.talked_over(room) == []
 
 
 def test_talked_over_ignores_a_line_the_speaker_did_not_continue_after():
-    heard = say(0, ADA, "so then")
-    room = window([heard, own(5, "haha"), say(12, BOB, "ha")], [turn(3, heard)])
+    reply = own(5, "haha", reply_to="ada")
+    room = window([say(0, ADA, "so then"), reply, say(12, BOB, "ha")])
 
     assert detect.talked_over(room) == []
 
@@ -97,33 +96,32 @@ def test_talked_over_ignores_a_line_the_speaker_did_not_continue_after():
 def test_talked_over_ignores_an_answer_to_a_burst_that_names_camosur():
     asked = say(0, ADA, "camosur what is your problem")
     again = say(6, ADA, "camosur say something or")
-    events = [asked, again, own(12, "what did I do?"), say(20, ADA, "you know what")]
-    room = window(events, [turn(3, asked, action="answer", addressed=1)])
+    reply = own(12, "what did I do?", reply_to="ada")
+    room = window([asked, again, reply, say(20, ADA, "you know what")])
 
     assert detect.talked_over(room) == []
 
 
 def test_talked_over_ignores_an_answer_to_someone_who_keeps_talking_to_camosur():
     asked = say(0, ADA, "camosur: irc or matrix?")
-    answer = own(30, "irc, it just works")
+    answer = own(30, "irc, it just works", reply_to="ada")
     more = say(60, ADA, "matrix is fine for work chat though")
-    late = own(68, "work chat is where it earns its keep")
+    late = own(68, "work chat is where it earns its keep", reply_to="ada")
     events = [asked, answer, more, late, say(76, ADA, "we bridge it to irc anyway")]
-    turns = [turn(20, asked, action="answer"), turn(62, more, action="answer")]
 
-    assert detect.talked_over(window(events, turns)) == []
+    assert detect.talked_over(window(events)) == []
 
 
 def test_talked_over_ignores_a_reply_to_someone_else_that_lands_in_a_burst():
     asked = say(0, BOB, "cheap drives are a gamble")
     burst = say(10, ADA, "saw a huge tv on sale today")
-    events = [asked, burst, own(15, "seen enough dead ones"), say(22, ADA, "so cheap")]
-    room = window(events, [turn(3, asked)])
+    reply = own(15, "seen enough dead ones", reply_to="bob")
+    room = window([asked, burst, reply, say(22, ADA, "so cheap")])
 
     assert detect.talked_over(room) == []
 
 
-def test_talked_over_ignores_a_line_with_no_stored_turn():
+def test_talked_over_ignores_a_line_that_replies_to_no_one():
     room = window([say(0, ADA, "so then"), own(5, "haha"), say(12, ADA, "and then")])
 
     assert detect.talked_over(room) == []

@@ -241,6 +241,19 @@ def test_channels_on_unconfigured_networks_are_not_ticked_or_chatty(app, db, cap
     assert open_session(app, PK, 60, 10).chattiness == 3
 
 
+def test_a_channel_waiting_for_its_owner_is_not_ticked(app, db, caplog):
+    tick(app)
+    db.put("NET#efnet", "WAITING", {"channels": ["#lobby"]})
+    tick(app)
+
+    assert [
+        line for line in logged(caplog).splitlines() if "tick channels=" in line
+    ] == [
+        "tick channels=1 busy=0 failed=0",
+        "tick channels=0 busy=0 failed=0",
+    ]
+
+
 def test_a_stored_one_off_window_lets_a_tick_arrive_outside_the_weekly_ones(
     app, db, clock, store
 ):
