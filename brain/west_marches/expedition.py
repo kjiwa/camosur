@@ -44,6 +44,7 @@ class Expedition:
     departed: dict = field(default_factory=dict)  # kept for `forget` to find the names
     camped: tuple = ()  # who has had a long rest on this expedition
     last_turn: float | None = None
+    paused: bool = False  # the budget closed the table; ends at the next party turn
 
     def item(self) -> dict:
         data = asdict(self)
@@ -216,7 +217,12 @@ def idle_text(seconds: int) -> str:
 
 
 def timed_out(exp: Expedition, now: float, idle_s: int) -> bool:
-    return exp.status == ACTIVE and now - idle_since(exp) >= idle_s
+    return exp.status == ACTIVE and not exp.paused and now - idle_since(exp) >= idle_s
+
+
+def pause(exp: Expedition) -> Expedition:
+    """An active expedition marked as waiting out a closed budget; others as they are."""
+    return replace(exp, paused=True) if exp.status == ACTIVE else exp
 
 
 def add_xp(exp: Expedition, amount: int) -> Expedition:

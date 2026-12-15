@@ -178,6 +178,11 @@ def _mark_hard(store: Store, now: datetime, amount: float, budget: Budget) -> No
     _set_hard_until(store, until.isoformat())
 
 
+def resume(store: Store) -> None:
+    """Lifts the hard marker; the next reservation marks it again if a cap is still spent."""
+    store.update_budget_state({}, remove=("hard_until",))
+
+
 def _set_hard_until(store: Store, until: str) -> None:
     store.update_budget_state({"hard_until": until})
 

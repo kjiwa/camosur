@@ -32,6 +32,14 @@ def test_load_reads_the_campaign_party_and_hexes(store):
     assert not t.ending
 
 
+def test_stamp_marks_the_turn_and_clears_a_pause(store):
+    t = loaded(store)
+    paused = replace(t, expedition=expedition.pause(t.expedition))
+    assert paused.expedition.paused
+    stamped = table.stamp(paused).expedition
+    assert (stamped.last_turn, stamped.paused) == (NOW, False)
+
+
 def test_load_leaves_out_pcs_that_are_not_in_the_party(store):
     open_campaign(store)
     exp = away(store, NOW, party=("ada",))

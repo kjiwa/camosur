@@ -132,6 +132,31 @@ def test_an_expedition_stored_by_0_14_loads():
     assert expedition.idle_since(loaded) == NOW
 
 
+def test_an_expedition_stored_before_pausing_loads_as_not_paused():
+    exp, _ = active("ada")
+    item = exp.item()
+    del item["paused"]
+    assert not expedition.Expedition.from_item(item).paused
+
+
+def test_pause_marks_only_an_active_expedition_and_round_trips():
+    exp, _ = active("ada")
+    paused = expedition.pause(exp)
+    assert paused.paused
+    assert expedition.Expedition.from_item(paused.item()) == paused
+    assert expedition.pause(proposed("ada")) == proposed("ada")
+    done = expedition.end(exp, NOW)
+    assert expedition.pause(done) == done
+
+
+def test_a_paused_expedition_never_times_out():
+    exp, _ = active("ada")
+    paused = expedition.pause(exp)
+    idle = expedition.DEFAULT_IDLE_S
+    assert expedition.timed_out(exp, NOW + idle, idle)
+    assert not expedition.timed_out(paused, NOW + 99 * HOUR, idle)
+
+
 def test_log_is_capped_at_sixty_keeping_the_newest():
     exp = proposed("ada")
     for n in range(65):

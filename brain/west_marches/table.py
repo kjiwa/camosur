@@ -95,8 +95,11 @@ def save(store: Store, table: Table) -> bool:
 
 
 def stamp(table: Table) -> Table:
-    """The table with its expedition marked as having had a party turn now."""
-    return replace(table, expedition=replace(table.expedition, last_turn=table.now))
+    """The table with its expedition marked as having had a party turn now, unpaused."""
+    return replace(
+        table,
+        expedition=replace(table.expedition, last_turn=table.now, paused=False),
+    )
 
 
 def settle(store: Store, table: Table, author: str) -> bool:

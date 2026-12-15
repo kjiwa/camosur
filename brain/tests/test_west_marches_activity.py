@@ -25,10 +25,13 @@ from brain.tests.test_west_marches_turn import (
     BOB,
     CAROL,
     PARTY,
+    sent,
     start,
+    turn,
     west_marches_app,
 )
 from brain.tests.west_marches_support import (
+    CAMPAIGN,
     SRD,
     ScriptedBedrock,
     away,
@@ -300,6 +303,62 @@ def test_tick_in_hard_spend_posts_one_camp_line_a_day_and_marks_answered(
     WEST_MARCHES.tick(held(west_marches_app))
     assert [i["text"] for i in outbox(db)].count(west_marches_app.persona.camp[0]) == 1
     assert west_marches_app.store.pk_state(PK)["answered"] > last["sk"]
+
+
+def stored(app, exp):
+    return campaign_store(app.store).expedition(CAMPAIGN, exp.id)
+
+
+def test_a_turn_the_budget_stops_leaves_the_expedition_paused(
+    west_marches_app, here, feed, clock, db
+):
+    exp = start(west_marches_app, clock)
+    west_marches_app.store.update_budget_state({"hard_until": "2026-12-01"})
+    llm.use(ScriptedBedrock())
+    feed.line(PK, ALICE, "!dnd I open the door")
+    WEST_MARCHES.tick(held(west_marches_app))
+    assert west_marches_app.persona.camp[0] in sent(db)
+    assert stored(west_marches_app, exp).paused
+
+
+def test_an_expedition_never_times_out_while_or_after_the_budget_closed_the_table_until_its_next_turn(
+    west_marches_app, here, feed, clock, db
+):
+    exp = start(west_marches_app, clock)
+    west_marches_app.store.update_budget_state({"hard_until": "2026-11-21"})
+    WEST_MARCHES.tick(held(west_marches_app))
+    assert stored(west_marches_app, exp).paused
+    west_marches_app.store.release_lock(PK, "test")
+
+    clock.now += 99 * HOUR
+    WEST_MARCHES.tick(held(west_marches_app))
+    waiting = stored(west_marches_app, exp)
+    assert (waiting.status, waiting.paused) == (expedition.ACTIVE, True)
+    assert not any("without a turn" in text for text in sent(db))
+    west_marches_app.store.release_lock(PK, "test")
+
+    turn(
+        west_marches_app,
+        feed,
+        ScriptedBedrock(says("You rest a while.")),
+        (ALICE, "!dnd short rest"),
+    )
+    west_marches_app.store.release_lock(PK, "test")
+    resumed = stored(west_marches_app, exp)
+    assert (resumed.paused, resumed.last_turn) == (False, clock.now)
+
+    clock.now += 3 * HOUR
+    WEST_MARCHES.tick(held(west_marches_app))
+    assert stored(west_marches_app, exp).status == expedition.DONE
+    assert any("without a turn" in text for text in sent(db))
+
+
+def test_a_tick_with_the_budget_open_does_not_pause_an_expedition(
+    west_marches_app, here, clock
+):
+    exp = start(west_marches_app, clock)
+    WEST_MARCHES.tick(held(west_marches_app))
+    assert not stored(west_marches_app, exp).paused
 
 
 def test_tick_ends_a_timed_out_expedition_and_brings_the_party_home(app, here, clock):

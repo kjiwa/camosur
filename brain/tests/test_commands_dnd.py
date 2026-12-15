@@ -446,6 +446,51 @@ def test_end_brings_the_party_home_by_any_member(store):
     ]
 
 
+def pause(store):
+    gs = campaign_store(store)
+    exp = gs.expedition(CAMPAIGN, "0001")
+    assert gs.save_expedition(CAMPAIGN, expedition.pause(exp), {})
+    assert gs.expedition(CAMPAIGN, "0001").paused
+
+
+def test_a_member_can_leave_a_paused_expedition(store):
+    started(store, "ada", "bob")
+    pause(store)
+    assert as_(store, "ada", "expedition leave") == [
+        "Ada left expedition 0001 and is back in town with no xp from it"
+    ]
+    exp = campaign_store(store).expedition(CAMPAIGN, "0001")
+    assert (exp.status, exp.party) == (expedition.ACTIVE, ("bob",))
+
+
+def test_a_member_can_end_a_paused_expedition(store):
+    started(store, "ada", "bob")
+    pause(store)
+    assert as_(store, "bob", "expedition end")[0] == (
+        "expedition 0001 ended; the party is back in town"
+    )
+    assert campaign_store(store).expedition(CAMPAIGN, "0001").status == expedition.DONE
+    assert sheet(store, "ada").expedition is None
+
+
+def test_the_owner_can_end_a_paused_expedition(store):
+    started(store, "ada", "bob")
+    pause(store)
+    assert run_dnd(store, CONFIG, LOCAL, "expedition end").lines[0] == (
+        "expedition 0001 ended; the party is back in town"
+    )
+    assert campaign_store(store).expedition(CAMPAIGN, "0001").status == expedition.DONE
+
+
+def test_status_says_a_paused_expedition_is_paused(store):
+    started(store, "ada", "bob")
+    pause(store)
+    assert as_(store, "bob", "status")[1] == (
+        "Bob: level 1 Human Fighter, hp 12/12, 0 xp, "
+        "on expedition 1 (find the tower), paused."
+    )
+
+
 def test_end_refuses_an_expedition_that_has_not_started(store):
     party(store, "ada")
     assert as_(store, "ada", "expedition end") == [
