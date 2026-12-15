@@ -1,12 +1,21 @@
 """Loads a starter camosur.toml and imports every module of the installed wheel."""
 
 import importlib
+import importlib.metadata
 import pkgutil
 import sys
 
-PACKAGES = ("brain", "camosur", "relay", "runner", "shared")
+PACKAGES = ("camosur",)
 # AWS code by purpose; the openai extra installs no boto3.
-NEEDS_BOTO = ("brain.bedrock_proxy", "brain.evals")
+NEEDS_BOTO = ("camosur.brain.bedrock_proxy", "camosur.brain.evals")
+
+
+def top_level_names() -> set[str]:
+    return {
+        name
+        for name, owners in importlib.metadata.packages_distributions().items()
+        if "camosur" in owners
+    }
 
 
 def module_names():
@@ -22,7 +31,13 @@ def checked(name: str) -> bool:
 
 
 def main(config: str) -> None:
-    from runner.config import Options, Probes, load
+    from camosur.runner.config import Options, Probes, load
+
+    names = top_level_names()
+    if names != {"camosur"}:
+        sys.exit(
+            f"the wheel installs top-level packages {sorted(names)}, not only camosur"
+        )
 
     load(config, Options(probes=Probes(env={"OPENAI_API_KEY": "unused"})))
     for name in filter(checked, module_names()):

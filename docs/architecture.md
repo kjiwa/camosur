@@ -1,6 +1,6 @@
 # Architecture
 
-`relay/` and `brain/` do not import each other; they communicate only through the shared SQLite `items` table (`shared/sqlite.py`, `shared/keys.py`, `shared/events.py`) and an in-process `asyncio.Event` wake signal when run together.
+`camosur/relay/` and `camosur/brain/` do not import each other; they communicate only through the shared SQLite `items` table (`camosur/shared/sqlite.py`, `camosur/shared/keys.py`, `camosur/shared/events.py`) and an in-process `asyncio.Event` wake signal when run together.
 
 ## System and process topology
 
@@ -33,7 +33,7 @@ flowchart LR
   ProxyLambda --> Bedrock
   Brain -.->|"aws.converse_function unset"| LocalLLM
   Brain -->|"sections JSON, map HTML/SVG (on change), review pages"| Out
-  Out -.->|"directory: runner/web.py on [pages] listen"| Browser["Owner's browser"]
+  Out -.->|"directory: camosur/runner/web.py on [pages] listen"| Browser["Owner's browser"]
   Out --> StatusLambda
   StatusLambda --> CloudFront
   Out -->|"OAC /map/*"| CloudFront
@@ -47,20 +47,20 @@ Inbound IRC traffic is classified at the relay (`CTCP`, `!botlist`/`!rollcall`, 
 
 ```mermaid
 flowchart TD
-  Inbound["Inbound IRC Line"] --> RelaySession["relay/session.py"]
+  Inbound["Inbound IRC Line"] --> RelaySession["camosur/relay/session.py"]
   RelaySession -->|"CTCP request"| CTCP["camosur/irc/ctcp.py -> rate-limited NOTICE + NET#/CTCP# item"]
-  RelaySession -->|"!botlist or !rollcall"| Botlist["relay/botlist.py (reads SELF/COMMANDS) -> rate-limited NOTICE"]
+  RelaySession -->|"!botlist or !rollcall"| Botlist["camosur/relay/botlist.py (reads SELF/COMMANDS) -> rate-limited NOTICE"]
   RelaySession -->|"Channel or DM"| EventStore["Write CHAN# or PRIV# EV# row + wake signal / 2s poll"]
 
-  EventStore --> Feed["brain/worker.py + brain/feed.py (burst hold on chat; immediate on DMs and command-only batches)"]
-  Feed --> Serve["brain/turn/serve.py (acquire per-pk lock)"]
+  EventStore --> Feed["camosur/brain/worker.py + camosur/brain/feed.py (burst hold on chat; immediate on DMs and command-only batches)"]
+  Feed --> Serve["camosur/brain/turn/serve.py (acquire per-pk lock)"]
 
-  Serve -->|"PRIV# (DM)"| OwnerTurn["brain/turn/owner.py (via TransportProfile)"]
+  Serve -->|"PRIV# (DM)"| OwnerTurn["camosur/brain/turn/owner.py (via TransportProfile)"]
   OwnerTurn -->|"Unowned + claim &lt;code&gt;"| Claim["Bootstrap owner_handle and owner_accounts/owner_masks"]
   OwnerTurn -->|"Owner mask/account"| OwnerCmd["Owner command -> OUTBOX reply"]
   OwnerTurn -->|"Non-owner DM"| IgnoreDM["Mark answered and ignore"]
 
-  Serve -->|"CHAN# (Channel)"| Dispatch["dispatch() in brain/turn/serve.py"]
+  Serve -->|"CHAN# (Channel)"| Dispatch["dispatch() in camosur/brain/turn/serve.py"]
   Dispatch --> Help["1. HELP (!help)"]
   Help -->|"unclaimed"| WestMarches["2. WEST_MARCHES (!dnd, via CampaignStore)"]
   WestMarches -->|"unclaimed"| Slap["3. SLAP (!slap, durable outbox pacing)"]
@@ -79,7 +79,7 @@ flowchart TD
 
 ## Configuration and deployment
 
-One loader (`runner/config.py`, keys and types in `runner/schema.py`) reads a `.toml` or `.json` file, or CLI URLs, into `RelayConfig` and `BrainConfig`. In production Terraform renders the file and it is synced atomically on the instance.
+One loader (`camosur/runner/config.py`, keys and types in `camosur/runner/schema.py`) reads a `.toml` or `.json` file, or CLI URLs, into `RelayConfig` and `BrainConfig`. In production Terraform renders the file and it is synced atomically on the instance.
 
 ```mermaid
 flowchart TD
@@ -95,8 +95,8 @@ flowchart TD
 
   subgraph Local["Local (camosur run)"]
     Inputs["camosur run [url...] or camosur.toml + persona.toml"]
-    Detect["brain/detect.py (Anthropic -> OpenAI -> Ollama -> AWS Bedrock -> offline)"]
-    Inputs --> InMem["runner/config.py: RelayConfig and BrainConfig"]
+    Detect["camosur/brain/detect.py (Anthropic -> OpenAI -> Ollama -> AWS Bedrock -> offline)"]
+    Inputs --> InMem["camosur/runner/config.py: RelayConfig and BrainConfig"]
     Detect --> InMem
     InMem --> SingleProc["Single-process runner on local SQLite"]
   end

@@ -3,8 +3,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from camosur.shared.sqlite import Db
 from scripts import transcript
-from shared.sqlite import Db
 
 LA = ZoneInfo("America/Los_Angeles")
 
