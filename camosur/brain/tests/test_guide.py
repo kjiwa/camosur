@@ -6,14 +6,15 @@ import pytest
 
 import camosur.brain.commands  # noqa: F401 - populates command registry
 from camosur.brain.commands import run
-from camosur.brain.tests.commands_support import CONFIG, ask
 from camosur.brain.tests.west_marches_support import (
     CAMPAIGN,
     SRD,
+    ask,
     away,
     hire,
     open_campaign,
 )
+from camosur.brain.tests.west_marches_support import GAME_CONFIG as CONFIG
 from camosur.brain.west_marches import expedition, guide, hexmap, sites, tools
 from camosur.brain.west_marches.characters import Character, build
 from camosur.brain.west_marches.commands import run_dnd
@@ -145,8 +146,7 @@ def test_expedition_start_post_names_the_hirelings(store):
 def test_owner_dm_campaign_create_queues_paced_channel_announcement():
     from camosur.brain.app import build
     from camosur.brain.store import Store
-    from camosur.brain.tests.conftest import Clock
-    from camosur.brain.tests.test_handler import FakeBedrock, Feed, deliver, outbox
+    from camosur.brain.testing import Clock, FakeBedrock, Feed, deliver, outbox
     from camosur.shared.sqlite import Db
 
     db = Db()
@@ -178,8 +178,7 @@ def test_chat_prompt_includes_table_note_when_campaign_is_idle_and_omits_when_ac
     from camosur.brain.app import build
     from camosur.brain.chat.reply import Brief, build_prompt
     from camosur.brain.store import Store
-    from camosur.brain.tests.conftest import Clock
-    from camosur.brain.tests.test_handler import FakeBedrock
+    from camosur.brain.testing import Clock, FakeBedrock
     from camosur.brain.turn.reply import Scene
     from camosur.brain.turn.session import open_session
     from camosur.shared.keys import chan_pk

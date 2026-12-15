@@ -11,7 +11,7 @@ from camosur.brain.chat.activity import CHAT
 from camosur.brain.config import Budget, Config, NetworkConfig, Route
 from camosur.brain.reflect import job, model, prompts, write
 from camosur.brain.reflect import revise as revising
-from camosur.brain.tests.conftest import logged
+from camosur.brain.testing import logged
 from camosur.shared.keys import event_sk
 
 PK = "CHAN#efnet##lobby"

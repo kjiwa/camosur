@@ -16,18 +16,8 @@ from camosur.brain.seen.lookup import (
     lookup,
     parse_seen,
 )
-from camosur.brain.tests.test_handler import (  # shared test harness fixtures
-    ALICE,
-    BOB,
-    PK,
-    app,
-    bedrock,
-    clock,
-    deliver,
-    feed,
-    here,
-    outbox,
-)
+from camosur.brain.testing import ALICE, BOB, PK, deliver, outbox
+from camosur.brain.tests.test_handler import app, bedrock, clock, feed, here
 from camosur.brain.turn.people import MAX_SEEN_TEXT, observe
 from camosur.brain.turn.session import (
     BACKLOG_EVENTS,

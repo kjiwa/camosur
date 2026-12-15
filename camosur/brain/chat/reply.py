@@ -27,13 +27,24 @@ from camosur.brain.turn.reply import Scene
 from camosur.brain.turn.session import Heard, Session
 from camosur.brain.turn.transcript import transcript_for
 
+FAREWELL_CUE = f"""\
+You review a drafted farewell from {context.NICK_PLACEHOLDER} before it is sent. Answer KEEP alone to send it or DROP: <short reason> (one short phrase naming the broken rule) to discard it.
+
+DROP the reply if:
+- the last line in Conversation is already from {context.NICK_PLACEHOLDER} saying bye, night, goodnight, or later (for example "Night!"), so this draft would be a second goodbye with no one else speaking in between.
+{guard.REAL_LIFE}
+{guard.INSULT}
+{guard.ROAST}
+
+KEEP everything else: a brief, natural goodbye when {context.NICK_PLACEHOLDER} was part of an ongoing exchange and has not already said goodbye."""
+
 OUTPUT = Output(
     "banter", outbox.MAX_LINES, False, guard.PROMPT, outbox.CHAT_PACE, fresh=True
 )
 DIRECTED_OUTPUT = replace(OUTPUT, retry=True)
 OPENER_OUTPUT = replace(OUTPUT, opener=True)
 FAREWELL_OUTPUT = Output(
-    "banter", outbox.MAX_LINES, False, guard.FAREWELL, outbox.CHAT_PACE
+    "banter", outbox.MAX_LINES, False, FAREWELL_CUE, outbox.CHAT_PACE
 )
 PENDING_LINES = 5
 
@@ -228,7 +239,7 @@ def build_prompt(
             cue=brief.cue,
             followup=followup,
             other=brief.other,
-            table_note=note,
+            channel_note=note,
             max_context_tokens=app.config.routes[OUTPUT.route].max_context_tokens,
             room_note=brief.room_note,
             recent_openers=brief.recent_openers,

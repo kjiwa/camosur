@@ -1,11 +1,7 @@
 import pytest
 
 from camosur.brain.commands.person import _place
-from camosur.brain.tests.commands_support import (
-    add_person,
-    ask,
-    seen_at,
-)
+from camosur.brain.testing import add_person, ask, seen_at
 from camosur.brain.tests.west_marches_support import away, open_campaign
 from camosur.brain.west_marches import expedition
 from camosur.brain.west_marches.characters import build

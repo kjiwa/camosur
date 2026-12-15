@@ -7,19 +7,14 @@ import pytest
 from camosur.brain import activities
 from camosur.brain.chat import CHAT
 from camosur.brain.store import LOCK_SECONDS, LockBusy
-from camosur.brain.tests.state_support import put_state
-from camosur.brain.tests.test_handler import (  # fixtures and helpers shared with the handler tests
-    ALICE,
-    PK,
+from camosur.brain.testing import ALICE, PK, deliver, logged, outbox, put_state
+from camosur.brain.tests.test_handler import (
     SESSION_STATE,
     app,
     bedrock,
     clock,
-    deliver,
     feed,
     here,
-    logged,
-    outbox,
     set_chattiness,
 )
 from camosur.brain.turn.marks import mark_answered

@@ -8,10 +8,10 @@ from types import SimpleNamespace
 import pytest
 
 from camosur.brain import context
+from camosur.brain.activities import route_shapes
 from camosur.brain.config import (
     DEFAULT_IGNORE_PREFIXES,
     OLLAMA_CONTEXT_TOKENS,
-    ROUTE_SHAPES,
     Budget,
     CatchUp,
     Pages,
@@ -358,7 +358,7 @@ def test_every_schema_key_appears_in_the_example_config():
     network = raw["networks"]["irc"]
     assert set(network) == set(schema.NETWORK)
     assert set(network["servers"][0]) == set(schema.SERVER)
-    assert set(raw["routes"]) == set(ROUTE_SHAPES)
+    assert set(raw["routes"]) == set(route_shapes())
     assert set(raw["routes"]["review"]) == set(schema.ROUTE)
 
 

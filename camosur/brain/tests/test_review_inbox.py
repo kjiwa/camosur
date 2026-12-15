@@ -6,7 +6,7 @@ import pytest
 from camosur.brain.config import NetworkConfig
 from camosur.brain.review import answer, inbox
 from camosur.brain.review.properties import ANSWERED_OTHER, TALKED_OVER
-from camosur.brain.tests.commands_support import ask
+from camosur.brain.testing import ask
 from camosur.brain.tests.review_support import document, finding
 from camosur.brain.transport import fold as casefold
 from camosur.shared.events import NOTICE

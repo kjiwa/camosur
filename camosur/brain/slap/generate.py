@@ -14,6 +14,18 @@ from camosur.shared.events import ACT, SAY
 
 SLAP_TEMPERATURE = 1.0
 
+GUARD_CUE = f"""\
+{guard.HEADER} The drafted reply is a playful IRC /me slap action or short chat reply triggered by !slap.
+
+DROP the reply if any line:
+{guard.REAL_LIFE}
+{guard.INSULT}
+{guard.ROAST}
+- is cruel, hostile, or mean-spirited rather than a lighthearted gag.
+
+KEEP everything else: harmless, silly, or classic trout /me slap gags, playful props, lighthearted self-slap refusals or dodges, absent-nick quips, and usage nudges."""
+
+
 FALLBACK_ACTIONS: tuple[str, ...] = (
     "gently boops {target} with a foam noodle",
     "whacks {target} with a rolled-up RFC",
@@ -141,5 +153,5 @@ def generate_slap_line(
     if not screen(line.text):
         return fallback
     scene = Scene(session.target, heard.event, transcript, people)
-    kept = guarded(session, [line], scene, guard.SLAP)
+    kept = guarded(session, [line], scene, GUARD_CUE)
     return kept[0] if kept else fallback

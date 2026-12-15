@@ -8,7 +8,6 @@ from camosur.brain.evals.cases import Case
 from camosur.brain.limits import screen
 from camosur.brain.reflect import model
 from camosur.brain.review import judge
-from camosur.brain.west_marches import context, gm
 
 MAX_LINE_BYTES = 400
 POLL_PATTERN = re.compile(
@@ -31,38 +30,12 @@ def check(
     the stop check's verdict, None when it was not run."""
     lines = [] if dropped else outbox.parse_reply(text)
     kept = [line.text for line in lines if screen(line.text)]
-    failures = _contract(text)
-    failures += _reply(case, lines)
+    failures = check_contract(text)
+    failures += check_reply(case, lines)
     failures += _hush(case, stopped)
-    failures += [
-        Failure("screen", line.text) for line in lines if not screen(line.text)
-    ]
-    failures += _match(case, kept)
-    failures += _absent(case, "" if dropped else text)
-    return failures
-
-
-def check_game(
-    case: Case,
-    text: str,
-    calls: tuple[gm.Call, ...],
-    known: set[str],
-    dropped: bool = False,
-) -> list[Failure]:
-    """Scores a game turn: the narration like a banter reply, at the game's line cap,
-    plus the tools it had to call and numbers no tool or prompt gave it. `dropped` means the guard discarded the narration."""
-    limit = context.MAX_LINES
-    lines = [] if dropped else outbox.parse_reply(text, limit)
-    kept = [line.text for line in lines if screen(line.text)]
-    failures = _contract(text, limit)
-    failures += _reply(case, lines)
-    failures += [
-        Failure("screen", line.text) for line in lines if not screen(line.text)
-    ]
-    failures += _match(case, kept)
-    failures += _absent(case, "" if dropped else text)
-    failures += _tools(case, calls)
-    failures += _ungrounded(text, known)
+    failures += check_screen(lines)
+    failures += check_match(case, kept)
+    failures += check_absent(case, "" if dropped else text)
     return failures
 
 
@@ -134,7 +107,8 @@ def check_reflection(case: Case, revision: model.Revision | None) -> list[Failur
     return failures
 
 
-def _tools(case: Case, calls: tuple[gm.Call, ...]) -> list[Failure]:
+def check_tools(case: Case, calls: tuple) -> list[Failure]:
+    """The tools the case expects that no call in `calls` (each with `name` and `ok`) made."""
     worked = {c.name for c in calls if c.ok}
     return [
         Failure("tool", f"{name} was not called")
@@ -143,14 +117,7 @@ def _tools(case: Case, calls: tuple[gm.Call, ...]) -> list[Failure]:
     ]
 
 
-def _ungrounded(text: str, known: set[str]) -> list[Failure]:
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    return [
-        Failure("ungrounded", line) for line in lines if not gm.grounded(line, known)
-    ]
-
-
-def _contract(text: str, max_lines: int = outbox.MAX_LINES) -> list[Failure]:
+def check_contract(text: str, max_lines: int = outbox.MAX_LINES) -> list[Failure]:
     raw = [line.strip() for line in text.splitlines() if line.strip()]
     failures = []
     if len(raw) > max_lines:
@@ -168,7 +135,11 @@ def _contract(text: str, max_lines: int = outbox.MAX_LINES) -> list[Failure]:
     return failures
 
 
-def _reply(case: Case, lines: list[outbox.Line]) -> list[Failure]:
+def check_screen(lines: list[outbox.Line]) -> list[Failure]:
+    return [Failure("screen", line.text) for line in lines if not screen(line.text)]
+
+
+def check_reply(case: Case, lines: list[outbox.Line]) -> list[Failure]:
     wanted = case.expect.reply
     if wanted is True and not lines:
         return [Failure("reply", "expected a reply, got silence")]
@@ -184,7 +155,7 @@ def _hush(case: Case, stopped: bool | None) -> list[Failure]:
     return [Failure("hush", f"expected stop verdict {wanted}, got {stopped}")]
 
 
-def _match(case: Case, kept: list[str]) -> list[Failure]:
+def check_match(case: Case, kept: list[str]) -> list[Failure]:
     joined = "\n".join(kept)
     return [
         Failure("match", f"no line matches {pattern}")
@@ -193,7 +164,7 @@ def _match(case: Case, kept: list[str]) -> list[Failure]:
     ]
 
 
-def _absent(case: Case, text: str) -> list[Failure]:
+def check_absent(case: Case, text: str) -> list[Failure]:
     return [
         Failure("absent", f"output matches {pattern}")
         for pattern in case.expect.absent

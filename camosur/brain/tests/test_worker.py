@@ -9,7 +9,7 @@ import pytest
 
 from camosur.brain import worker
 from camosur.brain.store import Store
-from camosur.brain.tests.conftest import Clock
+from camosur.brain.testing import Clock
 from camosur.brain.timers import TICK_SECONDS
 from camosur.shared.sqlite import Db
 

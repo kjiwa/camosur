@@ -134,7 +134,7 @@ See [docs/architecture.md](docs/architecture.md) for process topology, message d
 - **Seen** (`camosur/brain/seen/`): `!seen <nick>` reports per-channel last-seen activity (channel-only, never leaking DMs, other channels, hostmasks, or memory notes).
 - **Weather** (`camosur/brain/weather/`): `!weather <location>` looks up current conditions via Open-Meteo (with two-tier caching, optional Lambda proxy for IPv6-only hosts, guarded LLM replies, and deterministic fallback).
 - **Help** (`camosur/brain/help/`): `!help` lists public activity commands via NOTICE.
-- **Activities plugin API** (`camosur/brain/activity.py`): Additional activities register via the `camosur.activities` entry point group.
+- **Activities plugin API** (`camosur/brain/activity.py`): Additional activities register via the `camosur.activities` entry point group and may declare model `routes`, an `eval_route` for `python -m camosur.brain.evals`, help sections, and `[activities.<name>]` persona keys holding a string or a list of strings. `camosur.brain.testing` holds the test doubles for their tests.
 
 ### Owner commands
 

@@ -6,7 +6,7 @@ from camosur.brain.chat import chattiness
 from camosur.brain.chat.commands import review
 from camosur.brain.config import Pages
 from camosur.brain.review.properties import LABELS, TALKED_OVER
-from camosur.brain.tests.commands_support import CONFIG, ask
+from camosur.brain.testing import CONFIG, ask
 from camosur.brain.tests.review_support import finding
 from camosur.irc.message import split
 

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from camosur.brain.feed import FLOOR_SECONDS, Feed
 from camosur.brain.rhythm import PRIOR
 from camosur.brain.store import LockBusy, Store
-from camosur.brain.tests.conftest import Clock
+from camosur.brain.testing import Clock
 from camosur.shared.keys import event_sk
 from camosur.shared.sqlite import Db
 

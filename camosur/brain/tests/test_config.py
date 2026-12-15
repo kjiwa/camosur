@@ -2,9 +2,15 @@ import dataclasses
 
 import pytest
 
-from camosur.brain.config import FALLBACK_ROUTES, Config
+from camosur.brain import activities
+from camosur.brain.activities import route_shapes
+from camosur.brain.config import Config, RouteShape
 from camosur.brain.persona import Persona
 
+PERSONA_MINIMAL = (
+    'name = "wren"\nvoice = "v"\nbackground = "b"\ninterests = ["a"]\n'
+    'typing = "t"\nsamples = ["s"]\nnever = ["n"]\n'
+)
 PRICED = {"model": "m1", "input_usd_per_mtok": 0.5, "output_usd_per_mtok": 2.0}
 RAW = {
     "timezone": "America/Los_Angeles",
@@ -50,7 +56,8 @@ def test_config_rejects_a_network_name_that_breaks_keys():
 
 def test_routes_take_their_shape_from_their_name_and_fall_back_to_banter():
     routes = Config.from_dict(RAW).routes
-    assert set(routes) == {"banter", *FALLBACK_ROUTES}
+    fallbacks = {n for n, shape in route_shapes().items() if shape.fallback}
+    assert set(routes) == {"banter", *fallbacks}
     assert {r.model_id for r in routes.values()} == {"m1"}
     shapes = {n: (r.speaks, r.max_output_tokens) for n, r in routes.items()}
     assert shapes == {
@@ -59,6 +66,29 @@ def test_routes_take_their_shape_from_their_name_and_fall_back_to_banter():
         "reflection": (False, 4000),
         "west_marches": (True, 400),
     }
+
+
+class Declaring:
+    routes = {"quiz": RouteShape(True, 250, fallback=True)}
+
+
+def test_a_route_an_activity_declares_loads_and_falls_back_to_banter(monkeypatch):
+    monkeypatch.setattr(activities, "activities", lambda: (Declaring(),))
+    routes = Config.from_dict(RAW).routes
+    assert routes["quiz"].model_id == routes["banter"].model_id
+    assert (routes["quiz"].speaks, routes["quiz"].max_output_tokens) == (True, 250)
+
+
+def test_a_route_no_activity_declares_is_unknown(monkeypatch):
+    monkeypatch.setattr(activities, "activities", lambda: ())
+    with pytest.raises(ValueError, match="unknown route 'quiz'"):
+        Config.from_dict({**RAW, "routes": {"banter": PRICED, "quiz": PRICED}})
+
+
+def test_two_activities_cannot_declare_one_route(monkeypatch):
+    monkeypatch.setattr(activities, "activities", lambda: (Declaring(), Declaring()))
+    with pytest.raises(ValueError, match="'quiz' is declared twice"):
+        route_shapes()
 
 
 def test_a_set_route_keeps_its_own_model_and_banter_is_required():
@@ -90,8 +120,8 @@ def test_persona_signoffs_are_sentence_case_without_exclamations(persona):
 
 
 def test_persona_camp_lines_are_sentence_case_without_exclamations(persona):
-    assert persona.camp
-    for line in persona.camp:
+    assert persona.activity_lines("west_marches", "camp")
+    for line in persona.activity_lines("west_marches", "camp"):
         assert line[0].isupper()
         assert "!" not in line
 
@@ -99,7 +129,7 @@ def test_persona_camp_lines_are_sentence_case_without_exclamations(persona):
 def test_persona_schema_and_example(persona):
     assert persona.name == "wren"
     assert persona.samples
-    assert persona.west_marches
+    assert persona.activity_prompt("west_marches")
     assert persona.background
     assert persona.signoff
     assert repr(persona).isascii()
@@ -142,6 +172,42 @@ def test_persona_rejects_bad_nick_non_ascii_and_unknown_keys(tmp_path):
     assert "IRC nick" in msg
     assert "voice: must be ASCII" in msg
     assert "unknown key 'extra'" in msg
+
+
+def test_persona_camp_moved_to_its_activity(tmp_path):
+    p = tmp_path / "persona.toml"
+    p.write_text(PERSONA_MINIMAL + '[lines]\nsignoff = ["bye"]\ncamp = ["x"]\n')
+    with pytest.raises(ValueError, match="unknown key 'camp'"):
+        Persona.load(p)
+
+
+def test_an_activity_key_is_a_string_or_a_list_of_ascii_strings(tmp_path):
+    p = tmp_path / "persona.toml"
+    p.write_text(
+        PERSONA_MINIMAL
+        + '[lines]\nsignoff = ["bye"]\n'
+        + '[activities.g]\nprompt = "p"\ncamp = ["a", "b"]\nbad = 3\nworse = []\n'
+    )
+    with pytest.raises(ValueError) as exc:
+        Persona.load(p)
+    msg = str(exc.value)
+    assert "activities.g.bad: must be a string or a list of strings" in msg
+    assert "activities.g.worse: must be a non-empty list of strings" in msg
+    assert "camp" not in msg
+    p.write_text(
+        PERSONA_MINIMAL + '[lines]\nsignoff = ["bye"]\n[activities.g]\nprompt = ["p"]\n'
+    )
+    with pytest.raises(ValueError, match="activities.g.prompt: must be a string$"):
+        Persona.load(p)
+    p.write_text(
+        PERSONA_MINIMAL
+        + '[lines]\nsignoff = ["bye"]\n[activities.g]\nprompt = "p"\ncamp = ["a", "b"]\none = "c"\n'
+    )
+    loaded = Persona.load(p)
+    assert loaded.activity_lines("g", "camp") == ("a", "b")
+    assert loaded.activity_lines("g", "one") == ("c",)
+    assert loaded.activity_lines("g", "none") == ()
+    assert loaded.activity_prompt("g") == "p"
 
 
 def test_persona_invalid_toml_reports_path(tmp_path):

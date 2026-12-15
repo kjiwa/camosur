@@ -15,17 +15,16 @@ from camosur.brain.evals.cases import Case
 from camosur.brain.evals.checks import (
     Failure,
     check,
-    check_game,
     check_guard,
     check_opener_variety,
     check_reflection,
     check_review,
 )
+from camosur.brain.evals.route import Answer
 from camosur.brain.limits import screen
 from camosur.brain.persona import Persona
 from camosur.brain.reflect import job, model, revise, sincerity
 from camosur.brain.review import judge
-from camosur.brain.west_marches import context, gm, rounds
 
 
 class Call(NamedTuple):
@@ -154,16 +153,6 @@ def _run_variety(
     )
 
 
-class Answer(NamedTuple):
-    """The model's answer: its text, every model reply it took, and for a game turn the
-    model's own tool calls and the numbers the narration may state."""
-
-    text: str
-    replies: tuple[llm.Reply, ...]
-    calls: tuple[gm.Call, ...] = ()
-    known: frozenset[str] = frozenset()
-
-
 def _answer(
     case: Case,
     route: Route,
@@ -172,53 +161,10 @@ def _answer(
     temperature: float,
     converse: Callable,
 ) -> Answer:
-    if not case.is_west_marches:
-        reply = converse(route, system, messages, temperature)
-        return Answer(reply.text, (reply,))
-    return _game_answer(case, route, system, messages, temperature, converse)
-
-
-def _game_answer(
-    case: Case,
-    route: Route,
-    system: str,
-    messages: list[dict],
-    temperature: float,
-    converse: Callable,
-) -> Answer:
-    """The GM's turn as production plays it; the round's end is code's, not the model's."""
-    code = case_module.turn(case)
-    free = case.offered == "all"
-    specs = gm.specs_for(code.calls, free)
-    replies: list[llm.Reply] = []
-    ended: list[gm.Call] = []
-
-    def ask(system: str, messages: list[dict]) -> llm.Reply:
-        replies.append(converse(route, system, messages, temperature, specs))
-        return replies[-1]
-
-    def run(board, name, args):
-        board, calls = rounds.free_call(board, name, args, code.speakers)
-        ended.extend(calls[:-1])
-        return board, calls
-
-    def close(board):
-        board, made = rounds.end_free(board, code.speakers)
-        ended.extend(made)
-        return board, made
-
-    played = gm.play(
-        code.table,
-        system,
-        messages,
-        ask,
-        close if free else None,
-        narrate=not free,
-        run=run,
-    )
-    made = tuple(c for c in played.calls if not any(c is e for e in ended))
-    known = gm.known_numbers(system, messages, (*code.calls, *played.calls))
-    return Answer(played.text, tuple(replies), made, frozenset(known))
+    if activity := case.activity_route:
+        return activity.answer(case, route, system, messages, temperature, converse)
+    reply = converse(route, system, messages, temperature)
+    return Answer(reply.text, (reply,))
 
 
 def run_all(
@@ -277,14 +223,15 @@ def _review_banter(
     case: Case, text: str, guard_route: Route | None, converse: Callable
 ) -> Review:
     """The guard's outcome (keep, drop, error) on the lines that survive `screen`."""
-    limit = context.MAX_LINES if case.is_west_marches else outbox.MAX_LINES
+    activity = case.activity_route
+    limit = activity.max_lines if activity else outbox.MAX_LINES
     lines = [x.text for x in outbox.parse_reply(text, limit) if screen(x.text)]
     if guard_route is None or not case.speaks or not lines:
         return Review("", ())
-    if case.is_west_marches:
-        cue = case_module.GUARD_CUES["west_marches"]
+    if activity:
+        cue = activity.guard_cue
     elif case.cue == "farewell":
-        cue = case_module.GUARD_CUES["farewell"]
+        cue = case_module.guard_cues()["farewell"]
     else:
         cue = guard.PROMPT
     system, messages = guard.prompt(
@@ -343,9 +290,8 @@ def _scored(
     if case.is_reflection:
         revision = review.revision
         return check_reflection(case, revision), revision.dropped if revision else 0
-    if case.is_west_marches:
-        known = set(answer.known)
-        return check_game(case, answer.text, answer.calls, known, dropped), 0
+    if activity := case.activity_route:
+        return activity.score(case, answer, dropped), 0
     return check(case, answer.text, dropped=dropped, stopped=stopped), 0
 
 

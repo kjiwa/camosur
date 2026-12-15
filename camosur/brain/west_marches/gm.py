@@ -23,6 +23,7 @@ from camosur.brain.turn.transcript import transcript_for
 from camosur.brain.west_marches import (
     ACTIVITY,
     ROUTE,
+    camp_lines,
     context,
     expedition,
     guide,
@@ -45,6 +46,17 @@ from camosur.brain.west_marches.tools import Call
 from camosur.shared.events import SAY
 
 MAX_ROUNDS = 3
+
+GUARD_CUE = f"""\
+{guard.HEADER} The drafted reply is the game master narrating a West Marches game in the channel. Real-life rules below apply to real people only, never to fictional characters or monsters.
+
+DROP the reply if any line:
+{guard.REAL_LIFE}
+{guard.INSULT}
+{guard.ROAST}
+
+KEEP everything else: narration of the fiction, including danger, wounds, death, monsters and a character's bad luck, a grim joke about a character after a bad roll, rulings and table talk. Harm to a character in the story is not harm to a person."""
+
 LAST_CALL = "No more tools this turn. Answer the players now with what happened."
 ROUND_ENDS = (
     "The round ends and code rolled:\n{}\nNo more tools. Tell the whole turn again, "
@@ -505,7 +517,7 @@ def _close(session: Session, board: Table, handle: str, step: int) -> int:
 def _camp(session: Session) -> None:
     """The once-a-day line that the table is closed for want of budget."""
     if session.store.claim_signoff(session.today):
-        signoff.post_signoff(session, session.app.persona.camp)
+        signoff.post_signoff(session, camp_lines(session.app.persona))
 
 
 def active(store: Store, campaign: str) -> Expedition | None:
@@ -697,7 +709,7 @@ def _redraft_call(
 ) -> llm.Reply | None:
     if not session.store.renew_lock(session.pk, session.holder):
         raise LockBusy
-    retry_messages = shared._redraft_messages(
+    retry_messages = shared.redraft_messages(
         _with_results(messages, calls), raw_text, reason
     )
     try:
@@ -767,4 +779,4 @@ def _narrate(
         return [], "empty", reason
     people = build_people(session, facts.talk)
     scene = Scene(session.target, facts.last, facts.talk, people)
-    return shared.check_guard(session, lines, scene, guard.WEST_MARCHES)
+    return shared.check_guard(session, lines, scene, GUARD_CUE)

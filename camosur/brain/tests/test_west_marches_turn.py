@@ -10,18 +10,8 @@ from camosur.brain import llm
 from camosur.brain.config import Route
 from camosur.brain.outbox import COMMAND_STEP, outbox_epoch
 from camosur.brain.store import LOCK_SECONDS, LockBusy
-from camosur.brain.tests.conftest import logged
-from camosur.brain.tests.test_handler import (
-    ALICE,
-    BOB,
-    PK,
-    Feed,
-    app,
-    clock,
-    feed,
-    here,
-    outbox,
-)
+from camosur.brain.testing import ALICE, BOB, PK, Feed, logged, outbox
+from camosur.brain.tests.test_handler import app, clock, feed, here
 from camosur.brain.tests.west_marches_support import (
     CAMPAIGN,
     ScriptedBedrock,
@@ -36,6 +26,7 @@ from camosur.brain.turn.people import observe
 from camosur.brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_session
 from camosur.brain.west_marches import (
     ACTIVITY,
+    camp_lines,
     expedition,
     gm,
     guide,
@@ -181,10 +172,20 @@ def test_no_budget_makes_no_call_and_changes_nothing(
     turn(west_marches_app, feed, bedrock, (ALICE, "I open the door"))
 
     assert bedrock.requests == []
-    assert sorted(sent(db)) == sorted([west_marches_app.persona.camp[0], NEXT])
+    assert sorted(sent(db)) == sorted([camp_lines(west_marches_app.persona)[0], NEXT])
     assert campaign_store(west_marches_app.store).expedition(CAMPAIGN, exp.id).log == ()
     assert "result=budget" in logged(caplog)
     assert west_marches_app.store.pk_state(PK)["answered"] != ""
+
+
+def test_a_persona_without_camp_lines_closes_the_table_with_its_signoff(
+    west_marches_app, feed, db, clock
+):
+    west_marches_app.persona = replace(west_marches_app.persona, activities={})
+    start(west_marches_app, clock)
+    west_marches_app.store.update_budget_state({"hard_until": "2026-12-01"})
+    turn(west_marches_app, feed, ScriptedBedrock(), (ALICE, "I open the door"))
+    assert set(west_marches_app.persona.signoff) & set(sent(db))
 
 
 def test_the_camp_line_goes_out_once_a_day(west_marches_app, feed, db, clock):
@@ -193,7 +194,7 @@ def test_the_camp_line_goes_out_once_a_day(west_marches_app, feed, db, clock):
     turn(west_marches_app, feed, ScriptedBedrock(), (ALICE, "I open the door"))
     west_marches_app.store.release_lock(PK, "test")
     turn(west_marches_app, feed, ScriptedBedrock(), (BOB, "I look around"))
-    assert sent(db).count(west_marches_app.persona.camp[0]) == 1
+    assert sent(db).count(camp_lines(west_marches_app.persona)[0]) == 1
 
 
 def test_ending_the_expedition_brings_the_party_home_with_a_journal_entry(
@@ -358,7 +359,7 @@ def test_a_stop_after_the_tools_ran_still_marks_the_lines_answered(
     )
     assert west_marches_app.store.pk_state(PK)["answered"] == session.recent[-1]["sk"]
     assert sorted(t.split()[0] for t in sent(db)) == sorted(
-        ["Result:", "Next:", west_marches_app.persona.camp[0].split()[0]]
+        ["Result:", "Next:", camp_lines(west_marches_app.persona)[0].split()[0]]
     )
     assert "result=budget" in logged(caplog)
 

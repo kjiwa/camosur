@@ -9,10 +9,7 @@ from camosur.brain import links
 from camosur.brain.commands import run
 from camosur.brain.config import Pages
 from camosur.brain.links import PAGE_UNAVAILABLE
-from camosur.brain.tests.commands_support import (
-    CONFIG,
-    ask,
-)
+from camosur.brain.testing import CONFIG, ask
 from camosur.irc.message import split
 
 

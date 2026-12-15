@@ -2,14 +2,8 @@
 import pytest
 
 from camosur.brain.rhythm import PRIOR, calibrate
-from camosur.brain.tests.test_handler import (  # fixtures and helpers shared with the handler tests
-    ALICE,
-    BOB,
-    PK,
-    app,
-    clock,
-    feed,
-)
+from camosur.brain.testing import ALICE, BOB, PK
+from camosur.brain.tests.test_handler import app, clock, feed
 from camosur.brain.turn.serve import tick
 from camosur.brain.turn.session import open_session
 from camosur.shared.keys import event_sk

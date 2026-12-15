@@ -21,7 +21,6 @@ PERSONA = Persona(
     samples=("Boooring.", "Did the build finish?"),
     never=("Great question!",),
     signoff=("later",),
-    camp=("table is closed",),
     activities={},
 )
 PEOPLE = [

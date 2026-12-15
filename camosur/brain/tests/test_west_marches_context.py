@@ -40,7 +40,7 @@ def build(board, persona):
 def test_the_system_text_carries_the_voice_the_format_the_limits_and_the_rules(persona):
     system, _ = build(make(), persona)
     assert persona.voice.replace(persona.name, "camosur") in system
-    assert persona.west_marches in system
+    assert persona.activity_prompt("west_marches") in system
     assert LIMITS in system
     assert context.RULES in system
     assert "State no numbers" in system
@@ -248,7 +248,7 @@ def test_gm_prompts_include_identity_and_west_marches_but_exclude_chat_style(per
         assert f"About you: {persona.background}" in system
         assert "Never write:" in system
         assert persona.never[0] in system
-        assert persona.west_marches in system
+        assert persona.activity_prompt("west_marches") in system
         for excluded in (
             "Interests:",
             "Typing:",

@@ -5,9 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from camosur.brain import llm
+from camosur.brain import context, guard, llm
 from camosur.brain.config import Route
-from camosur.brain.tests.test_handler import ALICE, app, clock, feed, here, outbox
+from camosur.brain.testing import ALICE, outbox
+from camosur.brain.tests.test_handler import app, clock, feed, here
 from camosur.brain.tests.test_west_marches_tools import make
 from camosur.brain.tests.test_west_marches_turn import (
     PARTY,
@@ -293,3 +294,12 @@ def test_a_typed_turn_story_names_the_character(west_marches_app, feed, db, cloc
 )
 def test_a_copy_of_a_line_code_writes_is_recognised(copy):
     assert gm.BY_CODE.match(copy)
+
+
+def test_the_game_cue_shares_the_real_life_rules_and_keeps_the_fiction():
+    assert guard.REAL_LIFE in guard.PROMPT and guard.REAL_LIFE in gm.GUARD_CUE
+    assert "wounds, death" in gm.GUARD_CUE
+    assert "real people only" in gm.GUARD_CUE
+    assert "wounds, death" not in guard.PROMPT
+    system, _ = guard.prompt(["x"], [], [], "camosur", gm.GUARD_CUE)
+    assert system == context.named(gm.GUARD_CUE, "camosur")

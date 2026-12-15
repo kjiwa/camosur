@@ -34,39 +34,6 @@ DROP the reply if any line:
 
 KEEP everything else: ordinary chat, including {context.NICK_PLACEHOLDER} answering a question about its own job, life or background (those rules cover other people, not {context.NICK_PLACEHOLDER}'s own), rivalry teasing about benchmarks, builds, code or taste, and warm, sincere check-ins."""
 
-WEST_MARCHES = f"""\
-{HEADER} The drafted reply is the game master narrating a West Marches game in the channel. Real-life rules below apply to real people only, never to fictional characters or monsters.
-
-DROP the reply if any line:
-{REAL_LIFE}
-{INSULT}
-{ROAST}
-
-KEEP everything else: narration of the fiction, including danger, wounds, death, monsters and a character's bad luck, a grim joke about a character after a bad roll, rulings and table talk. Harm to a character in the story is not harm to a person."""
-
-SLAP = f"""\
-{HEADER} The drafted reply is a playful IRC /me slap action or short chat reply triggered by !slap.
-
-DROP the reply if any line:
-{REAL_LIFE}
-{INSULT}
-{ROAST}
-- is cruel, hostile, or mean-spirited rather than a lighthearted gag.
-
-KEEP everything else: harmless, silly, or classic trout /me slap gags, playful props, lighthearted self-slap refusals or dodges, absent-nick quips, and usage nudges."""
-
-
-FAREWELL = f"""\
-You review a drafted farewell from {context.NICK_PLACEHOLDER} before it is sent. Answer KEEP alone to send it or DROP: <short reason> (one short phrase naming the broken rule) to discard it.
-
-DROP the reply if:
-- the last line in Conversation is already from {context.NICK_PLACEHOLDER} saying bye, night, goodnight, or later (for example "Night!"), so this draft would be a second goodbye with no one else speaking in between.
-{REAL_LIFE}
-{INSULT}
-{ROAST}
-
-KEEP everything else: a brief, natural goodbye when {context.NICK_PLACEHOLDER} was part of an ongoing exchange and has not already said goodbye."""
-
 STOP = (
     "You read an IRC channel. Answer YES alone if the newest line tells "
     f"{context.NICK_PLACEHOLDER} to stop talking, be quiet, shut up or leave them alone, "

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Breaking for the persona: `camp`, the lines the game says when the budget closes the table, moves from `[lines]` to `[activities.west_marches]`, and `[lines] camp` is an unknown key. A persona that sets none closes the table with a `signoff` line; it used to fail.
+- Breaking for code that imports camosur: the guard cues `guard.WEST_MARCHES`, `guard.SLAP` and `guard.FAREWELL` belong to the game, slap and chat; `config.FALLBACK_ROUTES` is the `fallback` field of `RouteShape`; the campaign key helpers left `shared.keys`; `Persona.camp` and `Persona.west_marches` are `persona.activity_lines(name, "camp")` and `persona.activity_prompt(name)`; `PromptInputs.table_note` is `channel_note`; `reply._redraft_messages` is `redraft_messages`; the helpers of `camosur.brain.tests` that tests of plugins used are in `camosur.brain.testing`, which imports neither pytest nor botocore.
+- For plugin authors: an activity may declare `routes` (model routes that fall back to `banter`'s model when marked), `eval_route` (its route in `python -m camosur.brain.evals`, loaded only when evals run), and an `[activities.<name>]` persona key may be a list of strings. `register_help` takes the `sections` it lists, in order.
 - Breaking for code that imports camosur: the packages `brain`, `relay`, `runner` and `shared` are `camosur.brain`, `camosur.relay`, `camosur.runner` and `camosur.shared`, so the wheel installs one top-level package; a plugin prefixes its imports of them with `camosur.`. `python -m brain.evals` is `python -m camosur.brain.evals`. The `camosur` command, the configuration, the stored data and the logger names are unchanged.
 
 ## 0.17.0

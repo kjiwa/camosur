@@ -11,20 +11,22 @@ from camosur.brain.store.common import strip
 from camosur.brain.transport import fold as casefold
 from camosur.brain.west_marches.characters import Character
 from camosur.brain.west_marches.expedition import ACTIVE, DONE, Expedition
-from camosur.shared.keys import (
-    CAMPAIGN_PREFIX,
-    PC_PREFIX,
-    campaign_pk,
-    chan_pk,
-    iso,
-    pc_sk,
-    person_pk,
-    split_id,
-)
+from camosur.shared.keys import chan_pk, iso, person_pk, split_id
 
+CAMPAIGN_PREFIX = "CAMPAIGN#"
+PC_PREFIX = "PC#"
 EXPEDITION_PREFIX = "EXP#"
 HEX_PREFIX = "HEX#"
 JOURNAL_PREFIX = "JOURNAL#"
+
+
+def campaign_pk(name: str) -> str:
+    return f"{CAMPAIGN_PREFIX}{name}"
+
+
+def pc_sk(name: str) -> str:
+    """A PC under its campaign is keyed by handle; its pointer under the person, by campaign."""
+    return f"{PC_PREFIX}{name}"
 
 
 def _channel_meta_pk(channel: str) -> str:

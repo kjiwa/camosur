@@ -1,7 +1,4 @@
-from camosur.brain.tests.commands_support import (
-    add_person,
-    ask,
-)
+from camosur.brain.testing import add_person, ask
 
 
 def test_directive_list_covers_everyone_or_one_person(store):

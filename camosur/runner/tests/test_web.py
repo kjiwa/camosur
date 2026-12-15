@@ -14,7 +14,7 @@ from camosur.brain import links
 from camosur.brain.config import Pages
 from camosur.brain.review import inbox
 from camosur.brain.store import Store
-from camosur.brain.tests.commands_support import CONFIG, ask
+from camosur.brain.testing import CONFIG, ask
 from camosur.brain.web import protocol, status
 from camosur.runner import web
 from camosur.runner.review import review_answer_dropper, review_answers

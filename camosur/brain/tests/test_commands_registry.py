@@ -8,12 +8,7 @@ from camosur.brain.commands.registry import (
     ascii_lines,
     listed,
 )
-from camosur.brain.tests.commands_support import (
-    CONFIG,
-    LOCAL,
-    add_person,
-    ask,
-)
+from camosur.brain.testing import CONFIG, LOCAL, add_person, ask
 
 ensure_activity_commands()
 COMMANDS = OWNER_REGISTRY.commands
@@ -203,6 +198,27 @@ def test_help_lists_the_nouns_in_a_fixed_order(store):
         "Activities:",
         "  campaign: West Marches campaigns and their channels",
         '"help <noun>" shows its commands',
+    ]
+
+
+def test_help_lists_the_sections_it_is_given_in_that_order_then_the_rest(store):
+    from camosur.brain.commands import run_in
+    from camosur.brain.commands.help import register_help
+    from camosur.brain.commands.registry import BOTH, CommandRegistry, Traits
+
+    reg = CommandRegistry(prefix="!test")
+    register_help(reg, sections=("Second", "First"))
+    for noun, section in (("a", "First"), ("b", "Second"), ("c", "Third")):
+        traits = Traits(about=f"does {noun}", section=section)
+        reg.command(noun, "", "", f"does {noun}", audience=BOTH, traits=traits)(
+            lambda ctx: []
+        )
+
+    res = run_in(reg, store, CONFIG, LOCAL, "help", sender="alice")
+    assert [line for line in res.lines if line.endswith(":")] == [
+        "Second:",
+        "First:",
+        "Third:",
     ]
 
 

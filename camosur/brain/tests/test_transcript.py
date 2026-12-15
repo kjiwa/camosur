@@ -1,6 +1,7 @@
 # ruff: noqa: F401, F811
 from camosur.brain import outbox
-from camosur.brain.tests.test_handler import ALICE, PK, Feed, app, clock, feed
+from camosur.brain.testing import ALICE, PK, Feed
+from camosur.brain.tests.test_handler import app, clock, feed
 from camosur.brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_session
 from camosur.brain.turn.transcript import transcript_for
 

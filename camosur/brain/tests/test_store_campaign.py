@@ -6,8 +6,8 @@ from camosur.brain.tests.west_marches_support import discover_hex
 from camosur.brain.west_marches import expedition, hexmap, journal
 from camosur.brain.west_marches.characters import Character, build
 from camosur.brain.west_marches.srd import SRD_DIR, Srd
-from camosur.brain.west_marches.store import CampaignStore
-from camosur.shared.keys import campaign_pk, person_pk
+from camosur.brain.west_marches.store import CampaignStore, campaign_pk
+from camosur.shared.keys import person_pk
 
 SRD = Srd.load(SRD_DIR)
 

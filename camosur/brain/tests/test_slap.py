@@ -12,18 +12,14 @@ from camosur.brain.slap.activity import MAX_QUEUED_SLAPS
 from camosur.brain.slap.parse import clean_action as _clean_action
 from camosur.brain.slap.parse import clean_reply as _clean_reply
 from camosur.brain.slap.parse import parse_slap
-from camosur.brain.tests.test_handler import (  # shared test harness fixtures
-    ALICE,
-    BOB,
-    PK,
+from camosur.brain.testing import ALICE, BOB, PK, deliver, outbox
+from camosur.brain.tests.test_handler import (
     SESSION_STATE,
     app,
     bedrock,
     clock,
-    deliver,
     feed,
     here,
-    outbox,
 )
 from camosur.brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_session
 from camosur.shared.events import ACT, SAY
@@ -515,6 +511,6 @@ def test_slap_prompt_includes_identity_and_typing_but_excludes_chat_only_fields(
         "Sample lines:",
         app.persona.interests[0],
         app.persona.samples[0],
-        app.persona.west_marches,
+        app.persona.activity_prompt("west_marches"),
     ):
         assert excluded not in system

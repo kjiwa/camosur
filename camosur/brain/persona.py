@@ -19,7 +19,8 @@ PERSONA_KEYS = frozenset(
         "activities",
     }
 )
-LINES_KEYS = frozenset({"signoff", "camp"})
+LINES_KEYS = frozenset({"signoff"})
+Section = dict[str, str | tuple[str, ...]]
 
 
 def _require_str(raw: dict, key: str, errors: list[str], prefix: str = "") -> str:
@@ -56,41 +57,39 @@ def _require_list(
     return tuple(out)
 
 
-def _parse_lines(
-    lines: object, errors: list[str]
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Returns the `signoff` and `camp` lines of the `[lines]` table."""
+def _parse_lines(lines: object, errors: list[str]) -> tuple[str, ...]:
+    """Returns the `signoff` lines of the `[lines]` table."""
     if not isinstance(lines, dict):
         errors.append("[lines]: missing required table with signoff")
-        return (), ()
+        return ()
     for key in sorted(set(lines) - LINES_KEYS):
         errors.append(f"[lines]: unknown key {key!r}")
-    signoff = _require_list(lines, "signoff", errors, prefix="lines")
-    camp = _require_list(lines, "camp", errors, prefix="lines", required=False)
-    return signoff, camp
+    return _require_list(lines, "signoff", errors, prefix="lines")
 
 
-def _parse_activity(name: str, table: dict, errors: list[str]) -> dict[str, str]:
-    section: dict[str, str] = {}
+def _parse_activity(name: str, table: dict, errors: list[str]) -> Section:
+    section: Section = {}
     for key, value in table.items():
-        if not isinstance(value, str):
-            errors.append(f"activities.{name}.{key}: must be a string")
+        label = f"activities.{name}"
+        if isinstance(value, list) and key != "prompt":
+            section[key] = _require_list(table, key, errors, prefix=label)
+        elif not isinstance(value, str):
+            kind = "a string" if key == "prompt" else "a string or a list of strings"
+            errors.append(f"{label}.{key}: must be {kind}")
         elif not value.isascii():
-            errors.append(f"activities.{name}.{key}: must be ASCII")
+            errors.append(f"{label}.{key}: must be ASCII")
         else:
             section[key] = value
     return section
 
 
-def _parse_activities(
-    activities: object, errors: list[str]
-) -> dict[str, dict[str, str]]:
+def _parse_activities(activities: object, errors: list[str]) -> dict[str, Section]:
     if activities is None:
         return {}
     if not isinstance(activities, dict):
         errors.append("[activities]: must be a table")
         return {}
-    parsed: dict[str, dict[str, str]] = {}
+    parsed: dict[str, Section] = {}
     for name, table in activities.items():
         if not isinstance(table, dict):
             errors.append(f"[activities.{name}]: must be a table")
@@ -109,16 +108,17 @@ class Persona:
     samples: tuple[str, ...]
     never: tuple[str, ...]
     signoff: tuple[str, ...]
-    camp: tuple[str, ...] = ()
-    activities: dict[str, dict[str, str]] = field(default_factory=dict)
+    activities: dict[str, Section] = field(default_factory=dict)
 
     def activity_prompt(self, name: str) -> str:
         """Returns the prompt configured for `[activities.<name>]`, or empty string."""
-        return self.activities.get(name, {}).get("prompt", "")
+        prompt = self.activities.get(name, {}).get("prompt", "")
+        return prompt if isinstance(prompt, str) else ""
 
-    @property
-    def west_marches(self) -> str:
-        return self.activity_prompt("west_marches")
+    def activity_lines(self, name: str, key: str) -> tuple[str, ...]:
+        """Returns the lines `[activities.<name>]` sets under `key`, a lone string as one."""
+        value = self.activities.get(name, {}).get(key, ())
+        return (value,) if isinstance(value, str) else value
 
     @classmethod
     def load(cls, path: str | Path) -> "Persona":
@@ -143,7 +143,7 @@ class Persona:
         typing = _require_str(raw, "typing", errors)
         samples = _require_list(raw, "samples", errors)
         never = _require_list(raw, "never", errors)
-        signoff, camp = _parse_lines(raw.get("lines"), errors)
+        signoff = _parse_lines(raw.get("lines"), errors)
         activities = _parse_activities(raw.get("activities"), errors)
 
         if errors:
@@ -159,6 +159,5 @@ class Persona:
             samples=samples,
             never=never,
             signoff=signoff,
-            camp=camp,
             activities=activities,
         )

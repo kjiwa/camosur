@@ -41,20 +41,20 @@ def parse_chattiness(raw: int | str) -> int:
 
 
 class RouteShape(NamedTuple):
+    """What a route is for; `fallback` routes use `banter`'s model when unset."""
+
     speaks: bool
     max_output_tokens: int
+    fallback: bool = False
 
 
 ROUTE_SHAPES = {
     "banter": RouteShape(True, 300),
     # Guard eval cases peak near 18 output tokens on us.amazon.nova-lite-v1:0.
-    "guard": RouteShape(False, 30),
-    "reflection": RouteShape(False, 4000),
-    "west_marches": RouteShape(True, 400),
+    "guard": RouteShape(False, 30, fallback=True),
+    "reflection": RouteShape(False, 4000, fallback=True),
     "review": RouteShape(False, 600),
 }
-# The routes that use `banter`'s model when unset.
-FALLBACK_ROUTES = ("guard", "reflection", "west_marches")
 DEFAULT_IGNORE_PREFIXES: tuple[str, ...] = ("!", ".")
 DEFAULT_LINK_TITLES = True
 # The context Ollama is started with (README), which a prompt must fit.
@@ -79,8 +79,8 @@ class Route:
     max_context_tokens: int | None = None
 
 
-def _load_route(name: str, raw: str | dict) -> Route:
-    shape = ROUTE_SHAPES.get(name)
+def _load_route(name: str, shapes: dict[str, RouteShape], raw: str | dict) -> Route:
+    shape = shapes.get(name)
     if shape is None:
         raise ValueError(f"routes: unknown route {name!r}")
     entry = {"model": raw} if isinstance(raw, str) else raw
@@ -105,14 +105,22 @@ def _load_route(name: str, raw: str | dict) -> Route:
             known if given is None else given
             for given, known in zip(prices, resolved, strict=True)
         )
-    return Route(model_id, *shape, *prices, max_context)
+    return Route(model_id, shape.speaks, shape.max_output_tokens, *prices, max_context)
 
 
 def _load_routes(raw: dict) -> dict[str, Route]:
     if "banter" not in raw:
         raise ValueError("routes.banter is required")
-    entries = {name: raw["banter"] for name in FALLBACK_ROUTES} | raw
-    return {name: _load_route(name, entry) for name, entry in entries.items()}
+    from camosur.brain.activities import route_shapes
+
+    shapes = route_shapes()
+    fallbacks = {
+        name: raw["banter"] for name, shape in shapes.items() if shape.fallback
+    }
+    return {
+        name: _load_route(name, shapes, entry)
+        for name, entry in (fallbacks | raw).items()
+    }
 
 
 @dataclass(frozen=True)

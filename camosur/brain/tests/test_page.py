@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from camosur.brain.tests.commands_support import CONFIG
+from camosur.brain.testing import CONFIG
 from camosur.brain.tests.west_marches_support import discover_hex, hire
 from camosur.brain.web import assets as web
 from camosur.brain.west_marches import (

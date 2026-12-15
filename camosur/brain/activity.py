@@ -82,4 +82,7 @@ class Activity(Protocol):
     # - channel_summary(self, item: dict, config: Config | None = None) -> str
     # - channel_value(self, item: dict, config: Config | None = None) -> str
     # - status_summary(self, item: dict) -> str
-    # - publish_maps(self, app: App, state: dict[str, str]) -> None
+    # - publish_maps(self, app: App, state: dict[str, str]) -> None, which writes the
+    #   public pages it serves under `map/` in the configured `out`
+    # - routes: dict[str, RouteShape], the model routes it adds to the host's
+    # - eval_route: "module:ROUTE" of its `EvalRoute`, loaded only when evals run
