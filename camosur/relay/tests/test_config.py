@@ -133,7 +133,7 @@ def test_config_from_dict_reads_botlist_and_requires_maintainer():
                     botlist=True,
                     maintainer="daVE|",
                     description="AI conversational IRC bot",
-                    botlist_commands=["!dnd"],
+                    botlist_commands=["!seen"],
                 )
             }
         }
@@ -142,7 +142,7 @@ def test_config_from_dict_reads_botlist_and_requires_maintainer():
     assert net.botlist is True
     assert net.maintainer == "daVE|"
     assert net.description == "AI conversational IRC bot"
-    assert net.botlist_commands == ("!dnd",)
+    assert net.botlist_commands == ("!seen",)
 
     with pytest.raises(ValueError, match="maintainer"):
         Config.from_dict({"networks": {"tilde": _net(botlist=True)}})

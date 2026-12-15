@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "camosur"
-version = "0.17.0"
-description = "An IRC chat persona and game master backed by a language model"
+version = "0.18.0"
+description = "An IRC chat persona backed by a language model, with activities as plugins"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -27,7 +27,6 @@ camosur = "camosur.runner.main:cli"
 
 [project.entry-points."camosur.activities"]
 help = "camosur.brain.help.activity:HELP"
-west_marches = "camosur.brain.west_marches.activity:WEST_MARCHES"
 slap = "camosur.brain.slap.activity:SLAP"
 seen = "camosur.brain.seen.activity:SEEN"
 weather = "camosur.brain.weather.activity:WEATHER"
@@ -45,8 +44,6 @@ exclude = ["*.tests", "*.tests.*"]
 [tool.setuptools.package-data]
 "camosur.brain" = [
   "persona.example.toml",
-  "west_marches/srd/*.json",
-  "west_marches/web/*",
   "web/files/*",
   "review/web/*",
 ]

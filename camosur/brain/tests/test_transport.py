@@ -93,8 +93,9 @@ def test_only_transport_module_imports_camosur_irc_in_brain():
     assert offenders == []
 
 
-GAME_WORDS = re.compile(r"west.?marches|\bdnd\b|campaign|expedition", re.IGNORECASE)
-GAME_ENTRY_POINT = "camosur.brain.west_marches.activity:WEST_MARCHES"
+GAME_WORDS = re.compile(
+    r"west.?marches|margrave|\bdnd\b|campaign|expedition", re.IGNORECASE
+)
 
 
 def test_no_host_module_names_the_game():
@@ -102,9 +103,9 @@ def test_no_host_module_names_the_game():
     offenders: list[str] = []
     for path in sorted(root.rglob("*.py")):
         rel = path.relative_to(root)
-        if "tests" in rel.parts or rel.parts[:2] == ("brain", "west_marches"):
+        if "tests" in rel.parts:
             continue
         for number, line in enumerate(path.read_text().splitlines(), 1):
-            if GAME_WORDS.search(line) and GAME_ENTRY_POINT not in line:
+            if GAME_WORDS.search(line):
                 offenders.append(f"{rel.as_posix()}:{number}")
     assert offenders == []

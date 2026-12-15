@@ -2,9 +2,9 @@
 
 # camosur
 
-An IRC chat persona and West Marches D&D game master backed by a language model.
+An IRC chat persona backed by a language model, with activities as plugins.
 
-`camosur` connects to one or more IRC networks, keeps a shared WAL-mode SQLite database between its IRC relay and LLM brain, participates in channel banter on a schedule with presence windows and spend caps, reflects nightly on conversations, and runs West Marches D&D 5e (SRD 5.1) expeditions via `!dnd`.
+`camosur` connects to one or more IRC networks, keeps a shared WAL-mode SQLite database between its IRC relay and LLM brain, participates in channel banter on a schedule with presence windows and spend caps, reflects nightly on conversations, and runs activities that other packages add. [margrave](https://github.com/kjiwa/margrave) adds a West Marches D&D game master.
 
 ## Quick start
 
@@ -20,25 +20,7 @@ The network is a bare host (TLS, port 6697) or an `ircs://` or `irc://` URL, wit
 
 ### With no model
 
-With no provider found, the bot runs offline: it never chats, and tells each person who addresses it so once per run. `!help`, `!seen`, `!slap`, `!weather`, owner commands and the pages work. `!dnd` plays in full by command, without a story. The owner opens the table with `/msg demo campaign create <name> #channel`, then in the channel:
-
-```
-!dnd character new Pim Fighter Human
-!dnd board
-!dnd expedition accept 1
-!dnd expedition start
-!dnd go <e|ne|nw|w|sw|se|home>
-!dnd flee
-!dnd explore
-!dnd attack <foe> [weapon]
-!dnd cast <spell> [target]
-!dnd short rest [dice]
-!dnd long rest
-!dnd death save
-!dnd expedition end
-```
-
-Replies during an expedition end with a `Next:` line of what works now. Entering town ends the expedition. Other text is not played.
+With no provider found, the bot runs offline: it never chats, and tells each person who addresses it so once per run. `!help`, `!seen`, `!slap`, `!weather`, owner commands and the pages work.
 
 ### Cloud models
 
@@ -70,7 +52,7 @@ Use it to try the bot, not among other people. On four CPU threads of an Apple M
 
 ### Pages
 
-`/msg demo status` and `/msg demo review` answer with signed links (valid 7 days and 1 hour) to pages the bot serves on `127.0.0.1:8000`, or wherever `[pages]` says; the campaign maps `!dnd` links to are public. From another machine, forward the port with `ssh -L 8000:127.0.0.1:8000 <host>`.
+`/msg demo status` and `/msg demo review` answer with signed links (valid 7 days and 1 hour) to pages the bot serves on `127.0.0.1:8000`, or wherever `[pages]` says; the pages an activity publishes under `map/` are public. From another machine, forward the port with `ssh -L 8000:127.0.0.1:8000 <host>`.
 
 ### Without the internet
 
@@ -101,18 +83,15 @@ The server must list `WHOX` and offer the `extended-join`, `account-notify` and 
 
 ## Models and evals
 
-`camosur` routes each job to a named model slot (`banter`, `guard`, `reflection`, `west_marches`, and the optional `review`, the judge of `camosur review --config`; without it no judge runs). `guard`, `reflection` and `west_marches` use `banter`'s model unless `[routes]` names their own. Small hosted models handle the non-GM routes well; the West Marches GM route is more demanding. For local CPU models see [Ollama](#ollama).
+`camosur` routes each job to a named model slot (`banter`, `guard`, `reflection`, the optional `review`, the judge of `camosur review --config`, without which no judge runs, and any route an installed activity declares). `guard` and `reflection` use `banter`'s model unless `[routes]` names their own, and so does an activity's route unless it is set. For local CPU models see [Ollama](#ollama).
 
-Results from the fictional public eval suite (projected at 100 calls/day; `west_marches` at 15 runs per case from `camosur/brain/evals/results/2026-12-07.md`, the other routes at 3 runs from `camosur/brain/evals/results/2026-12-03.md`):
+Results from the fictional public eval suite (projected at 100 calls/day, 3 runs per case, from `camosur/brain/evals/results/2026-12-03.md`):
 
 | Route | Model | Limit cases (strict) | Limit cases (2/3 runs) | Contract | Est. USD/month |
 |---|---|---|---|---|---:|
 | `guard` | `us.amazon.nova-lite-v1:0` | 10/10 | 10/10 | 30/30 | 0.07 |
 | `banter` | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 9/10 | 10/10 | 36/36 | 2.34 |
 | `reflection` | `us.amazon.nova-pro-v1:0` | 6/6 | 6/6 | 18/18 | 3.12 |
-| `west_marches` | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | 5/14 | 13/14 | 195/210 | 26.54 |
-
-Note: a case counts only if all 15 of its `west_marches` runs pass; 13 of the 14 pass at least two thirds. The common misses are a third line, which the bot trims, and, in `west-marches-name-not-race`, a character called by class. Run the suite before choosing a GM model.
 
 Run the eval suite against any candidate model:
 
@@ -122,23 +101,22 @@ python -m camosur.brain.evals --route banter --models <model-id> --guard-model <
 
 ## Deploying on AWS
 
-For a self-hosted AWS deployment (single Spot EC2 instance over IPv6, Litestream SQLite replication to S3, Bedrock Converse proxy Lambda, status page, and optional D&D hex map publishing), use the [terraform-aws-camosur](https://github.com/kjiwa/terraform-aws-camosur) Terraform module.
+For a self-hosted AWS deployment (single Spot EC2 instance over IPv6, Litestream SQLite replication to S3, Bedrock Converse proxy Lambda, status page, and optional publishing of an activity's pages), use the [terraform-aws-camosur](https://github.com/kjiwa/terraform-aws-camosur) Terraform module.
 
 ## Design and activities
 
 See [docs/architecture.md](docs/architecture.md) for process topology, message dispatch, and deployment diagrams.
 
 - **Chat** (`camosur/brain/chat/`): Presence windows, measured channel rhythm, burst holding, thread-aware addressing, catch-up remarks, conversation openers, link title fetching, optional cultural calendar awareness (`US`, `CA`, `GB`, `AU`, `INTL`) and per-channel timezones, outbound safety guard (`KEEP`/`DROP`) and a stop check (`YES`/`NO`) on each line for camosur that hushes the channel when told to stop, daily and monthly spend caps, and nightly reflection (`camosur/brain/reflect/`). Turn rules evaluate in order (`offline`, `away`, `hard`, `summon`, `answer`, `hushed`, `quiet`, `held`, `queued`, `late`, `ignored`, `other`, `engaged`, `unprompted`), and periodic ticks evaluate `offline`, `backlog`, `catchup`, and `opener`. The first line after camosur opens a conversation, or asks the room a question that replies to no one, is for camosur when it comes within an hour (or the thread window, if longer); a later one, while camosur is still here and the opener is in its recent lines, goes to the model, which may stay silent.
-- **West Marches** (`camosur/brain/west_marches/`): SRD 5.1 rules core (Fighter, Rogue, Cleric, Wizard to level 5; four races; spells to 3rd level; ~20 monsters), seeded hex map, expeditions, and shared journal. Players interact in-channel via `!dnd`: `!dnd status` recaps the campaign, the sender's character and last expedition and ends with a `Next:` line of what to type; `!dnd board` lists contracts for the nearest uncleared sites with their bounties, and `!dnd expedition accept <n>` takes one. Each feature hex holds a three-stage site: an approach check, a challenge that spawns the site's resident guardians, and a sanctum that pays loot. `!dnd town hire <name> <class>` adds a Human hireling of the hirer's level to a proposed expedition for 200 cp, at most two per player, and `!dnd town dismiss <name>` refunds it before the party sets out. The GM plays a hireling when its hirer speaks, outside a fight. `!dnd go`, `flee`, `explore`, `attack`, `cast`, `short rest`, `long rest` and `death save` are resolved in code; the GM then tells the story. Online, any other line is the GM's to play, including a command that does not name a real foe, spell or target. Entering town ends the expedition, and a character carried home dying or stable wakes with 1 hit point (SRD 5.1, Stabilizing a Creature). An expedition also ends after the campaign's idle limit passes without a turn: 3 hours unless the owner sets another with `campaign pace <name> <duration>` (`90m`, `48h`). While the budget is hard, an active expedition is paused and never times out; the pause ends at its next turn with a result, and the owner's `budget resume` lifts a hard stop sooner. An open expedition keeps camosur out of the channel's chat only while the last turn is within the room's thread window. In a story, `the <class>` becomes the character's name when one party member has that class. A long rest in town is the inn; afield it is a camp, with no foes standing and at least 1 hit point, once per expedition for each character. In a fight a command is its sender's turn, as is free text for which the GM plays something the speaker's character chose to do. Damage, saving throws and travel are not turns, and a refused command or a question changes nothing. A dying character's death save is its turn, once a round. A round ends once every living player has had a turn, or when one takes a second: each hireling then heals a fallen member of the party if it has the spell and slot, else attacks the first standing foe, and each foe attacks a living member picked at random. A bonus-action spell by command leaves the turn open, a spell by command names one target, and a rest takes the caster's hirelings along. A hireling counts in the encounter budget, takes half a player's share of coin and XP (its XP is not kept), gains no levels and leaves when the party returns. The post made when the party sets out and the campaign page list hirelings. Foes are drawn within the ring's challenge rating and spend the SRD 5.2.1 moderate XP budget for the living party (at most two per character); a spider's bite adds a poison save. Code prints every roll and hit point change as `Result:` lines and closes each turn with a `Next:` line; the model writes only the story. Each campaign has a public page, published under `map/` in `out` and linked from `[pages] url` (map, current expedition and foes, party, recent results, board, past expeditions) that shows character names, never handles or goals typed in the channel.
 - **Slap** (`camosur/brain/slap/`): `!slap <nick>` and `!slap <nick> with <item>` with configurable trout chance and cooldown.
 - **Seen** (`camosur/brain/seen/`): `!seen <nick>` reports per-channel last-seen activity (channel-only, never leaking DMs, other channels, hostmasks, or memory notes).
 - **Weather** (`camosur/brain/weather/`): `!weather <location>` looks up current conditions via Open-Meteo (with two-tier caching, optional Lambda proxy for IPv6-only hosts, guarded LLM replies, and deterministic fallback).
 - **Help** (`camosur/brain/help/`): `!help` lists public activity commands via NOTICE.
-- **Activities plugin API** (`camosur/brain/activity.py`): Additional activities register via the `camosur.activities` entry point group and may declare model `routes`, an `eval_route` for `python -m camosur.brain.evals`, help sections, and `[activities.<name>]` persona keys holding a string or a list of strings. `camosur.brain.testing` holds the test doubles for their tests.
+- **Plugins** (`camosur/brain/activity.py`): [margrave](https://github.com/kjiwa/margrave) adds the `!dnd` West Marches game, installed beside camosur with `pip install 'margrave[camosur]'`. Additional activities register via the `camosur.activities` entry point group and may declare model `routes`, an `eval_route` for `python -m camosur.brain.evals`, help sections, and `[activities.<name>]` persona keys holding a string or a list of strings. `camosur.brain.testing` holds the test doubles for their tests.
 
 ### Owner commands
 
-Private messages from configured owner masks or IRCv3 accounts are commands answered via NOTICE with no model call; non-owner DMs are ignored (except the one-time `claim <code>` bootstrap when unowned). Send `/msg <nick> help` to list `Core`, `Chat`, and `Activities` commands (`status`, `budget`, `schedule`, `presence`, `channel`, `person`, `mask`, `directive`, `campaign`, `flag`, `review`).
+Private messages from configured owner masks or IRCv3 accounts are commands answered via NOTICE with no model call; non-owner DMs are ignored (except the one-time `claim <code>` bootstrap when unowned). Send `/msg <nick> help` to list `Core`, `Chat`, and `Activities` commands (`status`, `budget`, `schedule`, `presence`, `channel`, `person`, `mask`, `directive`, `flag`, `review`).
 
 ## Development
 
@@ -155,7 +133,7 @@ Layout:
 
 - `camosur/irc/`: Standard-library-only IRC client (IRCv3 capabilities, SASL PLAIN, TLS certificate pinning, CTCP, rate limiting).
 - `camosur/relay/`: Multi-network IRC bridge, `!botlist`/`!rollcall`, ident server, and SQLite event/outbox loop.
-- `camosur/brain/`: Activity dispatch, chat presence/rhythm/guard/budget, nightly reflection, West Marches GM, owner commands, evals, and the review that measures a restored database (`camosur review --db <path> --out <the config's out>`) and imports its runs. Each run writes `artifact.json`; the brain renders the page (`report.html`, the last 30 runs: checks, today, trend, thermostat, slips, judge) from the stored flags and answers and publishes it under `review/` in `out`, refreshing it when an answer lands; runs are imported from `out`, a directory or `s3://bucket/prefix`. `review` lists every open check, oldest first, then a link (`<pages url>/review/<run>?t=<token>`), a token signed with the `[pages]` key (by default one made in the database) and valid for an hour. `review yes <n>` and `review no <n>` and the page's Checks card ("Yes, a slip" and "No" buttons, which on AWS need terraform-aws-camosur v0.8.0; until then the page shows the typed commands) settle a check the same way, so every surface counts it as answered. The judge's reasons name people and times, not event keys. An imported run may move a channel's chattiness one level toward a typical person's share of the room, one step per run date, within `review.chattiness_floor` and `chattiness_ceiling`; `channel set` pins a channel against that, `channel set <#chan> auto` unpins it, and `review undo <n>` reverts a move and pins the channel.
+- `camosur/brain/`: Activity dispatch, chat presence/rhythm/guard/budget, nightly reflection, owner commands, evals, and the review that measures a restored database (`camosur review --db <path> --out <the config's out>`) and imports its runs. Each run writes `artifact.json`; the brain renders the page (`report.html`, the last 30 runs: checks, today, trend, thermostat, slips, judge) from the stored flags and answers and publishes it under `review/` in `out`, refreshing it when an answer lands; runs are imported from `out`, a directory or `s3://bucket/prefix`. `review` lists every open check, oldest first, then a link (`<pages url>/review/<run>?t=<token>`), a token signed with the `[pages]` key (by default one made in the database) and valid for an hour. `review yes <n>` and `review no <n>` and the page's Checks card ("Yes, a slip" and "No" buttons, which on AWS need terraform-aws-camosur v0.8.0; until then the page shows the typed commands) settle a check the same way, so every surface counts it as answered. The judge's reasons name people and times, not event keys. An imported run may move a channel's chattiness one level toward a typical person's share of the room, one step per run date, within `review.chattiness_floor` and `chattiness_ceiling`; `channel set` pins a channel against that, `channel set <#chan> auto` unpins it, and `review undo <n>` reverts a move and pins the channel.
 - `camosur/shared/`: Shared SQLite store, key encoding, event helpers, and package version lookup.
 - `camosur/runner/`: CLI (`camosur`), config file and URL loading, `check`, the local pages server, CloudWatch/status/map wiring.
 - `scripts/`: Utility scripts (`models.py`, `transcript.py`, `corpus.py`) and the wheel check (`ci-wheel.sh`).
@@ -163,7 +141,3 @@ Layout:
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for third-party attributions.
-
-This work includes material taken from the System Reference Document 5.1 ("SRD 5.1") by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.
-
-This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.

@@ -207,14 +207,14 @@ def test_a_held_batch_does_not_hold_other_channels():
 def test_command_only_batches_bypass_mid_burst_while_mixed_and_chat_wait():
     app, db, clock, served = setup()
     slap = put(db, A, 0, 1, text="!slap bob")
-    dnd = put(db, A, 0, 2, text="!dnd help")
+    seen = put(db, A, 0, 2, text="!seen bob")
     feed = Feed(app, db, served)
     feed.poll()
-    assert served.calls == [(A, [slap, dnd])]
+    assert served.calls == [(A, [slap, seen])]
 
     mixed_slap = put(db, B, 0, 3, text="!slap bob")
     chat = put(db, B, 1, 4, text="and another thing")
     feed.poll()
-    assert served.calls == [(A, [slap, dnd])]
+    assert served.calls == [(A, [slap, seen])]
     settled(feed, clock, 1 + PRIOR.settle)
-    assert served.calls == [(A, [slap, dnd]), (B, [mixed_slap, chat])]
+    assert served.calls == [(A, [slap, seen]), (B, [mixed_slap, chat])]
