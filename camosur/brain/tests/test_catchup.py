@@ -6,20 +6,15 @@ import pytest
 from camosur.brain.chat import catchup, chattiness
 from camosur.brain.chat.policy import missed
 from camosur.brain.config import Budget, CatchUp
-from camosur.brain.tests.conftest import logged
-from camosur.brain.tests.state_support import put_state
-from camosur.brain.tests.test_handler import (  # fixtures and helpers shared with the handler tests
-    ALICE,
-    BOB,
-    CONFIG,
-    PK,
+from camosur.brain.testing import ALICE, BOB, PK, logged, outbox, put_state
+from camosur.brain.testing import APP_CONFIG as CONFIG
+from camosur.brain.tests.test_handler import (
     SESSION_STATE,
     app,
     bedrock,
     clock,
     feed,
     here,
-    outbox,
     set_chattiness,
 )
 from camosur.brain.turn.serve import tick

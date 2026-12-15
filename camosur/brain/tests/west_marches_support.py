@@ -2,15 +2,31 @@
 
 from dataclasses import replace
 
-from camosur.brain.west_marches import expedition, town
+from camosur.brain.config import Route
+from camosur.brain.testing import CONFIG, LOCAL
+from camosur.brain.testing import ask as host_ask
+from camosur.brain.west_marches import ROUTE, expedition, town
 from camosur.brain.west_marches.characters import build
 from camosur.brain.west_marches.srd import SRD_DIR, Srd
-from camosur.brain.west_marches.store import HEX_PREFIX, campaign_store
-from camosur.shared.keys import campaign_pk
+from camosur.brain.west_marches.store import HEX_PREFIX, campaign_pk, campaign_store
 
 SRD = Srd.load(SRD_DIR)
 CHANNEL = "efnet##lobby"
 CAMPAIGN = "west"
+
+
+def with_game_route(config, model="model.a", max_output_tokens=400):
+    """`config` with the route the game master speaks on."""
+    route = Route(model, True, max_output_tokens, 1.0, 4.0)
+    return replace(config, routes={**config.routes, ROUTE: route})
+
+
+GAME_CONFIG = with_game_route(CONFIG, "model.b", 300)
+
+
+def ask(store, text, local=LOCAL, sender=None):
+    """The reply lines of an owner or player command under `GAME_CONFIG`."""
+    return host_ask(store, text, local, GAME_CONFIG, sender)
 
 
 class ScriptedRng:

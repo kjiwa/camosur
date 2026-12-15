@@ -18,10 +18,12 @@ def _audience(ctx: Context) -> str:
     return OWNER if ctx.sender == owner(ctx) else PLAYER
 
 
-SECTION_ORDER = ("Core", "Chat", "Activities", "Play", "Campaign")
+SECTION_ORDER = ("Core", "Chat", "Activities")
 
 
-def _noun_lines(registry: CommandRegistry, audience: str) -> list[str]:
+def _noun_lines(
+    registry: CommandRegistry, audience: str, sections: tuple[str, ...]
+) -> list[str]:
     visible = [
         (n, summary)
         for n, summary in registry.nouns.items()
@@ -33,8 +35,8 @@ def _noun_lines(registry: CommandRegistry, audience: str) -> list[str]:
     for n, summary in visible:
         section = registry.sections.get(n, "Other")
         grouped.setdefault(section, []).append((n, summary))
-    ordered = [s for s in SECTION_ORDER if s in grouped]
-    ordered.extend(s for s in grouped if s not in SECTION_ORDER)
+    ordered = [s for s in sections if s in grouped]
+    ordered.extend(s for s in grouped if s not in sections)
     lines: list[str] = []
     for section in ordered:
         lines.append(f"{section}:")
@@ -46,7 +48,9 @@ def _noun_lines(registry: CommandRegistry, audience: str) -> list[str]:
 
 
 def register_help(
-    registry: CommandRegistry, footer: Callable[[Context], str] | None = None
+    registry: CommandRegistry,
+    footer: Callable[[Context], str] | None = None,
+    sections: tuple[str, ...] = SECTION_ORDER,
 ) -> None:
     @registry.command(
         "help",
@@ -59,7 +63,7 @@ def register_help(
     def help_(ctx: Context, noun: str | None) -> list[str]:
         audience = _audience(ctx)
         if noun is None:
-            lines = _noun_lines(registry, audience)
+            lines = _noun_lines(registry, audience, sections)
             lines.append(f'"{registry.help_cmd()} <noun>" shows its commands')
             if footer:
                 lines.append(footer(ctx))

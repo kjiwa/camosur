@@ -1,5 +1,6 @@
 # ruff: noqa: F401, F811
 import ast
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -7,8 +8,8 @@ from camosur.brain.commands.parse import channel
 from camosur.brain.commands.registry import Context
 from camosur.brain.config import Owner
 from camosur.brain.links import Links
-from camosur.brain.tests.commands_support import CONFIG
-from camosur.brain.tests.test_handler import PK, app, feed, here, outbox
+from camosur.brain.testing import CONFIG, PK, outbox
+from camosur.brain.tests.test_handler import app, feed, here
 from camosur.brain.transport import IRC, display_name, fold
 from camosur.brain.turn.owner import run_commands
 from camosur.brain.turn.people import observe
@@ -92,26 +93,18 @@ def test_only_transport_module_imports_camosur_irc_in_brain():
     assert offenders == []
 
 
-def test_only_west_marches_package_imports_brain_west_marches_in_brain():
-    brain_root = Path(__file__).resolve().parents[1]
+GAME_WORDS = re.compile(r"west.?marches|\bdnd\b|campaign|expedition", re.IGNORECASE)
+GAME_ENTRY_POINT = "camosur.brain.west_marches.activity:WEST_MARCHES"
+
+
+def test_no_host_module_names_the_game():
+    root = Path(__file__).resolve().parents[2]
     offenders: list[str] = []
-    for path in sorted(brain_root.rglob("*.py")):
-        rel = path.relative_to(brain_root)
-        if rel.parts[0] in ("west_marches", "tests", "evals"):
+    for path in sorted(root.rglob("*.py")):
+        rel = path.relative_to(root)
+        if "tests" in rel.parts or rel.parts[:2] == ("brain", "west_marches"):
             continue
-        tree = ast.parse(path.read_text(), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                if any(
-                    alias.name == "camosur.brain.west_marches"
-                    or alias.name.startswith("camosur.brain.west_marches.")
-                    for alias in node.names
-                ):
-                    offenders.append(rel.as_posix())
-            elif isinstance(node, ast.ImportFrom):
-                if node.module and (
-                    node.module == "camosur.brain.west_marches"
-                    or node.module.startswith("camosur.brain.west_marches.")
-                ):
-                    offenders.append(rel.as_posix())
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            if GAME_WORDS.search(line) and GAME_ENTRY_POINT not in line:
+                offenders.append(f"{rel.as_posix()}:{number}")
     assert offenders == []

@@ -4,11 +4,16 @@ from collections.abc import Iterable
 from functools import cache
 from importlib import import_module
 from importlib.metadata import entry_points
+from typing import TYPE_CHECKING, Any
 
 from camosur.brain import LOG, identity
 from camosur.brain.activity import Activity
 from camosur.brain.chat import CHAT
+from camosur.brain.config import ROUTE_SHAPES, RouteShape
 from camosur.brain.turn.session import Heard, Session
+
+if TYPE_CHECKING:
+    from camosur.brain.evals.route import EvalRoute
 
 ENTRY_POINT_GROUP = "camosur.activities"
 DEFAULT_ENTRY_POINTS: tuple[tuple[str, str], ...] = (
@@ -21,7 +26,7 @@ DEFAULT_ENTRY_POINTS: tuple[tuple[str, str], ...] = (
 FALLBACK = CHAT
 
 
-def _import_target(spec: str) -> Activity:
+def _import_target(spec: str) -> Any:
     module_name, _, attr = spec.partition(":")
     module = import_module(module_name)
     return getattr(module, attr)
@@ -68,6 +73,30 @@ def load_activities(
 def activities() -> tuple[Activity, ...]:
     """The loaded activities, loaded on first use."""
     return load_activities()
+
+
+def route_shapes(items: Iterable[Activity] | None = None) -> dict[str, RouteShape]:
+    """The host's routes and those `items` declare in `routes`; a name taken twice raises."""
+    shapes = dict(ROUTE_SHAPES)
+    for activity in activities() if items is None else items:
+        for name, shape in getattr(activity, "routes", {}).items():
+            if name in shapes:
+                raise ValueError(f"route {name!r} is declared twice")
+            shapes[name] = shape
+    return shapes
+
+
+def eval_routes(items: Iterable[Activity] | None = None) -> dict[str, "EvalRoute"]:
+    """The routes `items` declare in `eval_route`, by name; each is imported on the call."""
+    found = {}
+    for activity in activities() if items is None else items:
+        spec = getattr(activity, "eval_route", None)
+        if spec:
+            route = _import_target(spec)
+            if route.name in found:
+                raise ValueError(f"eval route {route.name!r} is declared twice")
+            found[route.name] = route
+    return found
 
 
 def public_commands(items: Iterable[Activity] | None = None) -> tuple[str, ...]:

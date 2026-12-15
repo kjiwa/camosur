@@ -1,7 +1,7 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from camosur.brain.tests.commands_support import ask
+from camosur.brain.testing import ask
 from camosur.shared.keys import chan_pk, event_sk
 
 LA = ZoneInfo("America/Los_Angeles")

@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from camosur.brain import context, outbox
 from camosur.brain.limits import LIMITS
 from camosur.brain.persona import Persona
-from camosur.brain.west_marches import hexmap, sites, town
+from camosur.brain.west_marches import ACTIVITY, hexmap, sites, town
 from camosur.brain.west_marches.characters import ALIVE, DYING, Character
 from camosur.brain.west_marches.commands import DND_REGISTRY
 from camosur.brain.west_marches.table import Table, srd
@@ -42,7 +42,7 @@ def _system(persona: Persona, self_nick: str | None = None) -> str:
         part
         for part in [
             context.identity(persona, self_nick),
-            persona.west_marches,
+            persona.activity_prompt(ACTIVITY),
             LIMITS,
             RULES,
         ]

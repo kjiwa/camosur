@@ -1,11 +1,9 @@
 from dataclasses import replace
 
 from camosur.brain.commands import run
-from camosur.brain.tests.commands_support import (
-    CONFIG,
-    LOCAL,
-    ask,
-)
+from camosur.brain.testing import LOCAL
+from camosur.brain.tests.west_marches_support import GAME_CONFIG as CONFIG
+from camosur.brain.tests.west_marches_support import ask
 from camosur.brain.west_marches.commands import run_dnd
 from camosur.brain.west_marches.store import campaign_store
 

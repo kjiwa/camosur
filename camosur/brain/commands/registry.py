@@ -120,7 +120,7 @@ def display_summary(command: Command) -> str:
 
 
 class CommandRegistry:
-    """A self-contained command namespace, optionally prefixed (e.g. `!dnd`)."""
+    """A self-contained command namespace, optionally prefixed with an activity's trigger."""
 
     def __init__(self, prefix: str = ""):
         self.prefix = prefix.strip()

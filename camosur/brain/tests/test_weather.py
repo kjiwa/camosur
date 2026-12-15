@@ -6,18 +6,8 @@ from camosur.brain import fetch
 from camosur.brain import outbox as brain_outbox
 from camosur.brain.lookup import LOOKUP_COOLDOWN_SECONDS as WEATHER_COOLDOWN_SECONDS
 from camosur.brain.lookup import MAX_QUEUED_LOOKUPS as MAX_QUEUED_WEATHER
-from camosur.brain.tests.test_handler import (
-    ALICE,
-    BOB,
-    PK,
-    app,
-    bedrock,
-    clock,
-    deliver,
-    feed,
-    here,
-    outbox,
-)
+from camosur.brain.testing import ALICE, BOB, PK, deliver, outbox
+from camosur.brain.tests.test_handler import app, bedrock, clock, feed, here
 from camosur.brain.turn.session import open_session
 from camosur.brain.weather import WEATHER
 from camosur.brain.weather.client import (

@@ -306,7 +306,7 @@ def test_adjacent_self_window_requires_no_intervening_human_and_within_one_hour(
 
 def test_effective_nicks_and_is_own_with_runtime_fallback():
     from camosur.brain.lines import effective_nicks, is_own
-    from camosur.brain.tests.commands_support import CONFIG
+    from camosur.brain.testing import CONFIG
 
     assert effective_nicks(("camosur", "camosur_"), None) == ("camosur", "camosur_")
     assert effective_nicks(("camosur", "camosur_"), "camosur_") == (

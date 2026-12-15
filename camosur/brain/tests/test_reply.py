@@ -7,19 +7,9 @@ import pytest
 from camosur.brain import context, guard, llm, outbox
 from camosur.brain.activity import Output
 from camosur.brain.chat import reply as chat_reply
-from camosur.brain.tests.conftest import logged
-from camosur.brain.tests.state_support import put_state
-from camosur.brain.tests.test_handler import (
-    ALICE,
-    PK,
-    SESSION_STATE,
-    Feed,
-    app,
-    clock,
-    feed,
-    here,
-)
-from camosur.brain.tests.test_handler import outbox as read_outbox
+from camosur.brain.testing import ALICE, PK, Feed, logged, put_state
+from camosur.brain.testing import outbox as read_outbox
+from camosur.brain.tests.test_handler import SESSION_STATE, app, clock, feed, here
 from camosur.brain.turn import reply as shared
 from camosur.brain.turn.people import build_people
 from camosur.brain.turn.reply import Scene

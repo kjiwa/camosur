@@ -7,7 +7,7 @@ import pytest
 from camosur.brain.chat.store import chat_store
 from camosur.brain.commands import run
 from camosur.brain.config import NetworkConfig
-from camosur.brain.tests.commands_support import CONFIG, ask
+from camosur.brain.testing import CONFIG, ask
 from camosur.shared.keys import SCHEDULE_KEY
 
 LA = ZoneInfo("America/Los_Angeles")

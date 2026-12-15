@@ -13,8 +13,6 @@ PRIV_PREFIX = "PRIV#"
 NET_PREFIX = "NET#"
 PERSON_PREFIX = "PERSON#"
 GUEST_PREFIX = "GUEST#"
-CAMPAIGN_PREFIX = "CAMPAIGN#"
-PC_PREFIX = "PC#"
 CTCP_PREFIX = "CTCP#"
 OPENER_PREFIX = "OPENER#"
 SEEN_PREFIX = "SEEN#"
@@ -77,15 +75,6 @@ def guest_pk(userhost: str) -> str:
 def person_pk(handle: str) -> str:
     """A guest handle is already a pk; a known person lives under PERSON#."""
     return handle if handle.startswith(GUEST_PREFIX) else f"{PERSON_PREFIX}{handle}"
-
-
-def campaign_pk(name: str) -> str:
-    return f"{CAMPAIGN_PREFIX}{name}"
-
-
-def pc_sk(name: str) -> str:
-    """A PC under its campaign is keyed by handle; its pointer under the person, by campaign."""
-    return f"{PC_PREFIX}{name}"
 
 
 def iso(epoch: float) -> str:

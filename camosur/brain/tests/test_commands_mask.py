@@ -1,9 +1,6 @@
 import pytest
 
-from camosur.brain.tests.commands_support import (
-    add_person,
-    ask,
-)
+from camosur.brain.testing import add_person, ask
 
 
 def test_mask_list_covers_everyone_or_one_person(store):
@@ -85,7 +82,7 @@ def test_masks_are_scoped_per_network(store):
     from dataclasses import replace
 
     from camosur.brain.config import NetworkConfig
-    from camosur.brain.tests.commands_support import CONFIG
+    from camosur.brain.testing import CONFIG
 
     multi = replace(
         CONFIG,

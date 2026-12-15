@@ -64,7 +64,7 @@ def _register_channel() -> None:
     for noun in DND_REGISTRY.nouns:
         if noun not in DND_REGISTRY.sections:
             DND_REGISTRY.set_section(noun, CAMPAIGN)
-    register_help(DND_REGISTRY, footer=_help_footer)
+    register_help(DND_REGISTRY, footer=_help_footer, sections=(PLAY, CAMPAIGN))
 
 
 def _help_footer(ctx: Context) -> str:

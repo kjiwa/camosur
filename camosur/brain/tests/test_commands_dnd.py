@@ -6,7 +6,7 @@ import pytest
 
 from camosur.brain.commands.registry import PLAYER, listed
 from camosur.brain.llm import OFFLINE
-from camosur.brain.tests.commands_support import CONFIG, LOCAL, ask
+from camosur.brain.testing import CONFIG, LOCAL, ask
 from camosur.brain.tests.west_marches_support import (
     CAMPAIGN,
     SRD,

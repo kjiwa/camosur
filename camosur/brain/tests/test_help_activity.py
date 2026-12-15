@@ -3,16 +3,8 @@
 # ruff: noqa: F401, F811
 from camosur.brain.activities import activities, public_commands
 from camosur.brain.help.activity import HELP
-from camosur.brain.tests.test_handler import (
-    ALICE,
-    PK,
-    app,
-    bedrock,
-    clock,
-    deliver,
-    feed,
-    outbox,
-)
+from camosur.brain.testing import ALICE, PK, deliver, outbox
+from camosur.brain.tests.test_handler import app, bedrock, clock, feed
 from camosur.brain.tests.test_west_marches_turn import CAROL
 from camosur.brain.tests.west_marches_support import open_campaign
 

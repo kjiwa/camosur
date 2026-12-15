@@ -1,19 +1,17 @@
 from camosur.brain import context, llm
 from camosur.brain.app import App
 from camosur.brain.chat import opener
-from camosur.brain.tests.schedule_support import WEEK_ITEM
-from camosur.brain.tests.state_support import put_state
-from camosur.brain.tests.test_handler import (
-    CONFIG,
+from camosur.brain.testing import APP_CONFIG as CONFIG
+from camosur.brain.testing import (
     FRIDAY_8PM,
     PK,
-    SESSION_STATE,
+    WEEK_ITEM,
     FakeBedrock,
     Feed,
     StubRng,
-    open_room,
-    tick,
+    put_state,
 )
+from camosur.brain.tests.test_handler import SESSION_STATE, open_room, tick
 from camosur.shared.keys import iso
 
 INTERESTS = ("hip hop", "FreeBSD and DOS", "Bluey", "BBS days")

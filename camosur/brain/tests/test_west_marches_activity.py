@@ -11,16 +11,8 @@ from camosur.brain.chat import CHAT
 from camosur.brain.lines import sk_of
 from camosur.brain.outbox import COMMAND_STEP, outbox_epoch
 from camosur.brain.store import LockBusy
-from camosur.brain.tests.test_handler import (
-    ALICE,
-    PK,
-    app,
-    clock,
-    deliver,
-    feed,
-    here,
-    outbox,
-)
+from camosur.brain.testing import ALICE, PK, deliver, outbox
+from camosur.brain.tests.test_handler import app, clock, feed, here
 from camosur.brain.tests.test_west_marches_turn import (
     BOB,
     CAROL,
@@ -40,7 +32,7 @@ from camosur.brain.tests.west_marches_support import (
 )
 from camosur.brain.turn.people import observe
 from camosur.brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_session
-from camosur.brain.west_marches import characters, expedition, gm, guide
+from camosur.brain.west_marches import camp_lines, characters, expedition, gm, guide
 from camosur.brain.west_marches.activity import WEST_MARCHES
 from camosur.brain.west_marches.characters import Character, build
 from camosur.brain.west_marches.store import campaign_store
@@ -301,7 +293,9 @@ def test_tick_in_hard_spend_posts_one_camp_line_a_day_and_marks_answered(
     west_marches_app.store.release_lock(PK, "test")
     feed.line(PK, BOB, "!dnd and I look around")
     WEST_MARCHES.tick(held(west_marches_app))
-    assert [i["text"] for i in outbox(db)].count(west_marches_app.persona.camp[0]) == 1
+    assert [i["text"] for i in outbox(db)].count(
+        camp_lines(west_marches_app.persona)[0]
+    ) == 1
     assert west_marches_app.store.pk_state(PK)["answered"] > last["sk"]
 
 
@@ -317,7 +311,7 @@ def test_a_turn_the_budget_stops_leaves_the_expedition_paused(
     llm.use(ScriptedBedrock())
     feed.line(PK, ALICE, "!dnd I open the door")
     WEST_MARCHES.tick(held(west_marches_app))
-    assert west_marches_app.persona.camp[0] in sent(db)
+    assert camp_lines(west_marches_app.persona)[0] in sent(db)
     assert stored(west_marches_app, exp).paused
 
 

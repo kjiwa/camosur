@@ -1,6 +1,4 @@
-from camosur.brain.tests.commands_support import (
-    ask,
-)
+from camosur.brain.testing import ask
 
 
 def test_channel_list_join_part_and_chattiness(store):
@@ -66,7 +64,7 @@ def test_multi_network_channel_commands_and_ambiguity(store):
     from dataclasses import replace
 
     from camosur.brain.config import NetworkConfig
-    from camosur.brain.tests.commands_support import CONFIG
+    from camosur.brain.testing import CONFIG
 
     multi = replace(
         CONFIG,
@@ -114,7 +112,7 @@ def test_channel_list_marks_a_network_that_is_not_configured(store):
 def test_channel_calendars_and_timezone_commands(store):
     from dataclasses import replace
 
-    from camosur.brain.tests.commands_support import CONFIG
+    from camosur.brain.testing import CONFIG
 
     cfg = replace(CONFIG, calendars=("US",))
     ask(store, "channel join #Den", config=cfg)

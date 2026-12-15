@@ -1,142 +1,49 @@
-import random
 from dataclasses import replace
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import timedelta
 
 import pytest
 from botocore.exceptions import ClientError
 
-from camosur.brain import context, llm
+from camosur.brain import context
 from camosur.brain import outbox as outbox_module
 from camosur.brain.app import App
 from camosur.brain.chat import chattiness, policy, upkeep
 from camosur.brain.chat import marks as marks_module
 from camosur.brain.chat.store import chat_store
-from camosur.brain.config import Budget, Config, NetworkConfig, Route
+from camosur.brain.config import Budget, Config, NetworkConfig
 from camosur.brain.lines import names
 from camosur.brain.seen import SEEN
 from camosur.brain.store import LockBusy
-from camosur.brain.tests.conftest import logged
-from camosur.brain.tests.schedule_support import WEEK_ITEM
-from camosur.brain.tests.state_support import put_state
+from camosur.brain.testing import (
+    ALICE,
+    BOB,
+    FRIDAY_8PM,
+    PK,
+    WEEK_ITEM,
+    FakeBedrock,
+    Feed,
+    StubRng,
+    deliver,
+    logged,
+    outbox,
+    put_state,
+    stubbed_model,
+)
+from camosur.brain.testing import APP_CONFIG as CONFIG
+from camosur.brain.tests.west_marches_support import with_game_route
 from camosur.brain.turn import marks, queue, signoff
-from camosur.brain.turn.serve import serve_batch, tick
+from camosur.brain.turn.serve import tick
 from camosur.brain.turn.session import open_session
 from camosur.brain.west_marches.store import campaign_store
-from camosur.shared.keys import chan_pk, event_sk, iso
+from camosur.shared.keys import chan_pk, iso
 
-PK = "CHAN#efnet##lobby"
-STOP_CHECK_USD = 100 * 0.1e-6 + 10 * 0.4e-6
-ALICE = "alice!~alice@203.0.113.5"
-BOB = "bob!~bob@198.51.100.7"
 OWNER_PREFIX = "daVE|!~erin@2001:db8:754:3c00:1:2:3:4"
-CONFIG = Config(
-    timezone="America/Los_Angeles",
-    owner_handle="erin",
-    networks={
-        "efnet": NetworkConfig(
-            "efnet", ("camosur", "camosur_"), ("*!*erin@2001:db8:754:3c??:*",)
-        )
-    },
-    routes={
-        "banter": Route("model.a", True, 300, 1.0, 4.0),
-        "west_marches": Route("model.a", True, 400, 1.0, 4.0),
-        "guard": Route("model.g", False, 5, 0.1, 0.4),
-    },
-    budget=Budget(
-        usd_per_day=1.0, usd_per_month=20.0, soft_ratio=0.8, lines_per_hour=30
-    ),
-)
-FRIDAY_8PM = datetime(2026, 11, 20, 20, tzinfo=ZoneInfo("America/Los_Angeles"))
+STOP_CHECK_USD = 100 * 0.1e-6 + 10 * 0.4e-6
 HERE_STATE = {
     "here": True,
     "until": "2026-11-20T21:00:00",
     "window_end": "2026-11-20T23:45:00",
 }
-
-
-class StubRng(random.Random):
-    """random() is fixed; uniform and choice take the first option."""
-
-    def __init__(self, value=0.0):
-        super().__init__(0)
-        self.value = value
-
-    def random(self):
-        return self.value
-
-    def uniform(self, a, b):
-        return a
-
-    def choice(self, seq):
-        return seq[0]
-
-
-class FakeBedrock:
-    def __init__(self):
-        self.calls = []
-        self.text = "yo"
-        self.guard_text = "KEEP"
-        self.stop_text = "NO"
-        self.stop_calls = []
-        self.guard_calls = []
-        self.guard_error = None
-        self.error = None
-        self.texts = []
-
-    def converse(self, **kwargs):
-        if kwargs["modelId"] == "model.g":
-            if kwargs["system"][0]["text"].startswith("You read an IRC channel"):
-                self.stop_calls.append(kwargs)
-                return self._answer(self.stop_text)
-            self.guard_calls.append(kwargs)
-            if self.guard_error:
-                raise self.guard_error
-            return self._answer(self.guard_text)
-        self.calls.append(kwargs)
-        if self.error:
-            raise self.error
-        step = self.texts.pop(0) if self.texts else self.text
-        if isinstance(step, Exception):
-            raise step
-        return self._answer(step)
-
-    @staticmethod
-    def _answer(text):
-        return {
-            "output": {"message": {"content": [{"text": text}]}},
-            "stopReason": "end_turn",
-            "usage": {"inputTokens": 100, "outputTokens": 10},
-        }
-
-
-class Feed:
-    """Writes events as the relay would and returns them."""
-
-    def __init__(self, db, clock):
-        self.db = db
-        self.clock = clock
-        self.seq = 0
-
-    def line(self, pk, source, text, kind="say", ago=5, own=False):
-        attrs = {"self": True} if own else {}
-        return self.event(pk, kind, source, ago, {"text": text, **attrs})
-
-    def event(self, pk, kind, source, ago=5, attrs=None):
-        self.seq += 1
-        sk = event_sk(self.clock.now - ago, self.seq)
-        fields = {"kind": kind, "source": source, **(attrs or {})}
-        self.db.put(pk, sk, fields)
-        return {"pk": pk, "sk": sk, **fields}
-
-
-def deliver(app, *events):
-    """Serves the events per pk in sk order, as the feed does."""
-    batches = {}
-    for event in sorted(events, key=lambda e: e["sk"]):
-        batches.setdefault(event["pk"], []).append(event)
-    for pk, batch in batches.items():
-        serve_batch(app, pk, batch)
 
 
 @pytest.fixture
@@ -146,10 +53,10 @@ def clock(clock):
 
 
 @pytest.fixture
-def bedrock(monkeypatch):
+def bedrock():
     fake = FakeBedrock()
-    monkeypatch.setattr(llm, "_model", llm.ConverseChatModel(fake))
-    return fake
+    with stubbed_model(fake):
+        yield fake
 
 
 @pytest.fixture
@@ -172,10 +79,6 @@ def here(store):
 @pytest.fixture
 def feed(db, clock):
     return Feed(db, clock)
-
-
-def outbox(db):
-    return db.between("OUTBOX")
 
 
 def test_addressed_line_while_here_queues_delayed_items(
@@ -2213,6 +2116,7 @@ def test_west_marches_activity_events_are_isolated_from_banter_and_farewells(
 def test_in_channel_dnd_commands_leader_start_and_opening_scene(
     app, here, feed, bedrock, db, store
 ):
+    app.config = with_game_route(app.config)
     db.put(
         PK,
         "META",

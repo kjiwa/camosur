@@ -78,7 +78,7 @@ def _unsaid(
     return kept
 
 
-def _redraft_messages(messages: list[dict], raw_text: str, reason: str) -> list[dict]:
+def redraft_messages(messages: list[dict], raw_text: str, reason: str) -> list[dict]:
     note = _REDRAFT_NOTE.format(reason=reason or "policy check")
     prior = raw_text.strip() or "(blocked)"
     return [
@@ -148,7 +148,7 @@ def _retry_converse(
     prior_text: str,
     reason: str,
 ) -> list[outbox.Line] | None:
-    retry_messages = _redraft_messages(messages, prior_text, reason)
+    retry_messages = redraft_messages(messages, prior_text, reason)
     result = _call(session, output, system, retry_messages)
     if result is None:
         return None

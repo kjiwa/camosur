@@ -59,7 +59,6 @@ LITERALS = (
     "NET#",
     "PERSON#",
     "GUEST#",
-    "CAMPAIGN#",
     "EV#",
     "CTCP#",
     "SEEN#",

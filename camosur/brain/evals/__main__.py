@@ -19,7 +19,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--route",
         required=True,
-        choices=cases.ROUTES,
+        choices=cases.routes(),
         help="which production prompt path and model slot the cases run through",
     )
     parser.add_argument("--models", nargs="+", required=True)

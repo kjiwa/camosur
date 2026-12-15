@@ -1,5 +1,5 @@
 """The owner's pages over HTTP, served from a directory `out`: sign-in, status and review
-behind a signed token, and the public campaign maps."""
+behind a signed token, and the public pages an activity publishes under `map/`."""
 
 import errno
 import json
@@ -26,7 +26,7 @@ LOG = logging.getLogger("brain.pages")
 
 HTML = "text/html; charset=utf-8"
 TEXT = "text/plain; charset=utf-8"
-# Content type and cache policy of what a campaign publishes.
+# Content type and cache policy of what an activity publishes under `map/`.
 MAP_TYPES = {
     ".html": (HTML, "no-cache"),
     ".svg": ("image/svg+xml; charset=utf-8", "public, max-age=60"),

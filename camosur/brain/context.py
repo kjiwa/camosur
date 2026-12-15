@@ -144,7 +144,7 @@ class PromptInputs:
     cue: str | None = None
     followup: bool = False
     other: str = ""
-    table_note: str = ""
+    channel_note: str = ""
     max_context_tokens: int | None = None
     room_note: str = ""
     recent_openers: Sequence[str] = ()
@@ -177,8 +177,8 @@ def _system(inputs: PromptInputs) -> str:
         LIMITS,
         inputs.presence_note,
     ]
-    if inputs.table_note:
-        sections.append(inputs.table_note)
+    if inputs.channel_note:
+        sections.append(inputs.channel_note)
     people_sys = _people_system(inputs.people)
     if people_sys:
         sections.append(people_sys)

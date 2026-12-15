@@ -6,12 +6,13 @@ from collections.abc import Callable
 from camosur.brain import LOG, identity
 from camosur.brain.activity import CommandSpec
 from camosur.brain.commands.registry import CommandRegistry
+from camosur.brain.config import RouteShape
 from camosur.brain.lines import HUMAN_KINDS, sk_of
 from camosur.brain.store import Store
 from camosur.brain.turn.marks import mark_answered
 from camosur.brain.turn.people import resolve
 from camosur.brain.turn.session import Heard, Session, budget_status
-from camosur.brain.west_marches import expedition, gm, guide, post, table
+from camosur.brain.west_marches import ROUTE, expedition, gm, guide, post, table
 from camosur.brain.west_marches.commands import (
     DND_PREFIX,
     DND_REGISTRY,
@@ -123,6 +124,8 @@ def _pause(gs: CampaignStore, campaign: str, exp: expedition.Expedition):
 
 
 class WestMarches:
+    routes = {ROUTE: RouteShape(True, 400, fallback=True)}
+    eval_route = "camosur.brain.west_marches.evals:ROUTE"
     commands: tuple[CommandSpec, ...] = (
         CommandSpec(
             (DND_REGISTRY.prefix,),

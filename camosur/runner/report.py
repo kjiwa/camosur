@@ -4,7 +4,8 @@ and the few lines `camosur run` opens with."""
 import textwrap
 from collections.abc import Iterator, Mapping, Sequence
 
-from camosur.brain.config import CHATTINESS_NAMES, ROUTE_SHAPES, Config, Route
+from camosur.brain.activities import route_shapes
+from camosur.brain.config import CHATTINESS_NAMES, Config, Route
 from camosur.relay.config import FAMILIES, NetworkConfig
 from camosur.relay.config import Config as RelayConfig
 from camosur.runner.config import RunSpec
@@ -81,7 +82,10 @@ def _settings(spec: RunSpec) -> Iterator[Section]:
     if brain.offline:
         yield "routes", {"banter": _offline_model(brain)}
     else:
-        yield "routes", {name: _route(brain.routes.get(name)) for name in ROUTE_SHAPES}
+        yield (
+            "routes",
+            {name: _route(brain.routes.get(name)) for name in route_shapes()},
+        )
     yield "budget", vars(brain.budget)
     yield "catchup", vars(brain.catchup)
     yield "slap", vars(brain.slap)

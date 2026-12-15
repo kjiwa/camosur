@@ -5,7 +5,7 @@ import pytest
 
 from camosur.brain.chat.store import chat_store
 from camosur.brain.commands import run
-from camosur.brain.tests.commands_support import CONFIG, LOCAL, ask
+from camosur.brain.testing import CONFIG, LOCAL, ask
 from camosur.shared.keys import SCHEDULE_KEY
 
 LA = ZoneInfo("America/Los_Angeles")
@@ -135,7 +135,7 @@ def test_per_network_schedule_override_and_reset(store):
     from dataclasses import replace
 
     from camosur.brain.config import NetworkConfig
-    from camosur.brain.tests.commands_support import CONFIG
+    from camosur.brain.testing import CONFIG
 
     multi = replace(
         CONFIG,

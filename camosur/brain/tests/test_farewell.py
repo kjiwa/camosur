@@ -8,7 +8,7 @@ from camosur.brain.chat.attendance import spoke_this_session
 from camosur.brain.config import DEFAULT_IGNORE_PREFIXES
 from camosur.brain.lines import epoch_of
 from camosur.brain.rhythm import PRIOR
-from camosur.brain.tests.conftest import logged
+from camosur.brain.testing import logged
 
 ZONE = ZoneInfo("America/Los_Angeles")
 SINCE = "2026-11-20T19:30:00"
@@ -125,7 +125,7 @@ def test_human_line_before_session_start_skips_farewell(calls, caplog):
 
 
 def test_farewell_converse_uses_farewell_guard_cue(monkeypatch):
-    from camosur.brain import context, guard
+    from camosur.brain import context
     from camosur.brain.chat import reply
 
     seen = []
@@ -145,7 +145,7 @@ def test_farewell_converse_uses_farewell_guard_cue(monkeypatch):
     )
     reply.converse(sess, [], cue=context.FAREWELL)
     assert len(seen) == 1
-    assert seen[0].cue == guard.FAREWELL
+    assert seen[0].cue == reply.FAREWELL_CUE
 
 
 def test_already_said_goodbye_skips_farewell(calls, caplog):
