@@ -9,9 +9,17 @@ class FakeServer:
     """Accepts one client at a time and answers like a small IRC server."""
 
     def __init__(
-        self, taken=(), members=None, bot_token=None, motd="376", caps="", nicklen=9
+        self,
+        taken=(),
+        members=None,
+        bot_token=None,
+        motd="376",
+        caps="",
+        nicklen=9,
+        accounts=None,
     ):
         self.bot_token = bot_token
+        self.accounts = accounts
         self.motd = motd
         self.caps = caps
         self.nicklen = nicklen
@@ -81,6 +89,8 @@ class FakeServer:
             tokens = f"NICKLEN={self.nicklen} CASEMAPPING=rfc1459"
             if self.bot_token:
                 tokens += f" BOT={self.bot_token}"
+            if self.accounts is not None:
+                tokens += " WHOX"
             self.send(f":srv 005 {self.nick} {tokens} :ok")
             self.send(f":srv {self.motd} {self.nick} :end of MOTD")
 
@@ -98,8 +108,17 @@ class FakeServer:
 
     def on_who(self, msg):
         channel = msg.params[0]
+        token = msg.params[1].partition(",")[2] if len(msg.params) > 1 else ""
         for nick, (user, host) in self.members.get(channel, {}).items():
-            self.send(f":srv 352 {self.nick} {channel} {user} {host} srv {nick} H :0 x")
+            if token:
+                account = self.accounts.get(nick, "0")
+                self.send(
+                    f":srv 354 {self.nick} {token} {channel} {user} {host} {nick} {account}"
+                )
+            else:
+                self.send(
+                    f":srv 352 {self.nick} {channel} {user} {host} srv {nick} H :0 x"
+                )
         self.send(f":srv 315 {self.nick} {channel} :End of WHO list")
 
     def on_part(self, msg):
@@ -148,6 +167,8 @@ class Recorder(irc.Client):
         self.member_maps = {}
         self.ctcp_requests = []
         self.nick_changes = []
+        self.account_changes = []
+        self.invites = []
 
     def ready(self):
         for channel in self.join:
@@ -169,6 +190,12 @@ class Recorder(irc.Client):
 
     def nick_changed(self, nick):
         self.nick_changes.append(nick)
+
+    def account_changed(self, channel):
+        self.account_changes.append(channel)
+
+    def invited(self, channel, prefix, account):
+        self.invites.append((channel, prefix, account))
 
     def kinds(self, channel):
         return [kind for chan, kind, _ in self.channel_events if chan == channel]

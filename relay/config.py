@@ -80,6 +80,8 @@ class NetworkConfig:
     botlist_commands: tuple[str, ...] | None = None
     sasl_username: str = ""
     sasl_password_env: str = ""
+    supervised: bool = False
+    owner_accounts: tuple[str, ...] = ()
 
     def uses_tls(self, host: str) -> bool:
         return self.tls.get(host, True)
@@ -124,6 +126,10 @@ class NetworkConfig:
         if botlist and not maintainer:
             raise ValueError(f"network {name!r} botlist requires maintainer")
         sasl_username, sasl_password_env = _sasl(name, raw, servers)
+        supervised = bool(raw.get("supervised", False))
+        owner_accounts = tuple(raw.get("owner_accounts", ()))
+        if supervised and not owner_accounts:
+            raise ValueError(f"network {name!r}: supervised requires owner_accounts")
         return cls(
             name=check_network(name),
             servers=tuple(server["host"] for server in servers),
@@ -152,6 +158,8 @@ class NetworkConfig:
             botlist_commands=commands,
             sasl_username=sasl_username,
             sasl_password_env=sasl_password_env,
+            supervised=supervised,
+            owner_accounts=owner_accounts,
         )
 
 

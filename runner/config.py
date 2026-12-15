@@ -7,12 +7,12 @@ import json
 import os
 import re
 import tomllib
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from brain import detect
 from brain.app import EXAMPLE_PERSONA
@@ -63,6 +63,7 @@ RELAY_NETWORK_KEYS = (
     "botlist_commands",
     "sasl_username",
     "sasl_password_env",
+    "supervised",
 )
 
 
@@ -194,6 +195,11 @@ def derive_network(host: str) -> str:
     return check_network(slug)
 
 
+def _channel_names(raw: Iterable[str]) -> list[str]:
+    """Channel names with their prefix: a bare name is a `#` channel."""
+    return [c if c.startswith("#") else f"#{c}" for c in raw if c.strip("# ")]
+
+
 def parse_irc_url(url: str) -> ParsedUrl:
     """Parses `[ircs://]host[:port][/#chan[,#chan2]][?fingerprint=...]` or `irc://...`; a
     bare host is `ircs`."""
@@ -210,13 +216,9 @@ def parse_irc_url(url: str) -> ParsedUrl:
     raw_chan = parts.fragment
     if "?" in raw_chan and not raw_query:
         raw_chan, raw_query = raw_chan.split("?", 1)
-    if raw_chan:
-        raw_channels = [
-            f"#{c.lstrip('#')}" for c in raw_chan.split(",") if c.strip("# ")
-        ]
-    else:
-        path = parts.path.lstrip("/")
-        raw_channels = [f"#{c.lstrip('#')}" for c in path.split(",") if c.strip("# ")]
+    # The fragment's own `#` is the first channel's prefix.
+    listed = f"#{raw_chan}" if raw_chan else unquote(parts.path.lstrip("/"))
+    raw_channels = _channel_names(listed.split(","))
     query = parse_qs(raw_query)
     fp_list = query.get("fingerprint") or query.get("fp")
     fp = normalize_fingerprint(fp_list[0]) if fp_list else None
@@ -290,16 +292,18 @@ def _network(
     channels: tuple[str, ...],
 ) -> _Network:
     """Builds one network's brain and relay settings from its `[networks.<name>]` table."""
+    owner_accounts = list(table.get("owner_accounts", ()))
     brain = {
         "nicks": list(nicks),
         "owner_masks": list(table.get("owner_masks", ())),
-        "owner_accounts": list(table.get("owner_accounts", ())),
+        "owner_accounts": owner_accounts,
         **_present(table, BRAIN_NETWORK_KEYS),
     }
     relay = {
         "servers": servers,
         "nicks": list(nicks),
         "ident": table.get("ident", False),
+        "owner_accounts": owner_accounts,
         **_present(table, RELAY_NETWORK_KEYS),
     }
     return _Network(brain, relay, channels, table)
@@ -399,9 +403,7 @@ def _file_network(
     nicks = tuple(table.get("nicks") or ())
     if nick or not nicks:
         nicks = _nicks_for(persona, nick)
-    channels = tuple(
-        f"#{c.lstrip('#')}" for c in table.get("channels", []) if c.strip("# ")
-    )
+    channels = tuple(_channel_names(table.get("channels", [])))
     servers = [_parse_server(s) for s in raw_servers]
     return _network({**owner, **table}, nicks, servers, channels)
 

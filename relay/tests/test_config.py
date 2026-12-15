@@ -2,7 +2,7 @@ import socket
 
 import pytest
 
-from relay.config import Config
+from relay.config import Config, NetworkConfig
 
 
 def _net(**overrides):
@@ -190,3 +190,20 @@ def test_config_rejects_sasl_username_with_plaintext_server():
                 }
             }
         )
+
+
+def test_config_reads_supervised_and_requires_owner_accounts():
+    raw = {
+        "servers": [{"host": "irc.test"}],
+        "nicks": ["camosur"],
+        "realname": "camosur",
+        "family": "any",
+        "ident": False,
+    }
+    assert NetworkConfig.from_dict("efnet", raw).supervised is False
+    net = NetworkConfig.from_dict(
+        "efnet", {**raw, "supervised": True, "owner_accounts": ["Ada"]}
+    )
+    assert (net.supervised, net.owner_accounts) == (True, ("Ada",))
+    with pytest.raises(ValueError, match="supervised requires owner_accounts"):
+        NetworkConfig.from_dict("efnet", {**raw, "supervised": True})

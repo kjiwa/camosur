@@ -4,6 +4,12 @@ from camosur.irc.tests.support import FakeServer, scenario, wait_for
 from relay.tests.support import FakeStore, running
 
 
+async def in_channel(store, server, name="#a"):
+    """Waits until the session is in `name`, then forgets the events of getting there."""
+    await wait_for(lambda: name in store.members)
+    store.events.clear()
+
+
 def test_registers_joins_and_stores_events_in_order():
     async def body():
         store, server = FakeStore(), FakeServer()
@@ -77,8 +83,9 @@ def test_outbox_line_lost_claim_is_not_sent():
 def test_outbox_kinds_and_private_target():
     async def body():
         store, server = FakeStore(), FakeServer()
+        store.joined = {"#a"}
         async with running(store, server):
-            await server.until(lambda: server.welcomed)
+            await in_channel(store, server)
             store.outbox.append(
                 {"sk": "t#1", "target": "Bob", "text": "hi", "kind": "notice"}
             )
@@ -99,8 +106,9 @@ def test_outbox_kinds_and_private_target():
 def test_outbox_text_cannot_inject_a_command():
     async def body():
         store, server = FakeStore(), FakeServer()
+        store.joined = {"#a"}
         async with running(store, server):
-            await server.until(lambda: server.welcomed)
+            await in_channel(store, server)
             store.outbox.append(
                 {"sk": "t#1", "target": "#a", "text": "hi\r\nQUIT :pwned"}
             )
@@ -127,8 +135,9 @@ def test_outbox_text_cannot_inject_a_command():
 def test_long_outbox_text_is_split():
     async def body():
         store, server = FakeStore(), FakeServer()
+        store.joined = {"#a"}
         async with running(store, server):
-            await server.until(lambda: server.welcomed)
+            await in_channel(store, server)
             store.outbox.append(
                 {"sk": "t#1", "target": "#a", "text": " ".join(["word"] * 200)}
             )
@@ -237,8 +246,9 @@ def test_session_emits_account_tag_from_irc_events():
 def test_outbox_reply_to_propagates_to_emitted_self_event():
     async def body():
         store, server = FakeStore(), FakeServer()
+        store.joined = {"#a"}
         async with running(store, server):
-            await server.until(lambda: server.welcomed)
+            await in_channel(store, server)
             store.outbox.append(
                 {
                     "sk": "t#1",
@@ -259,8 +269,9 @@ def test_outbox_reply_to_propagates_to_emitted_self_event():
 def test_outbox_opener_mark_propagates_to_emitted_self_event():
     async def body():
         store, server = FakeStore(), FakeServer()
+        store.joined = {"#a"}
         async with running(store, server):
-            await server.until(lambda: server.welcomed)
+            await in_channel(store, server)
             store.outbox.append(
                 {
                     "sk": "t#1",
@@ -287,3 +298,18 @@ def test_session_persists_active_nick_on_welcome_and_rename():
             await wait_for(lambda: store.nicks.get("efnet") == "Guest123")
 
     scenario(body)
+
+
+def test_outbox_line_for_a_channel_it_is_not_in_is_dropped(caplog):
+    async def body():
+        store, server = FakeStore(), FakeServer()
+        async with running(store, server):
+            await server.until(lambda: server.welcomed)
+            store.outbox.append({"sk": "t#1", "target": "#Den", "text": "anyone"})
+            await wait_for(lambda: store.outbox == [])
+            await asyncio.sleep(0.2)
+            assert not any("anyone" in line for line in server.lines)
+        assert store.events == []
+
+    scenario(body)
+    assert "dropped outbox line for unjoined channel=#Den network=efnet" in caplog.text

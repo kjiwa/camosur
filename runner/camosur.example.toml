@@ -42,6 +42,9 @@ channels = ["#test"]
 # Without any, the first run prints a one-time code that claims ownership.
 #owner_masks = []
 #owner_accounts = []
+# Stay in a channel only while an owner account is in it: leave when none is, and come
+# back when an owner invites it. Needs owner_accounts.
+#supervised = false
 # Answer RFC 1413 ident queries.
 #ident = false
 # Answer !botlist and !rollcall; needs maintainer.

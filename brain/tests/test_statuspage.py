@@ -451,3 +451,12 @@ def test_two_networks_get_labeled_rows_and_one_without_a_row_gets_none(store):
 def test_published_errors_carry_no_mask_or_address(store, error, published):
     put_link(store, connected=False, error=error)
     assert f'last error: "{published}"' in link_rows(build(store))[0]["caption"]
+
+
+def test_a_channel_the_relay_left_says_it_waits_for_its_owner(store):
+    seed_channel(store, "##Ada|")
+    seed_channel(store, "#Lobby")
+    store.db.put("NET#efnet", "WAITING", {"channels": ["##ada|"]})
+    rows = build(store)["channels"]["rows"]
+    assert rows[0]["caption"].startswith("waiting for its owner; ")
+    assert "waiting" not in rows[1]["caption"]

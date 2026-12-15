@@ -12,6 +12,7 @@ from shared.keys import (
     LINK_SK,
     NICK_SK,
     OUTBOX,
+    WAITING_SK,
     ctcp_sk,
     event_sk,
     iso,
@@ -66,6 +67,10 @@ class Store:
             LINK_SK,
             {"connected": connected, "since": iso(epoch), "error": error},
         )
+
+    def put_waiting(self, network: str, channels: list[str]) -> None:
+        """The folded channels the relay left until an owner is in them."""
+        self.db.put(net_pk(network), WAITING_SK, {"channels": channels})
 
     def commands(self) -> tuple[str, ...]:
         """Public activity command triggers published by the brain."""
