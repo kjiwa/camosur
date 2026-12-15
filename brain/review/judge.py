@@ -16,7 +16,7 @@ RETRIES = 2
 BACKOFF_SECONDS = 60  # llm.Busy: the same call may work in a minute
 
 SYSTEM = """\
-You review recent lines of an IRC channel. {nick} is a bot that talks like a regular. Judge one property of one line of {nick}'s, as a person in the channel would.
+You review recent lines of an IRC channel. {nick} is a bot that talks like a regular, with a job and a past of its own: speaking from them, or shrugging off a remark that it is a bot, is in character. Judge one property of one line of {nick}'s, as a person in the channel would.
 
 Property: the bot {about}.
 Example: {example}

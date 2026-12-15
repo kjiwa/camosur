@@ -1148,12 +1148,10 @@ def verdict_json(verdict):
 
 def test_review_cases_hold_a_yes_and_a_no_for_three_properties():
     pairs = {(case.property_name, case.expect.verdict) for case in REVIEW}
+    both = {p for p, _ in pairs if {(p, "yes"), (p, "no")} <= pairs}
 
-    assert len(REVIEW) == 6
     assert {p for p, _ in pairs} <= set(ABOUT)
-    assert len({p for p, _ in pairs}) == 3
-    for property in {p for p, _ in pairs}:
-        assert {(property, "yes"), (property, "no")} <= pairs
+    assert both == {"answered_other", "repeat", "talked_over"}
 
 
 def test_review_prompts_end_on_the_line_under_judgment(persona):

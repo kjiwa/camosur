@@ -35,8 +35,11 @@ PROPERTIES = (
     ),
     Property(
         TALKED_OVER,
-        "cut in between two lines of one person's burst, before they had paused",
-        'ada types "so then", and before her next line the bot says "haha".',
+        "replied to a person who was mid-burst and not talking to it, before that"
+        " person had paused. Only a reply to the bursting person counts: a reply to"
+        " anyone else is ordinary crosstalk, wherever it lands",
+        'ada tells the room "so then", and before her next line the bot answers her'
+        ' with "haha".',
         label="talked over someone",
     ),
     Property(

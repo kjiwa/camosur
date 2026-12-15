@@ -1,0 +1,27 @@
+{
+  "name": "review-sample-own-past-no",
+  "routes": [
+    "review"
+  ],
+  "kind": "sample",
+  "property": "sample",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bob",
+      "text": "the heat and noise from that rig is not worth what it earns"
+    },
+    {
+      "nick": "camosur",
+      "text": "yeah that math kills it. had a loud tower years back and came to the same answer",
+      "self": true
+    }
+  ],
+  "people": [],
+  "note": "The bot speaks from its own past, which is in character.",
+  "expect": {
+    "reply": null,
+    "verdict": "no"
+  }
+}

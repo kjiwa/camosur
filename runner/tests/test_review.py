@@ -11,7 +11,7 @@ from brain import llm
 from brain.review import inbox
 from runner import config as runner_config
 from runner import main as runner
-from shared.keys import chan_pk, event_sk
+from shared.keys import TURN_PREFIX, chan_pk, event_sk, iso
 from shared.sqlite import Db
 
 PK = chan_pk("efnet", "#lobby")
@@ -29,7 +29,9 @@ def db_path(tmp_path):
     db = Db(path)
     db.put(PK, "META", {"name": "#lobby"})
     now = time.time()
-    put_line(db, now - 3600, 1, "ada!a@host", "so then")
+    heard = put_line(db, now - 3600, 1, "ada!a@host", "so then")
+    turn = {"kind": "channel", "action": "unprompted", "said": 1, "anchor_sk": heard}
+    db.put(PK, f"{TURN_PREFIX}{iso(now - 3597)}", turn)
     put_line(db, now - 3595, 2, "camosur!c@host", "haha", self=True)
     put_line(db, now - 3588, 3, "ada!a@host", "and then the")
     db.conn.close()
@@ -39,7 +41,8 @@ def db_path(tmp_path):
 def test_review_writes_the_artifact_into_the_run_directory(db_path, tmp_path, capsys):
     out = tmp_path / "out"
 
-    code = runner.main(["review", "--db", db_path, "--since", "24h", "--out", str(out)])
+    args = ["review", "--db", db_path, "--since", "24h", "--out", str(out)]
+    code = runner.main([*args, "--samples", "0"])
 
     assert code == 0
     (artifact_path,) = out.glob("review/*/artifact.json")
@@ -115,9 +118,8 @@ def test_review_with_a_config_judges_through_its_review_route(
     monkeypatch.setattr(runner, "chat_model", lambda config: judge)
     out = tmp_path / "out"
 
-    code = runner.main(
-        ["review", "--db", db_path, "--out", str(out), "--config", config_path]
-    )
+    args = ["review", "--db", db_path, "--out", str(out), "--config", config_path]
+    code = runner.main([*args, "--samples", "0"])
 
     assert code == 0
     (doc,) = (json.loads(p.read_text()) for p in out.glob("review/*/artifact.json"))
@@ -432,7 +434,8 @@ def test_the_brain_imports_a_directory_run_and_takes_an_answer(
     out = tmp_path / "out"
     path = Path(config_path)
     path.write_text(f'out = "{out}"\n{path.read_text()}')
-    runner.main(["review", "--db", db_path, "--out", str(out), "--config", config_path])
+    args = ["review", "--db", db_path, "--out", str(out), "--config", config_path]
+    runner.main([*args, "--samples", "0"])
     (run,) = (p.name for p in (out / "review").iterdir())
     app, _ = runner.load_app(
         runner_config.load(config_path).brain, Db(str(tmp_path / "brain.db"))
