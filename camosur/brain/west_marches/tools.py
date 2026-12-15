@@ -5,13 +5,12 @@ result line; a ValueError rejects the call and changes nothing. The model never 
 a number the result lines and its prompt did not give it.
 """
 
+import logging
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import NamedTuple
 
-from camosur.brain import LOG, llm
-from camosur.brain.memory import contains_identifier
 from camosur.brain.west_marches import (
     dice,
     encounters,
@@ -22,10 +21,10 @@ from camosur.brain.west_marches import (
     sites,
 )
 from camosur.brain.west_marches.characters import ALIVE, DEAD, DYING, STABLE, Character
-from camosur.brain.west_marches.commands import typed_as
 from camosur.brain.west_marches.srd import ABILITIES, DAMAGE_TYPES
 from camosur.brain.west_marches.table import Table, srd
 
+LOG = logging.getLogger("brain")
 STATUSES = (ALIVE, DYING, STABLE, DEAD)
 MAX_RESULT = 619  # a save spell felling ten foes, the most a party of five can face, measured in the tests
 MAX_NOTES = 5
@@ -52,8 +51,15 @@ REST = "rest:"
 TURN = "turn:"  # in `Expedition.spent`: whose turn this round is used
 BONUSED = "bonus:"  # and whose bonus action
 
+
+class ToolSpec(NamedTuple):
+    name: str
+    description: str
+    schema: dict
+
+
 Executor = Callable[[Table, dict], tuple[Table, str]]
-SPECS: list[llm.ToolSpec] = []
+SPECS: list[ToolSpec] = []
 EXECUTORS: dict[str, Executor] = {}
 
 
@@ -89,7 +95,7 @@ def run(table: Table, name: str, args: dict) -> tuple[Table, str, bool, str]:
         after, line = EXECUTORS[name](table, args)
     except ValueError as error:
         return table, _short(f"error: {error}"), False, ""
-    except Exception:  # noqa: BLE001 - a broken tool must not lose the turn's other results
+    except Exception:  # a broken tool must not lose the turn's other results
         LOG.exception("west_marches tool failed: %s", name)
         return table, "error: the tool failed", False, ""
     public, _, aside = line.partition(ASIDE)
@@ -120,7 +126,7 @@ def tool(name: str, description: str, properties: dict, required=()):
             "properties": properties,
             "required": list(required),
         }
-        SPECS.append(llm.ToolSpec(name, description, schema))
+        SPECS.append(ToolSpec(name, description, schema))
         EXECUTORS[name] = executor
         return executor
 
@@ -134,11 +140,11 @@ def _text(args: dict, key: str) -> str:
     return value.strip()
 
 
-def _plain(text: str, what: str, limit: int) -> str:
+def _plain(table: Table, text: str, what: str, limit: int) -> str:
     """`text` when it is plain ASCII within `limit` and names no one."""
     if len(text) > limit or not all(" " <= c <= "~" for c in text):
         raise ToolError(f"{what} is plain ASCII, up to {limit} characters")
-    if contains_identifier(text):
+    if table.policy.names_someone(text):
         raise ToolError(f"{what} must not carry a personal identifier")
     return text
 
@@ -901,8 +907,8 @@ def _require_camp(table: Table, handle: str, character: Character) -> None:
     _no_foes(table, "a long rest")
     if table.expedition.hex == hexmap.TOWN_HEX:
         raise ToolError(
-            f'a long rest in town is the inn: "{typed_as("expedition", "end")}", '
-            f'then "{typed_as("long", "rest")}"'
+            f'a long rest in town is the inn: "{table.policy.command("expedition", "end")}", '
+            f'then "{table.policy.command("long", "rest")}"'
         )
     if character.hp < 1:
         raise ToolError(f"{character.name} needs at least 1 hp for a long rest")
@@ -942,7 +948,7 @@ def _note_hex(table: Table, args: dict) -> tuple[Table, str]:
     here = table.expedition.hex
     if here not in table.hexes:
         raise ToolError("there is no hex to note here")
-    _plain(text, "a note", NOTE_CHARS)
+    _plain(table, text, "a note", NOTE_CHARS)
     found = table.hexes[here]
     if len(found.get("notes", [])) >= MAX_NOTES:
         raise ToolError(f"the hex already has {MAX_NOTES} notes")

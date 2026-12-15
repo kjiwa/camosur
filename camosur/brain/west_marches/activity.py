@@ -12,12 +12,20 @@ from camosur.brain.store import Store
 from camosur.brain.turn.marks import mark_answered
 from camosur.brain.turn.people import resolve
 from camosur.brain.turn.session import Heard, Session, budget_status
-from camosur.brain.west_marches import ROUTE, expedition, gm, guide, post, table
+from camosur.brain.west_marches import (
+    ROUTE,
+    expedition,
+    gm,
+    guide,
+    post,
+    roster,
+)
 from camosur.brain.west_marches.commands import (
     DND_PREFIX,
     DND_REGISTRY,
     GUEST,
     PLAY,
+    TEXT,
     register_channel_commands,
     run_dnd,
     typed_as,
@@ -25,7 +33,7 @@ from camosur.brain.west_marches.commands import (
 from camosur.brain.west_marches.commands import (
     register_owner_commands as register_campaign_owner_commands,
 )
-from camosur.brain.west_marches.store import CampaignStore, campaign_store
+from camosur.brain.west_marches.store import campaign_store
 
 OPEN_TO_ANYONE = ("help", "status")
 WORD_MAX = 30
@@ -113,14 +121,6 @@ def _no_expedition(
 
 
 register_channel_commands()
-
-
-def _pause(gs: CampaignStore, campaign: str, exp: expedition.Expedition):
-    """The expedition paused and saved; one that is not active or already paused as is."""
-    paused = expedition.pause(exp)
-    if paused != exp and gs.save_expedition(campaign, paused, {}):
-        return paused
-    return exp
 
 
 class WestMarches:
@@ -249,24 +249,25 @@ class WestMarches:
         meta = gs.campaign(campaign)
         town_name = meta.get("town", "town")
         limit = expedition.idle_limit(meta)
-        closed = budget_status(session) == "hard"
-        for exp in gs.expeditions(campaign).values():
-            if closed:
-                exp = _pause(gs, campaign, exp)
-            if expedition.timed_out(exp, session.now, limit):
-                table.bring_home(
-                    session.store, campaign, exp, session.now, author=session.nick
-                )
-                post.say(
-                    session,
-                    session.target,
-                    [
-                        f"Expedition {exp.id} went {expedition.idle_text(limit)} "
-                        f"without a turn and returned to {town_name}; "
-                        f"{typed_as('status')} shows how it went."
-                    ],
-                    0,
-                )
+        timed_out = roster.upkeep(
+            gs,
+            TEXT,
+            campaign,
+            session.now,
+            session.nick,
+            closed=budget_status(session) == "hard",
+        )
+        for exp in timed_out:
+            post.say(
+                session,
+                session.target,
+                [
+                    f"Expedition {exp.id} went {expedition.idle_text(limit)} "
+                    f"without a turn and returned to {town_name}; "
+                    f"{typed_as('status')} shows how it went."
+                ],
+                0,
+            )
         self._play_unanswered(session)
 
     def _play_unanswered(self, session: Session) -> None:
@@ -289,13 +290,10 @@ class WestMarches:
         with store.transaction():
             for campaign in gs.pc_campaigns(handle):
                 name = gs.pc(campaign, handle).get("name", handle)
-                for exp in gs.expeditions(campaign).values():
-                    if exp.status != expedition.DONE and exp.party == (handle,):
-                        if exp.status == expedition.ACTIVE:
-                            table.bring_home(store, campaign, exp, store.clock())
-                        lines.append(
-                            f"ended expedition {exp.id} in {campaign}: nobody else was in it"
-                        )
+                for exp in roster.abandon(gs, TEXT, campaign, handle, store.clock()):
+                    lines.append(
+                        f"ended expedition {exp.id} in {campaign}: nobody else was in it"
+                    )
                 lines.append(f"deleted character {name} in {campaign}")
             gs.forget_player(handle)
         return lines

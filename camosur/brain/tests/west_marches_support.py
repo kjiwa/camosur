@@ -5,8 +5,10 @@ from dataclasses import replace
 from camosur.brain.config import Route
 from camosur.brain.testing import CONFIG, LOCAL
 from camosur.brain.testing import ask as host_ask
-from camosur.brain.west_marches import ROUTE, expedition, town
+from camosur.brain.west_marches import ROUTE, campaigns, expedition, town
 from camosur.brain.west_marches.characters import build
+from camosur.brain.west_marches.commands import TEXT
+from camosur.brain.west_marches.memory import MemoryRepository
 from camosur.brain.west_marches.srd import SRD_DIR, Srd
 from camosur.brain.west_marches.store import HEX_PREFIX, campaign_pk, campaign_store
 
@@ -59,33 +61,48 @@ def discover_hex(gs, campaign, q, r, item) -> bool:
     return gs.db.put_new(campaign_pk(campaign), f"{HEX_PREFIX}{q},{r}", item)
 
 
+def memory_repository():
+    """An in-memory repository holding the campaign `open_campaign` opens."""
+    repo = MemoryRepository()
+    assert repo.create_campaign(CAMPAIGN, 7, "Oakby")
+    return repo
+
+
 def away(store, started, party=("ada", "bob"), classes=None, xp=300):
+    """`away_in` the store's campaign."""
+    return away_in(campaign_store(store), started, party, classes, xp)
+
+
+def away_in(gs, started, party=("ada", "bob"), classes=None, xp=300):
     """An active expedition of the party that began at `started`; each PC is a human
     fighter unless `classes` names its class."""
-    gs = campaign_store(store)
     classes = classes or {}
     pcs = {h: build(SRD, h, "Human", classes.get(h, "Fighter")) for h in party}
     for handle, character in pcs.items():
         gs.create_pc(CAMPAIGN, handle, character.item())
-    exp = expedition.propose("", party[0], "find the tower", [])
+    exp = expedition.propose("", party[0], "find the tower", [], policy=TEXT)
     for handle in party[1:]:
         exp = expedition.join(exp, handle, [])
-    exp = gs.create_expedition(CAMPAIGN, exp)
+    exp = campaigns.create_expedition(gs, CAMPAIGN, exp)
     exp, pcs = expedition.start(exp, pcs, started)
     exp = replace(exp, xp=xp)
-    assert gs.save_expedition(CAMPAIGN, exp, pcs)
+    assert campaigns.save_expedition(gs, CAMPAIGN, exp, pcs)
     return exp
 
 
-def hire(
-    store, exp, name="Bram", hirer="ada", key="hire:1", class_="Fighter", **changes
+def hire(store, exp, *args, **changes):
+    """`hire_in` the store's campaign."""
+    return hire_in(campaign_store(store), exp, *args, **changes)
+
+
+def hire_in(
+    gs, exp, name="Bram", hirer="ada", key="hire:1", class_="Fighter", **changes
 ):
     """The expedition with a hireling stored under `key`."""
-    gs = campaign_store(store)
     employer = replace(build(SRD, hirer, "Human", "Fighter"), money=town.HIRELING_CP)
     sheet = replace(town.hire(SRD, employer, hirer, name, class_)[1], **changes)
     exp = replace(exp, hirelings={**exp.hirelings, key: sheet.item()})
-    assert gs.save_expedition(CAMPAIGN, exp, {})
+    assert campaigns.save_expedition(gs, CAMPAIGN, exp, {})
     return exp
 
 

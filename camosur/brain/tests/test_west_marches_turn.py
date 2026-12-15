@@ -27,6 +27,7 @@ from camosur.brain.turn.session import BACKLOG_EVENTS, BACKLOG_SECONDS, open_ses
 from camosur.brain.west_marches import (
     ACTIVITY,
     camp_lines,
+    campaigns,
     expedition,
     gm,
     guide,
@@ -751,7 +752,8 @@ def test_a_second_attack_in_one_reply_is_refused_and_not_in_the_ledger(
 ):
     exp = start(west_marches_app, clock)
     gs = campaign_store(west_marches_app.store)
-    gs.save_expedition(
+    campaigns.save_expedition(
+        gs,
         CAMPAIGN,
         replace(exp, foes=({"id": "ogre-1", "name": "Ogre", "hp": 59, "hp_max": 59},)),
         {},
@@ -832,7 +834,7 @@ def test_a_turn_that_ends_the_expedition_has_no_next_line(
 def test_the_next_line_reads_the_state_the_turn_left(west_marches_app, feed, db, clock):
     exp = start(west_marches_app, clock)
     gs = campaign_store(west_marches_app.store)
-    gs.save_expedition(CAMPAIGN, replace(exp, target=(2, -1)), {})
+    campaigns.save_expedition(gs, CAMPAIGN, replace(exp, target=(2, -1)), {})
     bedrock = ScriptedBedrock(says("Onward."))
     turn(west_marches_app, feed, bedrock, (ALICE, "we go east"))
     assert sent(db)[-1] == "Next: !dnd go ne"
@@ -863,7 +865,7 @@ def test_a_travel_line_moves_the_party_before_the_gm_plays(
 ):
     exp = start(west_marches_app, clock)
     gs = campaign_store(west_marches_app.store)
-    gs.save_expedition(CAMPAIGN, replace(exp, hex=(0, 1)), {})
+    campaigns.save_expedition(gs, CAMPAIGN, replace(exp, hex=(0, 1)), {})
     bedrock = ScriptedBedrock(says("The party sets off."))
 
     turn(west_marches_app, feed, bedrock, (ALICE, line))
@@ -883,7 +885,7 @@ def tool_names(request):
 def on_the_road(app, clock):
     exp = start(app, clock)
     gs = campaign_store(app.store)
-    gs.save_expedition(CAMPAIGN, replace(exp, hex=(0, 1)), {})
+    campaigns.save_expedition(gs, CAMPAIGN, replace(exp, hex=(0, 1)), {})
     return exp
 
 
@@ -956,7 +958,7 @@ def test_a_story_that_places_the_party_elsewhere_is_redrafted(
 ):
     exp = start(west_marches_app, clock)
     gs = campaign_store(west_marches_app.store)
-    gs.save_expedition(CAMPAIGN, replace(exp, hex=(0, 1)), {})
+    campaigns.save_expedition(gs, CAMPAIGN, replace(exp, hex=(0, 1)), {})
     gs.put_hex(CAMPAIGN, 0, 1, hexmap.hex_item(7, 0, 1, "2026-11-20", exp.id))
     bedrock = ScriptedBedrock(
         says("You arrive at 0,2 and the road ends."),
@@ -974,7 +976,9 @@ def test_a_story_may_name_the_party_hex_the_target_and_town(
 ):
     exp = start(west_marches_app, clock)
     gs = campaign_store(west_marches_app.store)
-    gs.save_expedition(CAMPAIGN, replace(exp, hex=(0, 1), target=(2, -1)), {})
+    campaigns.save_expedition(
+        gs, CAMPAIGN, replace(exp, hex=(0, 1), target=(2, -1)), {}
+    )
     gs.put_hex(CAMPAIGN, 0, 1, hexmap.hex_item(7, 0, 1, "2026-11-20", exp.id))
     bedrock = ScriptedBedrock(
         says("From 0,1 the tower at 2,-1 is far and 0,0 farther.")
@@ -1031,7 +1035,7 @@ def goblin_fight(app, clock, spent=(), **changes):
     )
     gs = campaign_store(app.store)
     gs.put_hex(CAMPAIGN, 1, 0, hexmap.hex_item(7, 1, 0, "2026-11-20", exp.id))
-    assert gs.save_expedition(CAMPAIGN, exp, {})
+    assert campaigns.save_expedition(gs, CAMPAIGN, exp, {})
     return exp
 
 
@@ -1040,7 +1044,7 @@ def at_a_site(app, clock):
     gs = campaign_store(app.store)
     item = hexmap.hex_item(7, *SITE_HEX, "2026-11-20", exp.id)
     gs.put_hex(CAMPAIGN, *SITE_HEX, {**item, "stage": 0})
-    assert gs.save_expedition(CAMPAIGN, replace(exp, hex=SITE_HEX), {})
+    assert campaigns.save_expedition(gs, CAMPAIGN, replace(exp, hex=SITE_HEX), {})
     app.rng = Random(1)
     return exp
 
@@ -1436,7 +1440,7 @@ def by_the_town_gate(app, clock):
     exp = replace(exp, hex=(1, 0), target=SITE_HEX, done=True)
     gs = campaign_store(app.store)
     gs.put_hex(CAMPAIGN, 1, 0, hexmap.hex_item(7, 1, 0, "2026-11-20", exp.id))
-    assert gs.save_expedition(CAMPAIGN, exp, {})
+    assert campaigns.save_expedition(gs, CAMPAIGN, exp, {})
     return exp
 
 

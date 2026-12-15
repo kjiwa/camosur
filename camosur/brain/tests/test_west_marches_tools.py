@@ -14,6 +14,7 @@ from camosur.brain.west_marches import (
     tools,
 )
 from camosur.brain.west_marches.characters import build, modifier, uses_max
+from camosur.brain.west_marches.commands import TEXT
 
 NOW = 1_800_000_000.0
 KOBOLD = {"id": "kobold-1", "name": "Kobold", "hp": 5, "hp_max": 5}
@@ -29,7 +30,7 @@ def pc(cls="Fighter", name="ada", **changes):
 
 def make(rng=None, pcs=None, actors=("ada",), foes=(), here=(0, 0), **changes):
     party = pcs or {"ada": pc(), "bob": pc(name="bob")}
-    exp = expedition.propose("0001", "ada", "find the tower", [])
+    exp = expedition.propose("0001", "ada", "find the tower", [], policy=TEXT)
     for handle in list(party)[1:]:
         if not handle.startswith(expedition.HIRE_PREFIX):
             exp = expedition.join(exp, handle, [])
@@ -43,6 +44,7 @@ def make(rng=None, pcs=None, actors=("ada",), foes=(), here=(0, 0), **changes):
         pcs=party,
         hexes={},
         actors=frozenset(actors),
+        policy=TEXT,
     )
 
 

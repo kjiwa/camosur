@@ -14,7 +14,9 @@ from camosur.brain.commands.registry import (
     runnable,
 )
 from camosur.brain.config import Config
+from camosur.brain.memory import contains_identifier
 from camosur.brain.store import Store
+from camosur.brain.west_marches.text import TextPolicy
 
 if TYPE_CHECKING:
     from camosur.brain.commands import Result
@@ -45,6 +47,9 @@ def typed_as(noun: str, verb: str = "", *values: object) -> str:
     player_command(noun, verb)
     parts = (DND_REGISTRY.prefix, noun, verb, *values)
     return " ".join(str(p) for p in parts if p != "")
+
+
+TEXT = TextPolicy(contains_identifier, typed_as)
 
 
 def register_channel_commands() -> None:

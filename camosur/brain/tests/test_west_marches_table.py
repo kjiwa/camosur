@@ -1,30 +1,43 @@
 from dataclasses import replace
 from random import Random
 
+import pytest
+
 from camosur.brain.tests.west_marches_support import (
     CAMPAIGN,
     SRD,
-    away,
-    discover_hex,
-    open_campaign,
+    away_in,
+    memory_repository,
 )
-from camosur.brain.west_marches import expedition, table
+from camosur.brain.west_marches import campaigns, expedition, table
 from camosur.brain.west_marches.characters import Character, build
-from camosur.brain.west_marches.store import campaign_store
+from camosur.brain.west_marches.commands import TEXT
 
 HOUR = 3600.0
 NOW = 1_800_000_000.0
 
 
-def loaded(store, **kwargs):
-    open_campaign(store)
-    exp = away(store, NOW - HOUR, **kwargs)
-    return table.load(store, CAMPAIGN, exp, Random(1), NOW, frozenset({"ada"}))
+@pytest.fixture
+def repo():
+    return memory_repository()
 
 
-def test_load_reads_the_campaign_party_and_hexes(store):
-    discover_hex(campaign_store(store), CAMPAIGN, 1, 0, {"terrain": "F", "notes": []})
-    t = loaded(store)
+def loaded(repo, **kwargs):
+    exp = away_in(repo, NOW - HOUR, **kwargs)
+    return table.load(
+        repo,
+        CAMPAIGN,
+        exp,
+        Random(1),
+        NOW,
+        frozenset({"ada"}),
+        policy=TEXT,
+    )
+
+
+def test_load_reads_the_campaign_party_and_hexes(repo):
+    repo.put_hex(CAMPAIGN, 1, 0, {"terrain": "F", "notes": []})
+    t = loaded(repo)
     assert (t.campaign, t.seed, t.expedition.status) == (CAMPAIGN, 7, "active")
     assert sorted(t.pcs) == ["ada", "bob"]
     assert t.hexes == {(1, 0): {"terrain": "F", "notes": []}}
@@ -32,26 +45,23 @@ def test_load_reads_the_campaign_party_and_hexes(store):
     assert not t.ending
 
 
-def test_stamp_marks_the_turn_and_clears_a_pause(store):
-    t = loaded(store)
+def test_stamp_marks_the_turn_and_clears_a_pause(repo):
+    t = loaded(repo)
     paused = replace(t, expedition=expedition.pause(t.expedition))
     assert paused.expedition.paused
     stamped = table.stamp(paused).expedition
     assert (stamped.last_turn, stamped.paused) == (NOW, False)
 
 
-def test_load_leaves_out_pcs_that_are_not_in_the_party(store):
-    open_campaign(store)
-    exp = away(store, NOW, party=("ada",))
-    campaign_store(store).create_pc(
-        CAMPAIGN, "cy", build(SRD, "cy", "Human", "Fighter").item()
-    )
-    t = table.load(store, CAMPAIGN, exp, Random(1), NOW, frozenset())
+def test_load_leaves_out_pcs_that_are_not_in_the_party(repo):
+    exp = away_in(repo, NOW, party=("ada",))
+    repo.create_pc(CAMPAIGN, "cy", build(SRD, "cy", "Human", "Fighter").item())
+    t = table.load(repo, CAMPAIGN, exp, Random(1), NOW, frozenset(), policy=TEXT)
     assert list(t.pcs) == ["ada"]
 
 
-def test_save_writes_pcs_expedition_and_touched_hexes_together(store):
-    t = loaded(store)
+def test_save_writes_pcs_expedition_and_touched_hexes_together(repo):
+    t = loaded(repo)
     hurt = replace(t.pcs["ada"], hp=1)
     log = expedition.add_log(replace(t.expedition, hex=(1, 0)), "moved")
     t = replace(
@@ -61,97 +71,101 @@ def test_save_writes_pcs_expedition_and_touched_hexes_together(store):
         hexes={(1, 0): {"terrain": "F", "notes": []}},
         touched=frozenset({(1, 0)}),
     )
-    assert table.save(store, t)
-    gs = campaign_store(store)
-    assert Character.from_item(gs.pc(CAMPAIGN, "ada")).hp == 1
-    assert gs.expedition(CAMPAIGN, t.expedition.id).log == ("moved",)
-    assert gs.hexes(CAMPAIGN) == {(1, 0): {"terrain": "F", "notes": []}}
+    assert table.save(repo, t)
+    assert Character.from_item(repo.pc(CAMPAIGN, "ada")).hp == 1
+    assert repo.expeditions(CAMPAIGN)[t.expedition.id].log == ("moved",)
+    assert repo.hexes(CAMPAIGN) == {(1, 0): {"terrain": "F", "notes": []}}
 
 
-def test_save_writes_only_touched_hexes(store):
-    t = loaded(store)
+def test_save_writes_only_touched_hexes(repo):
+    t = loaded(repo)
     t = replace(t, hexes={(2, 0): {"terrain": "M", "notes": []}})
-    assert table.save(store, t)
-    assert campaign_store(store).hexes(CAMPAIGN) == {}
+    assert table.save(repo, t)
+    assert repo.hexes(CAMPAIGN) == {}
 
 
-def test_bring_home_ends_the_expedition_returns_the_party_and_writes_the_journal(store):
-    t = loaded(store)
-    table.bring_home(store, CAMPAIGN, t.expedition, NOW)
-    gs = campaign_store(store)
-    done = gs.expedition(CAMPAIGN, t.expedition.id)
+def test_bring_home_ends_the_expedition_returns_the_party_and_writes_the_journal(repo):
+    t = loaded(repo)
+    table.bring_home(repo, CAMPAIGN, t.expedition, NOW, policy=TEXT)
+    done = repo.expeditions(CAMPAIGN)[t.expedition.id]
     assert done.status == expedition.DONE
-    assert Character.from_item(gs.pc(CAMPAIGN, "bob")).expedition is None
-    (entry,) = gs.journal(CAMPAIGN, 5)
+    assert Character.from_item(repo.pc(CAMPAIGN, "bob")).expedition is None
+    (entry,) = repo.journal(CAMPAIGN, 5)
     assert entry["text"] == expedition.summary(SRD, done)
     assert entry["author"] == "GM"
 
 
-def test_bring_home_uses_explicit_author(store):
-    t = loaded(store)
-    table.bring_home(store, CAMPAIGN, t.expedition, NOW, author="Guest123")
-    (entry,) = campaign_store(store).journal(CAMPAIGN, 5)
+def test_bring_home_uses_explicit_author(repo):
+    t = loaded(repo)
+    table.bring_home(
+        repo,
+        CAMPAIGN,
+        t.expedition,
+        NOW,
+        author="Guest123",
+        policy=TEXT,
+    )
+    (entry,) = repo.journal(CAMPAIGN, 5)
     assert entry["author"] == "Guest123"
 
 
-def contracted(store, done, **kwargs):
-    t = loaded(store, **kwargs)
+def contracted(repo, done, **kwargs):
+    t = loaded(repo, **kwargs)
     exp = replace(t.expedition, target=(1, 0), done=done, xp=100)
-    assert campaign_store(store).save_expedition(CAMPAIGN, exp, {})
+    assert campaigns.save_expedition(repo, CAMPAIGN, exp, {})
     return exp
 
 
-def test_bring_home_pays_the_bounty_of_a_done_contract_to_the_living(store):
-    exp = contracted(store, True, party=("ada", "bob", "cy"))
-    gs = campaign_store(store)
-    dead = replace(Character.from_item(gs.pc(CAMPAIGN, "cy")), status="dead")
-    gs.put_pc(CAMPAIGN, "cy", dead.item())
-    before = {h: Character.from_item(gs.pc(CAMPAIGN, h)) for h in ("ada", "bob", "cy")}
+def test_bring_home_pays_the_bounty_of_a_done_contract_to_the_living(repo):
+    exp = contracted(repo, True, party=("ada", "bob", "cy"))
+    dead = replace(Character.from_item(repo.pc(CAMPAIGN, "cy")), status="dead")
+    repo.put_pc(CAMPAIGN, "cy", dead.item())
+    before = {
+        h: Character.from_item(repo.pc(CAMPAIGN, h)) for h in ("ada", "bob", "cy")
+    }
 
-    assert table.bring_home(store, CAMPAIGN, exp, NOW)
+    assert table.bring_home(repo, CAMPAIGN, exp, NOW, policy=TEXT)
 
-    after = {h: Character.from_item(gs.pc(CAMPAIGN, h)) for h in before}
+    after = {h: Character.from_item(repo.pc(CAMPAIGN, h)) for h in before}
     assert after["ada"].xp - before["ada"].xp == (100 + 200) // 2
     assert after["bob"].xp - before["bob"].xp == (100 + 200) // 2
     assert after["cy"].xp == before["cy"].xp
     assert after["ada"].money - before["ada"].money == 350
     assert after["bob"].money - before["bob"].money == 350
     assert after["cy"].money == before["cy"].money
-    saved = gs.expedition(CAMPAIGN, exp.id)
+    saved = repo.expeditions(CAMPAIGN)[exp.id]
     assert saved.xp == 300
-    (entry,) = gs.journal(CAMPAIGN, 5)
+    (entry,) = repo.journal(CAMPAIGN, 5)
     assert entry["text"] == expedition.summary(SRD, saved)
     assert "Contract completed: the bounty paid 200 xp and 700 cp." in entry["text"]
 
 
-def test_bring_home_pays_a_contract_that_was_not_done_nothing(store):
-    exp = contracted(store, False)
-    gs = campaign_store(store)
-    before = Character.from_item(gs.pc(CAMPAIGN, "ada"))
+def test_bring_home_pays_a_contract_that_was_not_done_nothing(repo):
+    exp = contracted(repo, False)
+    before = Character.from_item(repo.pc(CAMPAIGN, "ada"))
 
-    assert table.bring_home(store, CAMPAIGN, exp, NOW)
+    assert table.bring_home(repo, CAMPAIGN, exp, NOW, policy=TEXT)
 
-    after = Character.from_item(gs.pc(CAMPAIGN, "ada"))
+    after = Character.from_item(repo.pc(CAMPAIGN, "ada"))
     assert after.xp - before.xp == 100 // 2
     assert after.money == before.money
-    saved = gs.expedition(CAMPAIGN, exp.id)
+    saved = repo.expeditions(CAMPAIGN)[exp.id]
     assert saved.xp == 100
-    (entry,) = gs.journal(CAMPAIGN, 5)
+    (entry,) = repo.journal(CAMPAIGN, 5)
     assert "ontract" not in entry["text"]
     assert "bounty" not in entry["text"]
 
 
-def test_a_done_contract_pays_nothing_when_nobody_comes_home_alive(store):
-    exp = contracted(store, True, party=("ada", "bob"))
-    gs = campaign_store(store)
+def test_a_done_contract_pays_nothing_when_nobody_comes_home_alive(repo):
+    exp = contracted(repo, True, party=("ada", "bob"))
     for handle in exp.party:
-        dead = replace(Character.from_item(gs.pc(CAMPAIGN, handle)), status="dead")
-        gs.put_pc(CAMPAIGN, handle, dead.item())
+        dead = replace(Character.from_item(repo.pc(CAMPAIGN, handle)), status="dead")
+        repo.put_pc(CAMPAIGN, handle, dead.item())
 
-    assert table.bring_home(store, CAMPAIGN, exp, NOW)
+    assert table.bring_home(repo, CAMPAIGN, exp, NOW, policy=TEXT)
 
-    saved = gs.expedition(CAMPAIGN, exp.id)
+    saved = repo.expeditions(CAMPAIGN)[exp.id]
     assert saved.xp == 100
-    (entry,) = gs.journal(CAMPAIGN, 5)
+    (entry,) = repo.journal(CAMPAIGN, 5)
     assert "bounty" not in entry["text"]
     assert not saved.done

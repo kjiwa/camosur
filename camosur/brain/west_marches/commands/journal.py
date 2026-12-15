@@ -3,7 +3,7 @@
 from camosur.brain.commands.parse import text
 from camosur.brain.commands.registry import PLAYER, Context
 from camosur.brain.west_marches import journal
-from camosur.brain.west_marches.commands import DND_REGISTRY
+from camosur.brain.west_marches.commands import DND_REGISTRY, TEXT
 from camosur.brain.west_marches.commands.play import (
     campaign_of,
     character,
@@ -44,7 +44,11 @@ def add(ctx: Context, entry_text: str) -> list[str]:
     name = character(ctx, campaign).name
     with refusing(JournalError):
         entry = journal.entry(
-            name, entry_text, exp.id if exp else None, author_handle=ctx.sender
+            name,
+            entry_text,
+            exp.id if exp else None,
+            author_handle=ctx.sender,
+            policy=TEXT,
         )
     campaign_store(ctx.store).add_journal(campaign, ctx.clock.timestamp(), entry)
     return ["added to the journal"]

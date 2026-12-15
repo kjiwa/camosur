@@ -1,7 +1,5 @@
 """expeditions: list, propose, accept, join, start, leave and end"""
 
-from dataclasses import replace
-
 from camosur.brain.commands.parse import number, owner, text
 from camosur.brain.commands.registry import (
     PLAYER,
@@ -15,13 +13,11 @@ from camosur.brain.west_marches import (
     expedition,
     gm,
     guide,
-    rules,
-    sites,
+    roster,
     table,
     town,
 )
-from camosur.brain.west_marches.characters import DEAD, Character
-from camosur.brain.west_marches.commands import DND_REGISTRY, typed_as, usage
+from camosur.brain.west_marches.commands import DND_REGISTRY, TEXT, typed_as, usage
 from camosur.brain.west_marches.commands.play import (
     bot_nick,
     campaign_of,
@@ -39,7 +35,8 @@ from camosur.brain.west_marches.expedition import (
     Expedition,
     ExpeditionError,
 )
-from camosur.brain.west_marches.store import CampaignStore, campaign_store
+from camosur.brain.west_marches.roster import RosterError
+from camosur.brain.west_marches.store import campaign_store
 
 NOT_ALLOWED_TO_START = "only the owner or the expedition's leader can start it"
 
@@ -87,21 +84,20 @@ def list_(ctx: Context) -> list[str]:
     return lines or ["no open expeditions"]
 
 
-def _require_alive(ctx: Context, campaign: str) -> None:
-    leader = character(ctx, campaign)
-    if leader.status == DEAD:
-        raise CommandError(f"{leader.name} is dead")
-
-
 def _create(
     ctx: Context, campaign: str, goal: str, target: tuple | None = None
 ) -> Expedition:
-    gs = campaign_store(ctx.store)
-    others = list(gs.expeditions(campaign).values())
-    name = character(ctx, campaign).name
-    with refusing(ExpeditionError):
-        proposal = expedition.propose("", ctx.sender, goal, others, target, name)
-    return gs.create_expedition(campaign, proposal)
+    leader = character(ctx, campaign)
+    with refusing(ExpeditionError, RosterError):
+        return roster.propose(
+            campaign_store(ctx.store),
+            TEXT,
+            campaign,
+            ctx.sender,
+            leader,
+            goal,
+            target,
+        )
 
 
 def _proposed(created: Expedition, terms: str = "") -> str:
@@ -121,9 +117,7 @@ def _proposed(created: Expedition, terms: str = "") -> str:
     audience=PLAYER,
 )
 def propose(ctx: Context, goal: str) -> list[str]:
-    campaign = campaign_of(ctx)
-    _require_alive(ctx, campaign)
-    return [_proposed(_create(ctx, campaign, goal))]
+    return [_proposed(_create(ctx, campaign_of(ctx), goal))]
 
 
 @DND_REGISTRY.command(
@@ -136,8 +130,9 @@ def propose(ctx: Context, goal: str) -> list[str]:
 )
 def accept(ctx: Context, n: int) -> list[str]:
     campaign = campaign_of(ctx)
-    _require_alive(ctx, campaign)
-    contracts = table.contracts(ctx.store, campaign)
+    with refusing(RosterError):
+        roster.require_alive(character(ctx, campaign))
+    contracts = table.contracts(campaign_store(ctx.store), campaign)
     if not 1 <= n <= len(contracts):
         raise CommandError(
             "no contract on the board with that number; "
@@ -165,10 +160,9 @@ def join(ctx: Context, n: int) -> list[str]:
     exp = gs.expedition(campaign, _id(n))
     if exp is None:
         raise CommandError(_unknown(n))
-    others = [e for e in gs.expeditions(campaign).values() if e.id != exp.id]
     with refusing(ExpeditionError):
-        joined = expedition.join(exp, ctx.sender, others, name)
-    if not gs.save_expedition(campaign, joined, {}):
+        saved = roster.join(gs, campaign, exp, ctx.sender, name)
+    if not saved:
         raise CommandError(changed())
     return [f"{name} joined expedition {exp.id}"]
 
@@ -184,39 +178,24 @@ def leave(ctx: Context) -> list[str]:
     campaign = campaign_of(ctx)
     exp = _member_of(ctx, campaign)
     me = character(ctx, campaign)
+    with refusing(ExpeditionError):
+        saved = roster.leave(
+            campaign_store(ctx.store),
+            TEXT,
+            campaign,
+            exp,
+            ctx.sender,
+            me,
+            ctx.clock.timestamp(),
+            bot_nick(ctx),
+        )
+    if not saved:
+        raise CommandError(changed())
     if exp.status == ACTIVE:
-        _leave_active(ctx, campaign, exp)
         return [
             f"{me.name} left expedition {exp.id} and is back in town with no xp from it"
         ]
-    with refusing(ExpeditionError):
-        left = expedition.leave(exp, ctx.sender, ctx.clock.timestamp())
-    refunded = town.refund(me, len(expedition.hired_by(exp, ctx.sender)))
-    if not campaign_store(ctx.store).save_expedition(
-        campaign, left, {ctx.sender: refunded}
-    ):
-        raise CommandError(changed())
     return [f"{me.name} left expedition {exp.id}"]
-
-
-def _leave_active(ctx: Context, campaign: str, exp: Expedition) -> None:
-    gs = campaign_store(ctx.store)
-    now = ctx.clock.timestamp()
-    woken = rules.brought_home(character(ctx, campaign))
-    home = {ctx.sender: replace(woken, expedition=None)}
-    with ctx.store.transaction():
-        if exp.party == (ctx.sender,):
-            mine = expedition.hirelings_of(exp, frozenset((ctx.sender,)))
-            empty = replace(expedition.drop_hirelings(exp, mine), party=(), leader="")
-            saved = gs.save_expedition(campaign, empty, home)
-            if saved:
-                table.bring_home(ctx.store, campaign, empty, now, author=bot_nick(ctx))
-        else:
-            saved = gs.save_expedition(
-                campaign, expedition.leave(exp, ctx.sender, now), home
-            )
-    if not saved:
-        raise CommandError(changed())
 
 
 def _proposed_for_start(ctx: Context, campaign: str, n: int | None) -> Expedition:
@@ -256,15 +235,9 @@ def start(ctx: Context, n: int | None = None) -> Reply:
     if ctx.sender not in (owner(ctx), exp.leader):
         raise CommandError(NOT_ALLOWED_TO_START)
     gs = campaign_store(ctx.store)
-    _require_uncleared_target(gs, campaign, exp)
-    pcs = {
-        handle: Character.from_item(item)
-        for handle, item in gs.campaign_pcs(campaign).items()
-        if handle in exp.party
-    }
-    with refusing(ExpeditionError):
-        active, away = expedition.start(exp, pcs, ctx.clock.timestamp())
-    if not gs.save_expedition(campaign, active, away):
+    with refusing(ExpeditionError, RosterError):
+        active = roster.start(gs, TEXT, campaign, exp, ctx.clock.timestamp())
+    if active is None:
         raise CommandError(_blocked(ctx, campaign))
     meta = gs.campaign(campaign)
     channel = next(
@@ -289,19 +262,6 @@ def start(ctx: Context, n: int | None = None) -> Reply:
         else ()
     )
     return Reply([f"expedition {exp.id} started"], posts)
-
-
-def _require_uncleared_target(
-    gs: CampaignStore, campaign: str, exp: Expedition
-) -> None:
-    """Another expedition can clear a contract's site while it waits to start."""
-    if exp.target is None or not sites.cleared(gs.hexes(campaign).get(exp.target)):
-        return
-    name = sites.site(gs.campaign(campaign)["seed"], *exp.target).name
-    raise CommandError(
-        f'the {name} is already cleared; "{typed_as("expedition", "leave")}", '
-        f'then "{typed_as("board")}"'
-    )
 
 
 def _blocked(ctx: Context, campaign: str) -> str:
@@ -332,7 +292,12 @@ def end(ctx: Context) -> list[str]:
             f'"{typed_as("expedition", "leave")}" leaves it'
         )
     if not table.bring_home(
-        ctx.store, campaign, exp, ctx.clock.timestamp(), author=bot_nick(ctx)
+        campaign_store(ctx.store),
+        campaign,
+        exp,
+        ctx.clock.timestamp(),
+        author=bot_nick(ctx),
+        policy=TEXT,
     ):
         raise CommandError(f'expedition {exp.id} changed; "{_listing()}" shows it')
     ended = campaign_store(ctx.store).expedition(campaign, exp.id)

@@ -6,7 +6,14 @@ from urllib.parse import quote
 from camosur.brain.commands.registry import display_summary
 from camosur.brain.config import Config
 from camosur.brain.store import Store
-from camosur.brain.west_marches import expedition, hexmap, journal, sites, town
+from camosur.brain.west_marches import (
+    campaigns,
+    expedition,
+    hexmap,
+    journal,
+    sites,
+    town,
+)
 from camosur.brain.west_marches.characters import DEAD, DYING, STABLE, Character
 from camosur.brain.west_marches.commands import (
     DND_REGISTRY,
@@ -236,7 +243,7 @@ def next_step(
     item = gs.pc(campaign, handle)
     if not item:
         return _new_character()
-    mine = gs.open_expedition(campaign, handle)
+    mine = campaigns.open_expedition(gs, campaign, handle)
     pc = Character.from_item(item)
     if pc.status == DEAD:
         return _new_character() if mine is None else _dead_in_expedition()
@@ -274,7 +281,7 @@ def _campaign_line(
 
 
 def _where(gs: CampaignStore, campaign: str, handle: str) -> str:
-    mine = gs.open_expedition(campaign, handle)
+    mine = campaigns.open_expedition(gs, campaign, handle)
     if mine is None:
         return "in town"
     named = f"expedition {_id(mine)} ({mine.goal})"
@@ -315,7 +322,7 @@ def _position_line(exp: Expedition) -> str | None:
 
 
 def _afield_lines(gs: CampaignStore, campaign: str, handle: str) -> list[str]:
-    mine = gs.open_expedition(campaign, handle)
+    mine = campaigns.open_expedition(gs, campaign, handle)
     if mine is None or mine.status != ACTIVE:
         return []
     lines = [_position_line(mine), target_line(gs, campaign, mine)]

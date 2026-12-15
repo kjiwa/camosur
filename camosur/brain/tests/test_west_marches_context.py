@@ -5,6 +5,7 @@ import pytest
 from camosur.brain.limits import LIMITS
 from camosur.brain.tests.test_west_marches_tools import KOBOLD, make, pc
 from camosur.brain.west_marches import context, gm, hexmap, sites, tools
+from camosur.brain.west_marches.commands import TEXT
 
 HEARD = [
     {
@@ -266,7 +267,7 @@ def test_no_gm_prompt_or_table_line_carries_a_dnd_placeholder(persona):
     board = make()
     opening = context.build_opening(persona, board, "Oakhaven", ["wolves"])
     turn = context.build(persona, board, HEARD, TALK, "camosur")
-    exp = expedition.propose("0001", "ada", "find the tower", [])
+    exp = expedition.propose("0001", "ada", "find the tower", [], policy=TEXT)
     texts = [
         opening[0],
         opening[1][0]["content"],

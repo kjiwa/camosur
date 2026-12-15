@@ -1,7 +1,5 @@
 """A play command's words as one tool call, with the choices named when one is unknown."""
 
-from typing import NamedTuple
-
 from camosur.brain.commands.parse import split
 from camosur.brain.commands.registry import PLAYER, CommandError
 from camosur.brain.west_marches import hexmap, intent, rules, sites
@@ -12,25 +10,12 @@ from camosur.brain.west_marches.commands import (
     typed_as,
     usage,
 )
+from camosur.brain.west_marches.rounds import Act, hit_dice_to_spend, weapons
 from camosur.brain.west_marches.table import Table, srd
-
-
-class Act(NamedTuple):
-    tool: str
-    args: dict
 
 
 class WordsError(ValueError):
     pass
-
-
-def weapons(character: Character) -> list[str]:
-    """The weapons carried, the class's own first."""
-    return [name for name in character.gear if name in srd().equipment["weapons"]]
-
-
-def hit_dice_to_spend(character: Character) -> int:
-    return int(character.hp < character.hp_max)
 
 
 def _foe(board: Table, word: str) -> str:

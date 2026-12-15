@@ -4,6 +4,7 @@ import pytest
 
 from camosur.brain.west_marches import characters, expedition, journal
 from camosur.brain.west_marches.characters import build
+from camosur.brain.west_marches.commands import TEXT
 from camosur.brain.west_marches.srd import SRD_DIR, Srd
 
 srd = Srd.load(SRD_DIR)
@@ -16,7 +17,7 @@ def pc(name, **changes):
 
 
 def proposed(*party, id_="0001"):
-    exp = expedition.propose(id_, party[0], "find the tower", [])
+    exp = expedition.propose(id_, party[0], "find the tower", [], policy=TEXT)
     for handle in party[1:]:
         exp = expedition.join(exp, handle, [])
     return exp
@@ -29,7 +30,7 @@ def active(*party, now=NOW):
 
 
 def test_propose_makes_a_proposal_led_by_the_proposer():
-    exp = expedition.propose("0001", "ada", "find the tower", [])
+    exp = expedition.propose("0001", "ada", "find the tower", [], policy=TEXT)
     assert (exp.leader, exp.party, exp.status) == ("ada", ("ada",), "proposed")
     assert exp.hex == (0, 0)
     assert exp.log == ()
@@ -43,11 +44,13 @@ def test_item_round_trip():
 def test_one_pc_per_open_expedition():
     other = proposed("ada")
     with pytest.raises(expedition.ExpeditionError, match="already"):
-        expedition.propose("0002", "ada", "again", [other])
+        expedition.propose("0002", "ada", "again", [other], policy=TEXT)
     with pytest.raises(expedition.ExpeditionError, match="already"):
         expedition.join(proposed("bo", id_="0002"), "ada", [other])
     done = expedition.leave(other, "ada", NOW)
-    assert expedition.propose("0002", "ada", "again", [done]).party == ("ada",)
+    assert expedition.propose("0002", "ada", "again", [done], policy=TEXT).party == (
+        "ada",
+    )
 
 
 def test_join_only_a_proposal_and_not_twice():
@@ -254,7 +257,7 @@ def test_summary_is_ascii_code_only_text():
 def test_summary_of_a_large_party_still_fits_a_journal_entry():
     party = tuple(f"player{n}" for n in range(60))
     exp = replace(proposed("ada"), party=party, goal="x" * expedition.GOAL_MAX)
-    journal.entry("camosur", expedition.summary(srd, exp), exp.id)
+    journal.entry("camosur", expedition.summary(srd, exp), exp.id, policy=TEXT)
 
 
 def test_summary_of_a_large_party_with_a_paid_contract_still_fits_a_journal_entry():
@@ -267,12 +270,14 @@ def test_summary_of_a_large_party_with_a_paid_contract_still_fits_a_journal_entr
         done=True,
         xp=99999,
     )
-    journal.entry("camosur", expedition.summary(srd, exp), exp.id)
+    journal.entry("camosur", expedition.summary(srd, exp), exp.id, policy=TEXT)
 
 
 def test_a_goal_with_an_identifier_is_refused():
     with pytest.raises(expedition.ExpeditionError, match="identifier"):
-        expedition.propose("0001", "ada", "mail ada@example.com the map", [])
+        expedition.propose(
+            "0001", "ada", "mail ada@example.com the map", [], policy=TEXT
+        )
 
 
 def test_foes_round_trip_and_default_to_none():
@@ -296,9 +301,11 @@ def test_target_and_done_round_trip_and_default_to_no_target():
 
 
 def test_propose_keeps_the_target_it_is_given():
-    aimed = expedition.propose("0001", "ada", "clear the cave", [], target=(2, -1))
+    aimed = expedition.propose(
+        "0001", "ada", "clear the cave", [], target=(2, -1), policy=TEXT
+    )
     assert aimed.target == (2, -1)
-    assert expedition.propose("0001", "ada", "wander", []).target is None
+    assert expedition.propose("0001", "ada", "wander", [], policy=TEXT).target is None
 
 
 def test_add_xp_adds_to_the_expedition_pool():

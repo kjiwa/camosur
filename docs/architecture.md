@@ -62,7 +62,7 @@ flowchart TD
 
   Serve -->|"CHAN# (Channel)"| Dispatch["dispatch() in camosur/brain/turn/serve.py"]
   Dispatch --> Help["1. HELP (!help)"]
-  Help -->|"unclaimed"| WestMarches["2. WEST_MARCHES (!dnd, via CampaignStore)"]
+  Help -->|"unclaimed"| WestMarches["2. WEST_MARCHES (!dnd, over a Repository: CampaignStore)"]
   WestMarches -->|"unclaimed"| Slap["3. SLAP (!slap, durable outbox pacing)"]
   Slap -->|"unclaimed"| Seen["4. SEEN (!seen, per-channel index)"]
   Seen -->|"unclaimed"| Weather["5. WEATHER (!weather, Open-Meteo)"]

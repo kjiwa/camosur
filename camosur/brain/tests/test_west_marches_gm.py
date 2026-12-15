@@ -29,6 +29,7 @@ from camosur.brain.tests.west_marches_support import (
 )
 from camosur.brain.west_marches import gm, rounds, table, tools
 from camosur.brain.west_marches.characters import build
+from camosur.brain.west_marches.commands import TEXT
 from camosur.brain.west_marches.store import campaign_store
 
 ROUTE = Route("model.a", True, 400, 1.0, 4.0)
@@ -184,7 +185,15 @@ def test_a_hex_outside_the_allowed_ones_is_refused(line):
 def test_a_dying_hireling_saves_only_when_its_hirer_speaks(store, speaker, saves):
     open_campaign(store)
     exp = hire(store, away(store, 0.0), hp=0, status="dying")
-    board = table.load(store, CAMPAIGN, exp, ScriptedRng(12), 0.0, frozenset({speaker}))
+    board = table.load(
+        campaign_store(store),
+        CAMPAIGN,
+        exp,
+        ScriptedRng(12),
+        0.0,
+        frozenset({speaker}),
+        policy=TEXT,
+    )
     _, made = rounds.death_saves(board)
     assert [c.args["pc"] for c in made] == saves
 
@@ -194,7 +203,15 @@ def test_a_turn_mark_left_when_the_fight_ends_closes_no_round(store):
     exp = away(store, 0.0)
     exp = replace(exp, spent=(f"{rounds.TURN}ada",))
     exp = hire(store, exp, class_="Cleric")
-    board = table.load(store, CAMPAIGN, exp, Random(1), 0.0, frozenset({"ada"}))
+    board = table.load(
+        campaign_store(store),
+        CAMPAIGN,
+        exp,
+        Random(1),
+        0.0,
+        frozenset({"ada"}),
+        policy=TEXT,
+    )
     fallen = replace(board.pcs["bob"], hp=0, status="dying")
     board = replace(board, pcs={**board.pcs, "bob": fallen})
     args = {"pc": "ada", "test": "str", "dc": 10}
@@ -207,7 +224,15 @@ def test_a_turn_mark_left_when_the_fight_ends_closes_no_round(store):
 def test_the_turn_that_ends_the_expedition_keeps_what_happened_to_the_hireling(store):
     open_campaign(store)
     exp = hire(store, away(store, 0.0))
-    board = table.load(store, CAMPAIGN, exp, ScriptedRng(), 0.0, frozenset({"ada"}))
+    board = table.load(
+        campaign_store(store),
+        CAMPAIGN,
+        exp,
+        ScriptedRng(),
+        0.0,
+        frozenset({"ada"}),
+        policy=TEXT,
+    )
     hurt = replace(board.pcs["hire:1"], hp=1)
     board = replace(board, pcs={**board.pcs, "hire:1": hurt}, ending=True)
     session = SimpleNamespace(store=store, now=1.0, nick="GM")

@@ -7,7 +7,7 @@ from random import Random
 from camosur.brain.commands.parse import text
 from camosur.brain.commands.registry import PLAYER, CommandError, Context, Traits
 from camosur.brain.west_marches import gm, guide, hexmap, rounds, table, typed
-from camosur.brain.west_marches.commands import DND_REGISTRY, PLAY, town
+from camosur.brain.west_marches.commands import DND_REGISTRY, PLAY, TEXT, town
 from camosur.brain.west_marches.commands.play import (
     bot_nick,
     campaign_of,
@@ -17,9 +17,10 @@ from camosur.brain.west_marches.commands.play import (
     refusing,
 )
 from camosur.brain.west_marches.expedition import ACTIVE, Expedition
+from camosur.brain.west_marches.store import campaign_store
 from camosur.brain.west_marches.town import INN_CP
 
-Builder = Callable[[table.Table, str, str], typed.Act]
+Builder = Callable[[table.Table, str, str], rounds.Act]
 InTown = Callable[[Context], list[str]]
 
 
@@ -33,12 +34,13 @@ def _board(ctx: Context, campaign: str) -> table.Table:
     if exp is None:
         raise CommandError(not_afield())
     return table.load(
-        ctx.store,
+        campaign_store(ctx.store),
         campaign,
         exp,
         ctx.rng or Random(),
         ctx.clock.timestamp(),
         frozenset((ctx.sender,)),
+        policy=TEXT,
     )
 
 
@@ -52,7 +54,7 @@ def _play(ctx: Context, build: Builder, words: str) -> list[str]:
     results = gm.results(calls)
     if not results:
         raise CommandError(refused[0])
-    if not table.settle(ctx.store, table.stamp(board), bot_nick(ctx)):
+    if not table.settle(campaign_store(ctx.store), table.stamp(board), bot_nick(ctx)):
         raise CommandError(changed())
     after = guide.after_turn(ctx.store, board, ctx.sender, ctx.config.offline)
     return [*results, *refused, after]

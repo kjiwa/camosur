@@ -20,6 +20,7 @@ from camosur.brain.tests.west_marches_support import (
     open_campaign,
 )
 from camosur.brain.west_marches import (
+    campaigns,
     expedition,
     guide,
     hexmap,
@@ -31,7 +32,7 @@ from camosur.brain.west_marches import (
     typed,
 )
 from camosur.brain.west_marches.characters import Character, build
-from camosur.brain.west_marches.commands import DND_REGISTRY, run_dnd
+from camosur.brain.west_marches.commands import DND_REGISTRY, TEXT, run_dnd
 from camosur.brain.west_marches.store import campaign_store
 
 OFFLINE_CONFIG = replace(
@@ -61,7 +62,7 @@ def afield(
         item = hexmap.hex_item(7, *hex_, "2026-11-20", exp.id)
         gs.put_hex(CAMPAIGN, *hex_, {**item, "stage": stage})
     exp = replace(exp, hex=hex_, **changes)
-    assert gs.save_expedition(CAMPAIGN, exp, {})
+    assert campaigns.save_expedition(gs, CAMPAIGN, exp, {})
     return exp
 
 
@@ -150,7 +151,15 @@ def test_a_new_fight_starts_with_no_turn_marks(store, clock, end, begin):
         foes=(tools.spawn("Goblin", 1),),
         spent=marks,
     )
-    board = table.load(store, CAMPAIGN, exp, Random(1), clock.now, frozenset(("ada",)))
+    board = table.load(
+        campaign_store(store),
+        CAMPAIGN,
+        exp,
+        Random(1),
+        clock.now,
+        frozenset(("ada",)),
+        policy=TEXT,
+    )
     board, ended = end(board)
     assert ended.ok and not board.expedition.foes
     board = replace(board, rng=Random(1), acted={})
@@ -291,7 +300,13 @@ def test_a_downed_players_hireling_fights_on(store, clock):
     exp = hire(store, afield(store, clock, foes=goblins(1)))
     change(store, "ada", hp=0, status="dying")
     board = table.load(
-        store, CAMPAIGN, exp, ScriptedRng(MISS, MISS), clock.now, frozenset(("ada",))
+        campaign_store(store),
+        CAMPAIGN,
+        exp,
+        ScriptedRng(MISS, MISS),
+        clock.now,
+        frozenset(("ada",)),
+        policy=TEXT,
     )
 
     _, calls = rounds.carry_on(board)
@@ -435,7 +450,7 @@ def test_every_command_an_offline_next_line_names_works(
         if command == "go <dir|home>":
             continue
         gs = campaign_store(store)
-        gs.save_expedition(CAMPAIGN, before[0], {"ada": before[1]})
+        campaigns.save_expedition(gs, CAMPAIGN, before[0], {"ada": before[1]})
         if command == "expedition end":
             continue
         reply = play(store, "ada", command, rng=Random(1))
@@ -455,7 +470,7 @@ def test_commands_alone_finish_a_contract_and_pay_it(store, clock):
             moved = replace(exp, hex=SITE_HEX)
             item = hexmap.hex_item(7, *SITE_HEX, "2026-11-20", exp.id)
             campaign_store(store).put_hex(CAMPAIGN, *SITE_HEX, item)
-            campaign_store(store).save_expedition(CAMPAIGN, moved, {})
+            campaigns.save_expedition(campaign_store(store), CAMPAIGN, moved, {})
             continue
         assert play(store, "ada", command, rng=rng).ok
     money = sheet(store, "ada").money
@@ -506,7 +521,15 @@ def test_every_command_a_next_line_names_resolves_in_the_registry(
 
 def board_of(store, clock, **changes):
     exp = afield(store, clock, **changes)
-    return table.load(store, CAMPAIGN, exp, Random(1), clock.now, frozenset(("ada",)))
+    return table.load(
+        campaign_store(store),
+        CAMPAIGN,
+        exp,
+        Random(1),
+        clock.now,
+        frozenset(("ada",)),
+        policy=TEXT,
+    )
 
 
 @pytest.mark.parametrize(

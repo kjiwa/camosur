@@ -43,11 +43,18 @@ def name(seed: int) -> str:
     return head[digest[0] % len(head)] + tail[digest[1] % len(tail)]
 
 
+def require_home(character: Character) -> None:
+    if character.expedition is not None:
+        raise TownError(
+            f"{character.name} is on expedition {character.expedition}; "
+            "the town waits until the party returns"
+        )
+
+
 def _require_in_town(character: Character) -> None:
+    require_home(character)
     if character.status == DEAD:
         raise TownError(f"{character.name} is dead")
-    if character.expedition is not None:
-        raise TownError(f"{character.name} is on an expedition")
 
 
 def _pay(character: Character, price: int) -> Character:
