@@ -455,7 +455,7 @@ class Config:
         out = _load_out(raw)
         return cls(
             timezone=_load_timezone(raw),
-            owner_handle=raw.get("owner", {}).get("handle") or "owner",
+            owner_handle=(raw.get("owner", {}).get("handle") or "owner").lower(),
             networks={
                 check_network(name): NetworkConfig.from_dict(name, net)
                 for name, net in raw.get("networks", {}).items()

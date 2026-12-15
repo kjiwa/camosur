@@ -37,6 +37,12 @@ def test_config_from_dict():
     assert config.budget.soft_ratio == 0.8
 
 
+def test_the_owner_handle_is_stored_as_commands_fold_it():
+    config = Config.from_dict({**RAW, "owner": {"handle": "Erin"}})
+
+    assert config.owner_handle == "erin"
+
+
 def test_config_rejects_a_network_name_that_breaks_keys():
     with pytest.raises(ValueError, match="network"):
         Config.from_dict({**RAW, "networks": {"EF#net": {"nicks": ["x"]}}})

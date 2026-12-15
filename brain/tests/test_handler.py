@@ -924,6 +924,31 @@ def test_probable_link_notifies_the_owner_once_and_is_not_recorded_in_seen(
     assert db.get("PERSON#alice", "PROBABLE#efnet:alice@203.0.113")
 
 
+def test_a_probable_link_first_seen_in_a_dm_still_notifies_the_owner_in_a_channel(
+    app, feed, store, db
+):
+    store.put_seen(
+        "alice",
+        "efnet",
+        {
+            "prefix": ALICE,
+            "connected": False,
+            "confidence": "certain",
+            "seen_at": int(store.clock()) - 60,
+        },
+    )
+    db.put(PK, "MEMBERS", {"members": {"dave": OWNER_PREFIX}})
+    moved = "alice_!~alice@203.0.113.77"
+
+    deliver(app, feed.line("PRIV#efnet#alice_", moved, "hello"))
+    assert outbox(db) == []
+    assert db.get("PERSON#alice", "PROBABLE#efnet:alice@203.0.113") is None
+
+    deliver(app, feed.line(PK, moved, "hello"))
+    (notice,) = outbox(db)
+    assert "mask add alice" in notice["text"]
+
+
 def test_probable_link_with_owner_offline_queues_nothing(app, feed, db):
     app.store.put_seen(
         "alice",
