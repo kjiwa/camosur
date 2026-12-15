@@ -7,6 +7,7 @@ import pytest
 
 from brain import context, llm
 from brain.app import App
+from brain.chat.activity import CHAT
 from brain.config import Budget, Config, NetworkConfig, Route
 from brain.reflect import job, model, prompts, write
 from brain.reflect import revise as revising
@@ -287,12 +288,15 @@ class FakeBedrock:
         self.text = "{}"
         self.verdict = "KEEP"
         self.error = None
+        self.during = None
 
     def converse(self, **kwargs):
         self.calls.append(kwargs)
         if self.error:
             raise self.error
         guarding = kwargs["modelId"] == "model.g"
+        if self.during and not guarding:
+            self.during()
         return {
             "output": {
                 "message": {
@@ -521,6 +525,56 @@ def test_a_revised_list_replaces_this_channels_notes_and_keeps_other_channels(
     assert (
         "ask about the move" in system_and_user and "elsewhere" not in system_and_user
     )
+
+
+def stored_about(db, handle="alice"):
+    return [item["sk"] for item in db.between(f"PERSON#{handle}")]
+
+
+def test_a_person_forgotten_during_the_model_call_stays_forgotten(
+    app, feed, bedrock, store, db, caplog
+):
+    note = {"text": "three children", "date": "2026-10-01", "channel": CHANNEL}
+    store.put_notes("alice", {"life": [note], "style": []})
+    put_followup_item(db, "2026-11-22", "ask about the move")
+    feed.line(ALICE, SHARE)
+    bedrock.text = json.dumps(
+        entry(
+            style=["answers fast"],
+            life=["three children", "nephew starts violin lessons"],
+            followups=[{"text": "ask how the violin lesson went", "due": "2026-11-24"}],
+        )
+    )
+    bedrock.during = lambda: CHAT.forget(store, "alice")
+
+    run(app)
+
+    assert stored_about(db) == []
+    assert store.pk_state(PK)["reflected"].startswith("EV#")
+    assert f"reflect pk={PK} events=1 changed=1" in logged(caplog)
+
+
+def test_a_person_removed_during_the_model_call_gets_nothing_stored(
+    app, feed, bedrock, db
+):
+    feed.line(ALICE, SHARE)
+    bedrock.text = json.dumps(entry(style=["answers fast"]))
+    bedrock.during = lambda: db.delete("MASK", "alice#1")
+
+    run(app)
+
+    assert stored_about(db) == []
+
+
+def test_a_note_changed_during_the_model_call_is_kept(app, feed, bedrock, store):
+    merged = {"text": "plays chess", "date": "2026-11-19", "channel": CHANNEL}
+    feed.line(ALICE, SHARE)
+    bedrock.text = json.dumps(entry(style=["answers fast"]))
+    bedrock.during = lambda: store.put_notes("alice", {"life": [], "style": [merged]})
+
+    run(app)
+
+    assert store.notes("alice") == {"life": [], "style": [merged]}
 
 
 def test_an_unchanged_followup_is_not_rewritten(app, feed, bedrock, store, db):

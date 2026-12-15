@@ -17,10 +17,39 @@ from shared.keys import GUEST_PREFIX, PRIV_PREFIX
 GUEST_SECONDS = 30 * 86400
 FOLLOWUP_GRACE_DAYS = 7
 STATS_SOURCE = "stats"
+ALL_DUE = "9999-12-31"
 
 
 def own_style(notes: dict[str, list[dict]]) -> list[dict]:
     return [n for n in notes["style"] if n.get("source") != STATS_SOURCE]
+
+
+def channel_followups(night: Night, handle: str) -> list[dict]:
+    """The person's stored follow-ups raised in the night's channel."""
+    return [
+        f
+        for f in night.app.store.followups(handle, ALL_DUE)
+        if f.get("channel") == night.channel
+    ]
+
+
+def untouched(night: Night) -> list[Speaker]:
+    """The speakers whose masks, notes and follow-ups are still as the night read them.
+    An owner command that ran during the model call wins over the revision, which was
+    built from the older snapshot."""
+    masks, _ = identity.known_people(night.app, night.network)
+    return [s for s in night.speakers if not _touched(night, s, masks)]
+
+
+def _touched(night: Night, speaker: Speaker, masks: dict[str, list[str]]) -> bool:
+    removed = speaker.handle in night.masks and speaker.handle not in masks
+    certain = speaker.person.confidence == identity.CERTAIN
+    followups = channel_followups(night, speaker.handle) if certain else []
+    return (
+        removed
+        or night.app.store.notes(speaker.handle) != speaker.notes
+        or followups != speaker.followups
+    )
 
 
 def write_stats(night: Night) -> dict[str, str | None]:
