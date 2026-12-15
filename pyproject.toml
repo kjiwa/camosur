@@ -23,14 +23,14 @@ Homepage = "https://camosur.com"
 Repository = "https://github.com/kjiwa/camosur"
 
 [project.scripts]
-camosur = "runner.main:cli"
+camosur = "camosur.runner.main:cli"
 
 [project.entry-points."camosur.activities"]
-help = "brain.help.activity:HELP"
-west_marches = "brain.west_marches.activity:WEST_MARCHES"
-slap = "brain.slap.activity:SLAP"
-seen = "brain.seen.activity:SEEN"
-weather = "brain.weather.activity:WEATHER"
+help = "camosur.brain.help.activity:HELP"
+west_marches = "camosur.brain.west_marches.activity:WEST_MARCHES"
+slap = "camosur.brain.slap.activity:SLAP"
+seen = "camosur.brain.seen.activity:SEEN"
+weather = "camosur.brain.weather.activity:WEATHER"
 
 [project.optional-dependencies]
 bedrock = ["pydantic-ai-slim[bedrock]==2.79.0"]
@@ -39,21 +39,21 @@ openai = ["pydantic-ai-slim[openai]==2.79.0"]
 all = ["pydantic-ai-slim[bedrock,anthropic,openai]==2.79.0"]
 
 [tool.setuptools.packages.find]
-include = ["camosur*", "brain*", "relay*", "runner*", "shared*"]
+include = ["camosur*"]
 exclude = ["*.tests", "*.tests.*"]
 
 [tool.setuptools.package-data]
-brain = [
+"camosur.brain" = [
   "persona.example.toml",
   "west_marches/srd/*.json",
   "west_marches/web/*",
   "web/files/*",
   "review/web/*",
 ]
-runner = ["camosur.example.toml"]
+"camosur.runner" = ["camosur.example.toml"]
 
 [tool.pytest.ini_options]
-testpaths = ["camosur", "relay", "shared", "scripts", "brain", "runner"]
+testpaths = ["camosur", "scripts"]
 pythonpath = ["."]
 addopts = ["--import-mode=importlib"]
 

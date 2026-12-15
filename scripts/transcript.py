@@ -16,11 +16,11 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from brain.review.case import build_case
-from brain.review.load import open_db, parse_since
+from camosur.brain.review.case import build_case
+from camosur.brain.review.load import open_db, parse_since
 from camosur.irc import casefold, nick_of
-from shared.events import ACT, SAY
-from shared.keys import (
+from camosur.shared.events import ACT, SAY
+from camosur.shared.keys import (
     CTCP_PREFIX,
     DROPPED_PREFIX,
     EVENT_PREFIX,
@@ -31,7 +31,7 @@ from shared.keys import (
     net_pk,
     priv_pk,
 )
-from shared.sqlite import Db
+from camosur.shared.sqlite import Db
 
 DB_PATH = "camosur.db"
 NETWORK = "efnet"

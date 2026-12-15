@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Breaking for code that imports camosur: the packages `brain`, `relay`, `runner` and `shared` are `camosur.brain`, `camosur.relay`, `camosur.runner` and `camosur.shared`, so the wheel installs one top-level package; a plugin prefixes its imports of them with `camosur.`. `python -m brain.evals` is `python -m camosur.brain.evals`. The `camosur` command, the configuration, the stored data and the logger names are unchanged.
+
 ## 0.17.0
 
 - West Marches: an expedition is paused while the budget is hard, and a paused expedition never times out. The pause ends at the next party turn with a result, so a table the budget closed for a day comes back to the same expedition. `!dnd status` says `paused`; a member can still leave or end it, and the owner can end it.

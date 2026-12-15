@@ -7,7 +7,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "lint": "cd .. && eslint --config web/eslint.config.js \"brain/**/*.js\"",
+    "lint": "cd .. && eslint --config web/eslint.config.js \"camosur/brain/**/*.js\"",
     "test": "playwright test"
   },
   "devDependencies": {

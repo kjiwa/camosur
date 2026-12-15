@@ -5,7 +5,7 @@ const ORIGIN = "http://map.test";
 const SHELL = readFileSync(new URL("fixtures/map.html", import.meta.url), "utf8");
 // The two scripts the published page inlines, in its order.
 const SCRIPT = ["web/files/theme.js", "west_marches/web/page.js"]
-  .map((path) => readFileSync(new URL(`../../brain/${path}`, import.meta.url), "utf8"))
+  .map((path) => readFileSync(new URL(`../../camosur/brain/${path}`, import.meta.url), "utf8"))
   .join("");
 
 async function serve(page) {

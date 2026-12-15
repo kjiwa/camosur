@@ -8,7 +8,7 @@ import sys
 
 import boto3
 
-from brain.evals.models import PRICING_REGION, REGION, catalogue, prices, render
+from camosur.brain.evals.models import PRICING_REGION, REGION, catalogue, prices, render
 
 
 def main() -> int:

@@ -1,6 +1,6 @@
 name: python
 
-# Camosur, relay, runner, shared, scripts and brain tests (pytest). No AWS credentials are needed.
+# Camosur and scripts tests (pytest). No AWS credentials are needed.
 
 on:
   pull_request:
@@ -8,11 +8,7 @@ on:
     branches: [main, master]
     paths:
       - 'camosur/**'
-      - 'relay/**'
-      - 'shared/**'
       - 'scripts/**'
-      - 'brain/**'
-      - 'runner/**'
       - 'requirements-dev.txt'
       - 'requirements-release.txt'
       - 'README.md'

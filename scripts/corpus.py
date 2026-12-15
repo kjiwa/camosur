@@ -15,10 +15,10 @@ from collections import deque
 from pathlib import Path
 from typing import NamedTuple
 
-from brain.lines import OTHER, audience
-from brain.rhythm import PRIOR, Rhythm
-from shared.events import SAY
-from shared.keys import event_sk
+from camosur.brain.lines import OTHER, audience
+from camosur.brain.rhythm import PRIOR, Rhythm
+from camosur.shared.events import SAY
+from camosur.shared.keys import event_sk
 
 REPO = "jkkummerfeld/irc-disentanglement"
 COMMIT = "82ed04f9627a45d0d6f2ec3c8683c88eb408a0d5"
