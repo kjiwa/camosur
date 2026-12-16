@@ -139,6 +139,7 @@ async def play_alone(chat: Chat):
 def test_an_offline_run_claims_tells_each_person_once_and_plays_dnd(
     capsys, caplog, tmp_path
 ):
+    caplog.set_level(logging.INFO)
     listen = free_port()
 
     async def scenario(chat, banner):
@@ -160,7 +161,8 @@ def test_an_offline_run_claims_tells_each_person_once_and_plays_dnd(
     run_bot(scenario, capsys, offline_file(tmp_path, listen))
     loud = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
     assert loud == []
-    assert "hi there" not in caplog.text and "the dark" not in caplog.text
+    typed = ("hi there", "still there?", "the-dark", "look about")
+    assert not [text for text in typed if text in caplog.text]
     day = date.today()
     assert Store(Db("camosur.db")).spend(day.isoformat(), f"{day:%Y-%m}") == (0, 0)
 

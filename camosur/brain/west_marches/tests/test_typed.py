@@ -388,6 +388,25 @@ def test_a_command_that_cannot_run_says_why_and_changes_nothing(store, clock, co
     assert stored(store) == before
 
 
+@pytest.mark.parametrize(
+    ("command", "refusal"),
+    [
+        ("go up", "usage: !dnd go <dir|home>"),
+        ("go home", "the party is already in town"),
+        ("flee", "the party is already in town"),
+    ],
+)
+def test_in_town_only_a_homeward_order_is_told_the_party_is_there(
+    store, clock, command, refusal
+):
+    before = afield(store, clock, hex_=hexmap.TOWN_HEX)
+
+    reply = play(store, "ada", command)
+
+    assert (reply.ok, reply.lines) == (False, [refusal])
+    assert stored(store) == before
+
+
 def test_a_heal_names_the_party_when_the_target_is_unknown(store, clock):
     afield(store, clock, party=("ada", "bob"), classes={"ada": "Cleric"})
 

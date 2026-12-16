@@ -268,8 +268,8 @@ def end(ctx: Context) -> list[str]:
     is_owner = ctx.sender == owner(ctx)
     campaign = campaign_of(ctx)
     exp = my_expedition(ctx, campaign)
-    if exp is None and is_owner:
-        exp = gm.active(ctx.store, campaign)
+    if is_owner and (exp is None or exp.status != ACTIVE):
+        exp = gm.active(ctx.store, campaign) or exp
     if exp is None:
         raise CommandError(not_afield())
     if exp.status != ACTIVE:

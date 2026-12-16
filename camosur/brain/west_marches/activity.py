@@ -8,7 +8,7 @@ from margrave import expedition, roster
 from camosur.brain import LOG, identity
 from camosur.brain.activity import CommandSpec
 from camosur.brain.commands.registry import CommandRegistry
-from camosur.brain.config import RouteShape
+from camosur.brain.config import Config, RouteShape
 from camosur.brain.lines import HUMAN_KINDS, sk_of
 from camosur.brain.store import Store
 from camosur.brain.turn.marks import mark_answered
@@ -308,9 +308,7 @@ class WestMarches:
     def register_owner_commands(self, registry: CommandRegistry) -> None:
         register_campaign_owner_commands(registry)
 
-    def channel_summary(
-        self, item: dict, config: dataclasses.InitVar | object = None
-    ) -> str:
+    def channel_summary(self, item: dict, config: Config | None = None) -> str:
         return f"campaign {item['campaign']}" if item.get("campaign") else "no campaign"
 
     def status_summary(self, item: dict) -> str:

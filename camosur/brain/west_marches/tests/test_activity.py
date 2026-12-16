@@ -632,6 +632,26 @@ def test_a_busy_model_skips_the_opening_scene_and_keeps_the_start_lines(
     assert west_marches_app.store.pk_state(PK)["answered"] == sk_of(line)
 
 
+def test_an_expedition_started_with_the_budget_spent_still_posts_next(
+    west_marches_app, feed, db
+):
+    open_campaign(west_marches_app.store)
+    deliver(
+        west_marches_app,
+        feed.line(PK, ALICE, "!dnd character new Aldric Fighter Human"),
+    )
+    deliver(
+        west_marches_app, feed.line(PK, ALICE, "!dnd expedition propose Scout the mill")
+    )
+    known = {i["sk"] for i in outbox(db)}
+    west_marches_app.store.update_budget_state({"hard_until": "2026-12-01"})
+    llm.use(ScriptedBedrock())
+    deliver(west_marches_app, feed.line(PK, ALICE, "!dnd expedition start"))
+    new = [i["text"] for i in outbox(db) if i["sk"] not in known]
+    assert new[0].startswith("Expedition 0001 sets out")
+    assert any(line.startswith("Next: ") for line in new)
+
+
 def test_a_lock_lost_during_the_opening_scene_does_not_replay_the_start(
     west_marches_app, feed, db, monkeypatch
 ):

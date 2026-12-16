@@ -479,6 +479,15 @@ def test_a_member_can_end_a_paused_expedition(store):
     assert sheet(store, "ada").expedition is None
 
 
+def test_the_owner_ends_the_active_expedition_while_in_a_proposed_one(store):
+    started(store, "ada", "bob")
+    as_(store, "erin", "character new Erin Fighter Human")
+    assert as_(store, "erin", "expedition propose elsewhere")[0].startswith("proposed")
+    reply = as_(store, "erin", "expedition end")
+    assert reply[0] == "expedition 0001 ended; the party is back in town"
+    assert campaign_store(store).expedition(CAMPAIGN, "0001").status == expedition.DONE
+
+
 def test_the_owner_can_end_a_paused_expedition(store):
     started(store, "ada", "bob")
     pause(store)

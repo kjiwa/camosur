@@ -70,11 +70,18 @@ def travel(order: tuple[str, ...]) -> Act:
     return Act("move", {"direction": order[0]})
 
 
+def _is_homeward(line: str) -> bool:
+    """Whether `intent.move_intent` reads `line` as an order home. At town it answers
+    None for both that and an unreadable line, but from one hex out it names home; a
+    heading would already have been read at town."""
+    return intent.move_intent(line, (1, 0)) is not None
+
+
 def _travel_by(board: Table, line: str, noun: str) -> Act:
     here = board.expedition.hex
     order = intent.move_intent(line, here)
     if order is None:
-        if here == hexmap.TOWN_HEX:
+        if here == hexmap.TOWN_HEX and _is_homeward(line):
             raise WordsError("the party is already in town")
         raise _usage(noun)
     return travel(order)

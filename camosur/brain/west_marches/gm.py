@@ -601,7 +601,7 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
         return _close(session, at, exp.leader, step)
     if reply is None:
         _pause(session)
-        return step
+        return _close(session, at, exp.leader, step)
     facts = Facts(
         known_numbers(system, messages, ()),
         _talk(session, exp, None),

@@ -5,6 +5,9 @@
 - Added: the West Marches game returns as a built-in activity, in `camosur/brain/west_marches`: the `!dnd` commands, the `campaign` owner commands, the campaign pages, the `west_marches` route and its eval cases. `pip install camosur` plays it with no extra.
 - Changed: camosur depends on `margrave>=0.3.0,<0.4`, the rules engine of the game, which is pure Python with no dependencies of its own. The game's code and tests call margrave's public API only.
 - Moving from 0.18: remove `margrave[camosur]` from the requirements; the `west_marches` entry point is camosur's own again, and margrave 0.3 has no adapter. The persona key `[activities.west_marches] camp` is `paused`; a persona that keeps `camp` closes the table with its `signoff` lines. Stored campaigns, expeditions and characters are untouched.
+- Fixed: an expedition that starts while the budget is spent posts its `Next:` line, as every other turn does.
+- Fixed: the owner can end an active expedition while holding a proposed one of their own.
+- Fixed: with no model, an order the game cannot read at the town hex (`go up`) gets the usage line, not "the party is already in town"; only `go home`, `flee` and their kin say that.
 
 ## 0.18.0
 

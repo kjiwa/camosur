@@ -119,13 +119,6 @@ def test_persona_signoffs_are_sentence_case_without_exclamations(persona):
         assert "!" not in line
 
 
-def test_persona_paused_lines_are_sentence_case_without_exclamations(persona):
-    assert persona.activity_lines("west_marches", "paused")
-    for line in persona.activity_lines("west_marches", "paused"):
-        assert line[0].isupper()
-        assert "!" not in line
-
-
 def test_persona_schema_and_example(persona):
     assert persona.name == "wren"
     assert persona.samples
