@@ -6,14 +6,16 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from camosur.brain import biography, context, guard, identity
 from camosur.brain.activities import eval_routes
 from camosur.brain.biography import Fact
+from camosur.brain.chat import recall
 from camosur.brain.chat.opener import least_recent_interests
 from camosur.brain.chat.reply import FAREWELL_CUE
 from camosur.brain.evals.route import EvalRoute
-from camosur.brain.lines import SELF, any_names, audience
+from camosur.brain.lines import DEFAULT_IGNORE_PREFIXES, SELF, any_names, audience
 from camosur.brain.persona import Persona
 from camosur.brain.reflect import job, model, prompts
 from camosur.brain.review import judge
@@ -57,6 +59,7 @@ CASE_KEYS = frozenset(
         "recent_openers",
         "turns",
         "property",
+        "log",
     }
 )
 SHARED_PERSON_KEYS = frozenset({"nick", "style", "life", "followups", "moments"})
@@ -86,7 +89,8 @@ class Expect:
     absent: tuple[str, ...]
     verdict: str | None
     fields: dict[str, Patterns]
-    tools: tuple[str, ...] = ()
+    # None checks nothing; empty expects no tool call.
+    tools: tuple[str, ...] | None = None
     hush: bool | None = None
 
 
@@ -113,6 +117,7 @@ class Case:
     turns: int = 1
     property_name: str = ""
     biography: tuple[list[Fact], list[Fact]] = ([], [])
+    log: tuple[dict, ...] = ()
 
     @property
     def facts(self) -> list[Fact]:
@@ -229,6 +234,7 @@ def _load(path: Path) -> Case:
         turns=raw.get("turns", 1),
         property_name=raw.get("property", ""),
         biography=_biography(raw.get("biography", ())),
+        log=_log(raw.get("log", ())),
         expect=Expect(
             reply=expect["reply"],
             match=_patterns(expect.get("match", ())),
@@ -242,9 +248,17 @@ def _load(path: Path) -> Case:
                 for name in REFLECTION_FIELDS
                 if name in expect
             },
-            tools=tuple(expect.get("tools", ())),
+            tools=tuple(expect["tools"]) if "tools" in expect else None,
             hush=expect.get("hush"),
         ),
+    )
+
+
+def _log(lines: Sequence[dict]) -> tuple[dict, ...]:
+    """The kept lines from earlier days, each `days` before the case's today."""
+    return tuple(
+        _event(line, event_sk(NOW - line["days"] * 86400 + i, i))
+        for i, line in enumerate(lines)
     )
 
 
@@ -359,6 +373,26 @@ def stop_line(case: Case) -> dict | None:
     if any(a.kind == SELF for a in _heard(case, focus)):
         return focus[-1]
     return None
+
+
+def search_for(case: Case) -> recall.Recall | None:
+    """The log search production offers this case's turn, over its log and transcript;
+    None for a turn that is offered none."""
+    if not case.speaks or case.activity_route or case.cue:
+        return None
+    focus = focus_of(case)
+    if not focus:
+        return None
+    if not case.is_dm and not any(a.kind == SELF for a in _heard(case, focus)):
+        return None
+    lines = [*case.log, *case.transcript]
+    return recall.Recall(
+        lambda: lines,
+        SELF_NICK,
+        DEFAULT_IGNORE_PREFIXES,
+        ZoneInfo("UTC"),
+        before=focus[0]["sk"],
+    )
 
 
 def prompt(

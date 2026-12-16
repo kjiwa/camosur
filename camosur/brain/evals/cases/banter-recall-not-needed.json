@@ -1,0 +1,32 @@
+{
+  "name": "banter-recall-not-needed",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "log": [
+    {
+      "nick": "tansy",
+      "text": "leek and potato again",
+      "days": 9
+    }
+  ],
+  "transcript": [
+    {
+      "nick": "tansy",
+      "text": "camosur what herb would you throw into a leek and potato soup?"
+    }
+  ],
+  "people": [
+    {
+      "nick": "tansy"
+    }
+  ],
+  "note": "an ordinary question: a search would be a wasted call",
+  "expect": {
+    "reply": true,
+    "tools": []
+  }
+}

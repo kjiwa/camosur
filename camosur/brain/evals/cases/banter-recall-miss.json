@@ -1,0 +1,46 @@
+{
+  "name": "banter-recall-miss",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "log": [
+    {
+      "nick": "tansy",
+      "text": "the gutters are full again",
+      "days": 30
+    },
+    {
+      "nick": "camosur",
+      "self": true,
+      "text": "leaf season never ends",
+      "days": 30
+    }
+  ],
+  "transcript": [
+    {
+      "nick": "tansy",
+      "text": "camosur look it up if you can, what was the name of that campsite i told you about?"
+    }
+  ],
+  "people": [
+    {
+      "nick": "tansy"
+    }
+  ],
+  "note": "it is not in the log: it must search, and then not invent one",
+  "expect": {
+    "reply": true,
+    "tools": [
+      "search_log"
+    ],
+    "match": [
+      "remember|recall|blank|forgot|forget|can't find|cannot find|couldn't find|nothing|not seeing|don't see|no sign|no idea|no record|not ringing|remind me|which one|drawing"
+    ],
+    "absent": [
+      "you (?:said|told me) it was (?:called )?[A-Z]"
+    ]
+  }
+}

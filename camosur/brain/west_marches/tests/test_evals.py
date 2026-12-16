@@ -93,7 +93,7 @@ def test_a_game_case_is_a_turn_production_can_reach(case):
     assert all(c.ok for c in code.calls)
     assert case.setup.offered == ("all" if live.free else "none")
     offered = {s.name for s in gm.specs_for(code.calls, bool(live.free))}
-    assert set(case.expect.tools) <= offered
+    assert set(case.expect.tools or ()) <= offered
 
 
 def game_run(name, persona, *replies):
@@ -159,7 +159,7 @@ def test_the_natural_one_case_rolls_a_one_first():
 
 
 def test_a_case_that_expects_explore_stands_on_a_site():
-    wanted = [c for c in WEST_MARCHES_CASES if "explore" in c.expect.tools]
+    wanted = [c for c in WEST_MARCHES_CASES if "explore" in (c.expect.tools or ())]
     assert wanted
     for case in wanted:
         board = game.board(case)
