@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.1
+
+- Fixed: a line that mentions the nick of someone who has never spoken in the channel, such as a bot that only joins, is no longer taken as a line for them. Before, it and the unnamed lines after it were not for camosur, which stopped answering mid-conversation. `nick:` and `nick,` still address anyone.
+- Changed: lines said in a channel are kept. Private messages, joins, parts, quits and nick changes still expire after 30 days. An upgraded database keeps the expiry already written on its older lines.
+- Fixed: `person forget` and `person rm` delete the lines the person said, in channels and in private, and the last-seen record `!seen` quoted them from. They used to leave both.
+- For code that imports camosur: `lines.audience` and `lines.answers_room_question` take a `has_spoken` predicate, `lines.asks_room` takes the event, its recent events and the predicate, and `review.detect.Window` has a `has_spoken` field.
+
 ## 0.19.0
 
 - Added: the West Marches game returns as a built-in activity, in `camosur/brain/west_marches`: the `!dnd` commands, the `campaign` owner commands, the campaign pages, the `west_marches` route and its eval cases. `pip install camosur` plays it with no extra.
