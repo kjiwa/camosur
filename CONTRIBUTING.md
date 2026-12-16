@@ -19,13 +19,11 @@ The pages' scripts have their own checks, with the Node version in `web/.nvmrc`:
 cd web
 npm ci
 npm run lint
+npx playwright install chromium firefox
+npm test
 ```
 
 `camosur/irc/` must stay standard-library-only (a test enforces this boundary). Shell scripts are POSIX `sh` (`shellcheck -s sh`). A bug fix should include a test for the defect class, not only the reported instance.
-
-## Plugins
-
-[margrave](https://github.com/kjiwa/margrave) is written against a camosur minor version. Within a minor version no name it imports from `camosur.brain` or `camosur.shared` changes; a release that changes one raises the minor version, and margrave follows.
 
 ## Scope
 

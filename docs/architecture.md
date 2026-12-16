@@ -26,7 +26,7 @@ flowchart LR
 
   IRC <-->|"TLS / plain IRC + Ident"| Relay
   Relay <-->|"EV#, MEMBERS, OUTBOX, CHAN#/META, NET#/CTCP#, NET#/LINK, SELF/COMMANDS"| DB
-  DB <-->|"EV#, SELF/*, NET#*, CHAN#*, PRIV#*, PERSON#, activity keys, OUTBOX"| Brain
+  DB <-->|"EV#, SELF/*, NET#*, CHAN#*, PRIV#*, PERSON#, CAMPAIGN#, OUTBOX"| Brain
   DB <-->|"continuous replication / boot restore"| Litestream
   Litestream <--> DataBucket
   Brain -->|"aws.converse_function set"| ProxyLambda
@@ -62,13 +62,14 @@ flowchart TD
 
   Serve -->|"CHAN# (Channel)"| Dispatch["dispatch() in camosur/brain/turn/serve.py"]
   Dispatch --> Help["1. HELP (!help)"]
-  Help -->|"unclaimed"| Slap["2. SLAP (!slap, durable outbox pacing)"]
-  Slap -->|"unclaimed"| Seen["3. SEEN (!seen, per-channel index)"]
-  Seen -->|"unclaimed"| Weather["4. WEATHER (!weather, Open-Meteo)"]
-  Weather -->|"unclaimed"| Plugins["5. Installed camosur.activities entry points (for example margrave's West Marches)"]
-  Plugins -->|"unclaimed"| Chat["6. CHAT (catch-all, ignores ignore_prefixes)"]
+  Help -->|"unclaimed"| WestMarches["2. WEST_MARCHES (!dnd, over margrave's Repository: CampaignStore)"]
+  WestMarches -->|"unclaimed"| Slap["3. SLAP (!slap, durable outbox pacing)"]
+  Slap -->|"unclaimed"| Seen["4. SEEN (!seen, per-channel index)"]
+  Seen -->|"unclaimed"| Weather["5. WEATHER (!weather, Open-Meteo)"]
+  Weather -->|"unclaimed"| Plugins["6. Installed camosur.activities entry points"]
+  Plugins -->|"unclaimed"| Chat["7. CHAT (catch-all, ignores ignore_prefixes)"]
 
-  Plugins --> Pipeline["Route (banter or the activity's own) -> guard (KEEP/DROP -> SELF/DROPPED#)"]
+  WestMarches --> Pipeline["Route (banter/west_marches) -> guard (KEEP/DROP -> SELF/DROPPED#)"]
   Slap --> Pipeline
   Seen --> Pipeline
   Weather --> Pipeline
