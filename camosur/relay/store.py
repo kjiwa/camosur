@@ -14,6 +14,7 @@ from camosur.shared.keys import (
     OUTBOX,
     WAITING_SK,
     ctcp_sk,
+    event_expiry,
     event_sk,
     iso,
     net_pk,
@@ -35,7 +36,7 @@ class Store:
         self.db.put(
             pk,
             event_sk(epoch, seq),
-            {"expires": int(epoch) + EVENT_TTL_SECONDS, **event},
+            {**event_expiry(pk, event["kind"], epoch), **event},
         )
 
     def put_ctcp(self, network: str, epoch: float, seq: int, event: dict) -> None:

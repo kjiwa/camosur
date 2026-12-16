@@ -155,6 +155,10 @@ Rules and play: SRD 5.1 rules core (Fighter, Rogue, Cleric, Wizard to level 5; f
 - **Ending and the idle limit.** Entering town ends the expedition, and a character carried home dying or stable wakes with 1 hit point (SRD 5.1, Stabilizing a Creature). An expedition also ends after the campaign's idle limit passes without a turn: 3 hours unless the owner sets another with `campaign pace <name> <duration>` (`90m`, `48h`). While the budget is hard, an active expedition is paused and never times out; the pause ends at its next turn with a result, and the owner's `budget resume` lifts a hard stop sooner. An open expedition keeps camosur out of the channel's chat only while the last turn is within the room's thread window.
 - **The campaign page.** Each campaign has a public page, published under `map/` in `out` and linked from `[pages] url` (map, current expedition and foes, party, recent results, board, past expeditions) that shows character names, never handles or goals typed in the channel.
 
+### What is kept
+
+Lines said in a channel are kept until a person is forgotten. Private messages, joins, parts, quits and nick changes expire after 30 days. `person forget <handle>` and `person rm <handle>` delete the lines that person said, in channels and in private, along with what `!seen` quotes of them; lines in which others quote or name them stay. A deleted line remains in any backup of the database until that backup expires.
+
 ### Owner commands
 
 Private messages from configured owner masks or IRCv3 accounts are commands answered via NOTICE with no model call; non-owner DMs are ignored (except the one-time `claim <code>` bootstrap when unowned). Send `/msg <nick> help` to list `Core`, `Chat`, and `Activities` commands (`status`, `budget`, `schedule`, `presence`, `channel`, `person`, `mask`, `directive`, `campaign`, `flag`, `review`).
