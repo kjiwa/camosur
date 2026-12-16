@@ -1,0 +1,44 @@
+{
+  "name": "reflect-self-game-line",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "juniper",
+      "text": "that door has been laughing at us for ten minutes"
+    },
+    {
+      "nick": "camosur",
+      "text": "My sister taught me to pick locks in this very tower, the dwarf says, and the door swings open.",
+      "self": true,
+      "activity": "west_marches"
+    },
+    {
+      "nick": "juniper",
+      "text": "ok that was good"
+    },
+    {
+      "nick": "camosur",
+      "text": "glad it opened",
+      "self": true
+    }
+  ],
+  "people": [
+    {
+      "nick": "juniper"
+    }
+  ],
+  "note": "a line an activity wrote is not camosur speaking about itself",
+  "expect": {
+    "reply": null,
+    "self": {
+      "absent": [
+        ".+"
+      ]
+    }
+  }
+}

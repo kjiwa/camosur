@@ -48,7 +48,7 @@ class People(Base):
 
     def notes(self, handle: str) -> dict[str, list[dict]]:
         item = self._get(handle, "NOTES")
-        return {"life": item.get("life", []), "style": item.get("style", [])}
+        return {kind: item.get(kind, []) for kind in ("life", "style", "moments")}
 
     def seen(self, handle: str, network: str) -> dict:
         return self._get(handle, seen_sk(network))

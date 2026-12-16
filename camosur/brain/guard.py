@@ -1,11 +1,12 @@
 """Semantic outbound guard: one cheap call that keeps or drops a drafted reply."""
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import NamedTuple
 
 from camosur.brain import LOG, budget, context, llm
+from camosur.brain.biography import Fact
 from camosur.brain.config import Config
 from camosur.brain.store import Store
 
@@ -49,12 +50,14 @@ def prompt(
     self_nick: str,
     cue: str = PROMPT,
     answered: dict | None = None,
+    facts: Sequence[Fact] = (),
 ) -> tuple[str, list[dict]]:
     window = transcript[-TRANSCRIPT_EVENTS:]
     if answered is not None and answered in transcript[:-TRANSCRIPT_EVENTS]:
         window = [answered, *window]
     sections = [
-        _given(people),
+        _given(people, self_nick),
+        _given_own(facts, self_nick),
         "Conversation:\n" + context.render_transcript(window, self_nick),
         "Draft reply:\n" + "\n".join(lines),
         "KEEP or DROP?",
@@ -137,11 +140,23 @@ def told_to_stop(
     return stopped
 
 
-def _given(people: list[context.Person]) -> str:
+def _given(people: list[context.Person], self_nick: str) -> str:
     lines = []
     for person in people:
         lines += [f"- {person.nick}, life note: {n}" for n in person.life]
         lines += [f"- {person.nick}, check in on: {f}" for f in person.followups]
+        lines += [
+            f"- {person.nick}, running joke or shared history with {self_nick}, "
+            f"fine to call back to: {m.text}"
+            for m in person.moments
+        ]
     if not lines:
         return ""
     return "What the writer was told about these people:\n" + "\n".join(lines)
+
+
+def _given_own(facts: Sequence[Fact], self_nick: str) -> str:
+    if not facts:
+        return ""
+    heading = f"What the writer was told about {self_nick}'s own life:"
+    return "\n".join([heading, *(f"- {f.text}" for f in facts)])

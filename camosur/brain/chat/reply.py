@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
-from camosur.brain import context, guard, outbox
+from camosur.brain import biography, context, guard, outbox
 from camosur.brain.activity import Output
 from camosur.brain.calendar import observance_window
 from camosur.brain.chat import titles
@@ -120,7 +120,7 @@ def converse(
         interest_seeds,
         stopped,
     )
-    people = build_people(session, transcript)
+    people = build_people(session, transcript, moments=True)
     resolved_titles = (
         titles.for_events(focus, cache=session.app.title_cache)
         if focus
@@ -129,7 +129,12 @@ def converse(
         else []
     )
     link_titles = [(item.url, item.formatted()) for item in resolved_titles]
-    scene = Scene(target, last, transcript, people)
+    facts = biography.visible(
+        biography.usable(session.store.facts(), session.today),
+        session.channel,
+        session.is_dm,
+    )
+    scene = Scene(target, last, transcript, people, facts)
     system, messages = build_prompt(session, scene, brief, link_titles)
     out = shared.converse(session, _output(cue, directed), system, messages, scene)
     if session.hushed_at is not None:
@@ -246,6 +251,8 @@ def build_prompt(
             interest_seeds=brief.interest_seeds,
             link_titles=link_titles,
             stopped=brief.stopped,
+            biography=scene.biography,
+            today=session.today,
         )
     )
 

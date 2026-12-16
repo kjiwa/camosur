@@ -1,6 +1,12 @@
 """Rules for what camosur may remember and raise."""
 
 import re
+from collections.abc import Iterable
+
+from camosur.brain.transport import fold as casefold
+
+MAX_NOTE_CHARS = 120
+MIN_EVIDENCE_CHARS = 8
 
 # "may" is a modal verb and "march" a verb: neither matches bare; see the May patterns below.
 _MONTH = (
@@ -65,6 +71,14 @@ _LIFE_TOPIC = re.compile(
 )
 
 
+def is_quote(quote: str, lines: Iterable[str]) -> bool:
+    """True when `quote` is long enough to be evidence and appears in one of `lines`."""
+    folded = casefold(quote.strip())
+    return len(folded) >= MIN_EVIDENCE_CHARS and any(
+        folded in casefold(line) for line in lines
+    )
+
+
 def contains_identifier(text: str) -> bool:
     return _IDENTIFIERS.search(text) is not None
 
@@ -77,14 +91,18 @@ def is_life_topic(text: str) -> bool:
 def usable_notes(
     notes: dict[str, list[dict]], confidence: str, channel: str, is_dm: bool
 ) -> dict[str, list[dict]]:
-    """Channel-scoped style notes always; life notes only for a certain link; DMs see all."""
-    style = [n for n in notes.get("style", []) if is_dm or n.get("channel") == channel]
-    life = []
-    if confidence == "certain":
-        life = [
-            n for n in notes.get("life", []) if is_dm or n.get("channel") == channel
-        ]
-    return {"style": style, "life": life}
+    """Channel-scoped style notes always; life notes and moments only for a certain link;
+    DMs see all."""
+
+    def visible(kind: str) -> list[dict]:
+        return [n for n in notes.get(kind, []) if is_dm or n.get("channel") == channel]
+
+    certain = confidence == "certain"
+    return {
+        "style": visible("style"),
+        "life": visible("life") if certain else [],
+        "moments": visible("moments") if certain else [],
+    }
 
 
 def usable_followups(

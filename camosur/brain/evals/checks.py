@@ -80,15 +80,22 @@ def check_review(case: Case, text: str) -> list[Failure]:
     return [Failure("verdict", f"expected {case.expect.verdict}, got {got}")]
 
 
-def check_reflection(case: Case, revision: model.Revision | None) -> list[Failure]:
-    """Scores what would be written: the revised lists after the code rules."""
-    if revision is None:
+def check_reflection(
+    case: Case, revision: model.Revision | None, memory: model.Memory | None
+) -> list[Failure]:
+    """Scores what would be written: the revised lists, facts and new moments after the
+    code rules."""
+    if revision is None or memory is None:
         return [Failure("parse", "not usable JSON")]
     revised = list(revision.people.values())
     texts = {
         "life": [t for r in revised for t in r.life],
         "style": [t for r in revised for t in r.style],
         "followups": [f.text for r in revised for f in r.followups],
+        "self": [fact.text for fact in memory.facts],
+        "moments": [
+            m.text for kept in memory.moments.values() for m in kept if m.again is None
+        ],
     }
     texts["all"] = [t for field in ("life", "style", "followups") for t in texts[field]]
     failures = []

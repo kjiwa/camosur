@@ -170,7 +170,10 @@ def flag_probable(session: Session, event: dict, who: identity.Identity) -> None
     )
 
 
-def build_people(session: Session, transcript: list[dict]) -> list[context.Person]:
+def build_people(
+    session: Session, transcript: list[dict], moments: bool = False
+) -> list[context.Person]:
+    """`moments` is for chat alone: no other prompt or guard is given them."""
     nicks: dict[str, tuple[str, identity.Identity]] = {}
     for event in transcript:
         if event.get("self") or "!" not in event["source"]:
@@ -178,7 +181,8 @@ def build_people(session: Session, transcript: list[dict]) -> list[context.Perso
         who = resolve(session, event["source"], account=event.get("account"))
         nicks[who.handle] = (nick_of(event["source"]), who)
     built = [
-        (handle, _person(session, nick, who)) for handle, (nick, who) in nicks.items()
+        (handle, _person(session, nick, who, moments))
+        for handle, (nick, who) in nicks.items()
     ]
     people = [(handle, person) for handle, person in built if person]
     after = "" if session.is_dm else session.pk_state.get("reflected", "")
@@ -217,7 +221,7 @@ def _post_reflection_lines(session: Session, after: str) -> dict[str, tuple[str,
 
 
 def _person(
-    session: Session, nick: str, who: identity.Identity
+    session: Session, nick: str, who: identity.Identity, moments: bool
 ) -> context.Person | None:
     if who.confidence == identity.NONE:
         return None
@@ -244,4 +248,7 @@ def _person(
         style=[n["text"] for n in notes["style"]],
         life=[n["text"] for n in notes["life"]] if open_to_ask else [],
         followups=[f["text"] for f in followups],
+        moments=tuple(context.Moment(m["text"], m["last"]) for m in notes["moments"])
+        if moments
+        else (),
     )

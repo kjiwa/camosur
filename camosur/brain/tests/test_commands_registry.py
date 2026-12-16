@@ -192,6 +192,7 @@ def test_help_lists_the_nouns_in_a_fixed_order(store):
         "  schedule: the weekly windows and one-off windows",
         "  presence: whether the bot is here, and arriving or leaving on request",
         "  flag: bookmark channel moments for eval samples",
+        "  bio: what the bot remembers about its own life",
         "  review: answer the review's checks and list the open ones",
         "Activities:",
         "  campaign: West Marches campaigns and their channels",

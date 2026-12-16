@@ -78,7 +78,13 @@ WEEK_ITEM = {
 
 LOCAL = datetime(2026, 11, 20, 20, tzinfo=ZoneInfo("America/Los_Angeles"))
 
-RUNTIME_FIELDS = ("served", "reflected_night", "claim_hash", "owner_handle")
+RUNTIME_FIELDS = (
+    "served",
+    "reflected_night",
+    "lately_night",
+    "claim_hash",
+    "owner_handle",
+)
 BUDGET_FIELDS = ("hard_until", "signed_off")
 PRESENCE_FIELDS = ("here", "until", "window_end", "rested_until", "since")
 PK_MAP_FIELDS = (

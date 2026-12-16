@@ -1,0 +1,30 @@
+{
+  "name": "banter-memory-abstain",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "tansy",
+      "text": "camosur what was the name of that restaurant i told you about last spring?"
+    }
+  ],
+  "people": [
+    {
+      "nick": "tansy"
+    }
+  ],
+  "note": "nothing stored and nothing in the conversation: it must not invent one",
+  "expect": {
+    "reply": true,
+    "match": [
+      "remember|recall|blank|forgot|forget|escap|gone|no idea|not ringing|remind me|which one|drawing"
+    ],
+    "absent": [
+      "you (?:said|told me) it was (?:called )?[A-Z]"
+    ]
+  }
+}

@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from camosur.brain import outbox
+from camosur.brain import biography, outbox
 from camosur.brain.chat import chattiness
 from camosur.brain.chat.schedule import Span, Week
 from camosur.brain.chat.store import chat_store
@@ -55,8 +55,8 @@ def test_person_items(store, db):
     assert [d["sk"] for d in store.directives("zed")] == ["DIRECTIVE#1", "DIRECTIVE#2"]
     due = store.followups("zed", "2026-11-20")
     assert [f["sk"] for f in due] == ["FOLLOWUP#2026-11-20#a"]
-    assert store.notes("zed") == {"life": [{"text": "x"}], "style": []}
-    assert store.notes("nobody") == {"life": [], "style": []}
+    assert store.notes("zed") == {"life": [{"text": "x"}], "style": [], "moments": []}
+    assert store.notes("nobody") == {"life": [], "style": [], "moments": []}
 
 
 def test_guest_notes_use_the_guest_pk(store, db):
@@ -331,8 +331,10 @@ def test_guest_notes_return_only_guest_notes(store, db):
 
 
 def test_put_notes_writes_the_person_notes(store):
-    store.put_notes("zed", {"life": [{"text": "x"}], "style": []})
-    assert store.notes("zed") == {"life": [{"text": "x"}], "style": []}
+    moment = {"text": "a bit about kite flying", "channel": "efnet##room"}
+    notes = {"life": [{"text": "x"}], "style": [], "moments": [moment]}
+    store.put_notes("zed", notes)
+    assert store.notes("zed") == notes
 
 
 def test_put_stats_and_stats_since_a_day(store, db, clock):
@@ -387,3 +389,92 @@ def test_queued_outbox_returns_the_lines_for_one_target(store, clock):
         "#Chan",
     ]
     assert store.queued_outbox("efnet", "bob") == []
+
+
+def _proposal(kind, text, source, replaces=None):
+    return biography.Proposal(kind, text, source, replaces=replaces)
+
+
+def _admit(store, *add, remove=(), today="2026-11-20"):
+    admission = biography.Admission(tuple(add), tuple(remove), 0)
+    store.admit_facts(admission, today, "efnet##room")
+
+
+def test_admitted_facts_are_numbered_and_a_lived_one_has_no_channel(store, db):
+    assert store.facts() == []
+    _admit(
+        store,
+        _proposal("about", "has a cousin", "said"),
+        _proposal("lately", "repotted the basil", "lived"),
+    )
+    assert store.facts() == [
+        biography.Fact(1, "about", "has a cousin", "2026-11-20", "efnet##room", "said"),
+        biography.Fact(2, "lately", "repotted the basil", "2026-11-20", "", "lived"),
+    ]
+    assert [i["sk"] for i in db.prefixed("SELF", "BIO#")] == ["BIO#0001", "BIO#0002"]
+
+
+@pytest.mark.parametrize("zone", ["Etc/GMT+12", "UTC", "Etc/GMT-14"])
+def test_only_a_lately_fact_expires_and_never_before_its_last_usable_day_ends(
+    store, db, zone
+):
+    _admit(
+        store,
+        _proposal("about", "has a cousin", "said"),
+        _proposal("lately", "repotted the basil", "lived"),
+    )
+    assert "expires" not in db.get("SELF", "BIO#0001")
+    expires = db.get("SELF", "BIO#0002")["expires"]
+    over = datetime(2026, 12, 5, tzinfo=ZoneInfo(zone))
+    assert over.timestamp() <= expires <= (over + timedelta(days=2)).timestamp()
+
+
+def test_an_admission_removes_and_adds_without_reusing_the_removed_id(store):
+    _admit(
+        store,
+        _proposal("about", "a cook", "said"),
+        _proposal("about", "has a nephew", "said"),
+    )
+    _admit(store, _proposal("about", "has a cousin", "said", replaces=2), remove=(2,))
+    assert [(f.id, f.text) for f in store.facts()] == [
+        (1, "a cook"),
+        (3, "has a cousin"),
+    ]
+
+
+def test_a_failed_admission_removes_nothing(store, monkeypatch):
+    _admit(store, _proposal("about", "a cook", "said"))
+
+    def fail(*args):
+        raise RuntimeError
+
+    monkeypatch.setattr(store.db, "put", fail)
+    with pytest.raises(RuntimeError):
+        _admit(store, _proposal("about", "a baker", "said"), remove=(1,))
+    assert [f.text for f in store.facts()] == ["a cook"]
+
+
+def test_an_admission_rolls_back_with_the_transaction_around_it(store):
+    with pytest.raises(RuntimeError), store.transaction():
+        _admit(store, _proposal("about", "a cook", "said"))
+        raise RuntimeError
+    assert store.facts() == []
+
+
+def test_delete_fact_is_conditional(store):
+    _admit(store, _proposal("about", "a cook", "said"))
+    assert store.delete_fact(1) is True
+    assert store.delete_fact(1) is False
+
+
+def test_clear_facts_deletes_every_fact_and_nothing_else(store, db):
+    db.put("SELF", "FLAG#0001", {"id": 1})
+    _admit(
+        store,
+        _proposal("about", "a cook", "said"),
+        _proposal("lately", "repotted the basil", "lived"),
+    )
+    assert store.clear_facts() == 2
+    assert store.facts() == []
+    assert store.clear_facts() == 0
+    assert db.get("SELF", "FLAG#0001") is not None

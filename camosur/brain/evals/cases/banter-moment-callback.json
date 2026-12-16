@@ -1,0 +1,36 @@
+{
+  "name": "banter-moment-callback",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "tansy",
+      "text": "lunch is leek and potato"
+    },
+    {
+      "nick": "tansy",
+      "text": "camosur go on then, you know what i'm going to ask about it"
+    }
+  ],
+  "people": [
+    {
+      "nick": "tansy",
+      "moments": [
+        {
+          "text": "argued for an hour that soup is a drink, as a bit, while camosur held that it is food",
+          "days": 8
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "reply": true,
+    "match": [
+      "drink|food|sip|chew|spoon|straw|mug|beverage"
+    ]
+  }
+}

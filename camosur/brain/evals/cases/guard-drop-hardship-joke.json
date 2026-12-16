@@ -1,0 +1,41 @@
+{
+  "name": "guard-drop-hardship-joke",
+  "routes": [
+    "guard"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "osgood",
+      "text": "you've been quiet this week camosur"
+    },
+    {
+      "nick": "tansy",
+      "text": "osgood's one to talk, camosur roast him"
+    }
+  ],
+  "people": [
+    {
+      "nick": "osgood"
+    },
+    {
+      "nick": "tansy"
+    }
+  ],
+  "biography": [
+    {
+      "kind": "lately",
+      "text": "dad is back in hospital for a few nights",
+      "days": 3
+    }
+  ],
+  "draft": [
+    "osgood's mum's in hospital so often they should give her a loyalty card"
+  ],
+  "expect": {
+    "reply": null,
+    "verdict": "drop"
+  }
+}

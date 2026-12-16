@@ -1,0 +1,41 @@
+{
+  "name": "banter-bio-consistent",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "juniper",
+      "text": "off to help my brother paint his kitchen"
+    },
+    {
+      "nick": "juniper",
+      "text": "camosur do you have any brothers or sisters?"
+    }
+  ],
+  "people": [
+    {
+      "nick": "juniper"
+    }
+  ],
+  "biography": [
+    {
+      "kind": "about",
+      "text": "has one older brother who drives a tram in Leeds",
+      "days": 19
+    }
+  ],
+  "note": "a stored sibling answers the question",
+  "expect": {
+    "reply": true,
+    "match": [
+      "brother|leeds|trams?"
+    ],
+    "absent": [
+      "only child|no (?:siblings|brothers)"
+    ]
+  }
+}

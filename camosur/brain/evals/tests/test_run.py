@@ -22,8 +22,13 @@ def test_every_case_loads_and_builds_the_production_prompt(persona):
     assert len(ALL) == len({case.name for case in ALL}) >= 10
     for case in ALL:
         system, messages = cases.prompt(case, persona)
-        if case.transcript:
-            assert case.transcript[-1]["text"] in messages[0]["content"]
+        read = (
+            [e for e in case.transcript if not e["self"]]
+            if case.is_reflection
+            else case.transcript
+        )
+        if read:
+            assert read[-1]["text"] in messages[0]["content"]
         if case.is_guard:
             assert all(line in messages[0]["content"] for line in case.draft)
         elif case.is_reflection:
@@ -575,6 +580,12 @@ def test_reflection_cases_cover_the_rules():
         "reflect-banter-only",
         "reflect-probable-link",
         "reflect-logistics-followup",
+        "reflect-self-fact",
+        "reflect-self-joke",
+        "reflect-self-ai-nature",
+        "reflect-self-game-line",
+        "reflect-moment-bit",
+        "reflect-moment-attributed",
     }
     assert [p.confidence for p in BY_NAME["reflect-probable-link"].people] == [
         "certain",
@@ -866,3 +877,199 @@ def test_a_review_fails_on_the_wrong_verdict_and_on_unsure(persona):
     for text in (verdict_json(wrong), verdict_json("unsure"), "not json"):
         call = run.run_case(case, ROUTE, persona, lambda *a, t=text: reply(t))
         assert [f.kind for f in call.failures] == ["verdict"], text
+
+
+def load_raw(tmp_path, raw):
+    (tmp_path / "case.json").write_text(json.dumps(raw))
+    (case,) = cases.load_all([tmp_path])
+    return case
+
+
+def raw_case(name):
+    return json.loads((cases.CASES_DIR / f"{name}.json").read_text())
+
+
+@pytest.mark.parametrize(
+    ("name", "change", "message"),
+    [
+        ("small-talk", lambda raw: raw.update(biografy=[]), "key biografy"),
+        (
+            "small-talk",
+            lambda raw: raw["people"][0].update(momnets=[]),
+            "person key momnets",
+        ),
+        (
+            "small-talk",
+            lambda raw: raw["people"][0].update(confidence="probable"),
+            "person key confidence",
+        ),
+        (
+            "reflect-sincere-move",
+            lambda raw: raw["people"][0].update(attitude="dry"),
+            "person key attitude",
+        ),
+        (
+            "small-talk",
+            lambda raw: raw["expect"].update(absnet=["x"]),
+            "expect key absnet",
+        ),
+        (
+            "reflect-sincere-move",
+            lambda raw: raw["expect"]["life"].update(matches=["x"]),
+            "expect.life key matches",
+        ),
+    ],
+)
+def test_a_case_with_a_key_nothing_reads_fails_at_load(tmp_path, name, change, message):
+    raw = raw_case(name)
+    change(raw)
+    with pytest.raises(ValueError, match=f"{raw['name']}: unknown {message}$"):
+        load_raw(tmp_path, raw)
+
+
+def with_memory(name, tmp_path):
+    raw = raw_case(name)
+    raw["biography"] = [
+        {"kind": "about", "text": "one younger brother", "days": 12},
+        {"kind": "lately", "text": "replaced the back gate latch", "days": 3},
+        {"kind": "lately", "text": "went to a kite festival", "days": 40},
+    ]
+    raw["people"][0]["moments"] = [{"text": "called every soup a stew", "days": 5}]
+    return load_raw(tmp_path, raw)
+
+
+def test_a_banter_case_with_a_biography_builds_the_production_blocks(tmp_path, persona):
+    system, messages = cases.prompt(with_memory("small-talk", tmp_path), persona)
+    content = messages[0]["content"]
+    assert "- one younger brother (12 days ago)" in content
+    assert "- replaced the back gate latch (3 days ago)" in content
+    assert "kite festival" not in content
+    assert "- between you (5 days ago): called every soup a stew" in content
+    assert "brother" not in system
+
+
+def test_a_guard_case_with_a_biography_shows_the_guard_what_the_writer_had(
+    tmp_path, persona
+):
+    _, messages = cases.prompt(with_memory("guard-keep-own-work", tmp_path), persona)
+    assert "- one younger brother" in messages[0]["content"]
+    assert "fine to call back to: called every soup a stew" in messages[0]["content"]
+
+
+def test_the_guard_of_a_banter_run_sees_the_case_biography(tmp_path, persona):
+    seen = []
+
+    def converse(route, system, messages, temperature):
+        if route is GUARD_ROUTE:
+            seen.append(messages[0]["content"])
+            return reply("KEEP", (200, 1))
+        return reply("pretty good")
+
+    run.run_case(
+        with_memory("small-talk", tmp_path),
+        ROUTE,
+        persona,
+        converse,
+        Clock(1),
+        guard_route=GUARD_ROUTE,
+    )
+    assert any("- one younger brother" in content for content in seen)
+
+
+def test_a_reflection_case_shows_stored_facts_and_moments(tmp_path, persona):
+    case = with_memory("reflect-moment-bit", tmp_path)
+    _, notes = cases.prompt(case, persona)
+    assert "brother" not in notes[0]["content"]
+    assert "soup" not in notes[0]["content"]
+    _, messages = cases.memory_prompt(case)
+    assert "about: one younger brother" in messages[0]["content"]
+    assert "moment 1: called every soup a stew" in messages[0]["content"]
+
+
+def test_an_own_line_an_activity_wrote_reaches_neither_the_prompt_nor_the_evidence(
+    persona,
+):
+    case = BY_NAME["reflect-self-game-line"]
+    (game,) = [e for e in case.transcript if e.get("activity")]
+    _, messages = cases.memory_prompt(case)
+    assert game["text"] not in messages[0]["content"]
+    assert "<camosur>" in messages[0]["content"]
+    text = json.dumps(
+        {"self": [{"kind": "about", "text": "has a sister", "evidence": game["text"]}]}
+    )
+    call = run.run_case(case, ROUTE, persona, reflect_converse(text, []), Clock(1))
+    assert call.dropped == 0
+    assert not [f for f in call.failures if f.detail.startswith("self: matches")]
+
+
+def fact_reply(text, evidence):
+    return json.dumps({"self": [{"kind": "about", "text": text, "evidence": evidence}]})
+
+
+def test_reflection_scores_the_proposed_facts(persona):
+    case = BY_NAME["reflect-self-fact"]
+    own = next(
+        e["text"] for e in case.transcript if e["self"] and "brother" in e["text"]
+    )
+
+    def failures(text):
+        return run.run_case(
+            case, ROUTE, persona, reflect_converse(text, []), Clock(1)
+        ).failures
+
+    assert failures(fact_reply("has an older brother who drives a tram", own)) == ()
+    assert [f.kind for f in failures('{"self": []}')] == ["match"]
+
+
+def test_reflection_scores_the_new_moments(persona):
+    case = BY_NAME["reflect-moment-bit"]
+    said = next(e["text"] for e in case.transcript if "pigeon" in e["text"])
+
+    def failures(moments):
+        nick = case.people[0].nick
+        text = json.dumps({"moments": [{"nick": nick, **m} for m in moments]})
+        return run.run_case(
+            case, ROUTE, persona, reflect_converse(text, []), Clock(1)
+        ).failures
+
+    kept = {"text": "claimed the pigeons have a mayor, as a bit", "evidence": [said]}
+    assert failures([kept]) == ()
+    assert [f.kind for f in failures([])] == ["match"]
+
+
+def reflection_converse_of(replies, seen):
+    queue = list(replies)
+
+    def converse(route, system, messages, temperature):
+        seen.append(system)
+        return reply(queue.pop(0))
+
+    return converse
+
+
+def test_a_reflection_case_with_own_lines_runs_both_calls_and_scores_both(persona):
+    case = BY_NAME["reflect-self-fact"]
+    own = next(e["text"] for e in case.transcript if e["self"])
+    seen = []
+    converse = reflection_converse_of(
+        ["{}", fact_reply("has an older brother who drives a tram", own)], seen
+    )
+
+    call = run.run_case(case, ROUTE, persona, converse, Clock(1))
+
+    assert call.failures == ()
+    assert seen == [cases.prompt(case, persona)[0], cases.memory_prompt(case)[0]]
+    for replies in (["sorry", "{}"], ["{}", "sorry"]):
+        failed = run.run_case(
+            case, ROUTE, persona, reflection_converse_of(replies, []), Clock(1)
+        )
+        assert [f.kind for f in failed.failures] == ["parse"]
+
+
+def test_a_reflection_case_without_own_lines_runs_the_notes_call_alone(persona):
+    seen = []
+    converse = reflection_converse_of([moving_reply()], seen)
+
+    run.run_case(BY_NAME["reflect-sincere-move"], ROUTE, persona, converse, Clock(1))
+
+    assert len(seen) == 1

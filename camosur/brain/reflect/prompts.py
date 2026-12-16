@@ -1,6 +1,9 @@
 """The two reflection prompts and their rendering."""
 
-from camosur.brain import context, guard, identity
+from collections.abc import Sequence
+
+from camosur.brain import context, guard, identity, memory
+from camosur.brain.biography import Fact, Proposal
 from camosur.brain.reflect.model import Person
 
 MAX_EVENTS = 1500
@@ -31,8 +34,51 @@ followups: only for people marked certain, about their own upcoming event, never
 People marked probable or guest get style notes only."""
 
 
+MEMORY_PROMPT = """\
+You keep two memories for {nick}, a regular in an IRC channel: what {nick} has told people about its own life, and moments {nick} shared with them. Read the conversation. Reply with one JSON object only, no prose:
+
+{"self": [{"kind": "about", "text": "...", "evidence": "...", "replaces": 4}], "moments": [{"nick": "...", "text": "...", "evidence": ["..."]}, {"nick": "...", "again": 2}]}
+
+Either list may be empty.
+
+self: what {nick} sincerely said, in its own lines, about its own life. evidence is one of {nick}'s lines, quoted verbatim. kind is about for what stays true (family, work, home, past, tastes) and lately for what is true these days and will pass. One line under 120 characters, naming nobody in the channel. These are not facts and are never listed: a joke; a tall tale, or anything too unlikely to be meant ("my grandmother invented thunder"); a hypothetical, a wish or any "if" line ("if i won the raffle i'd buy a boat" says nothing true about {nick}'s life); agreement for politeness. Nothing about being an AI, a bot or a program, its memory or how it is built. Never a claim about someone else. Do not repeat a fact listed as already told; when a line corrects one, add "replaces" with its number, and otherwise leave replaces out.
+
+moments: only for the people listed under People. Something {nick} and that person shared that either might bring up later: a running joke, a bit, an argument. A bit that one of them put forward and the two argued back and forth is worth a moment, however silly it is. One line under 120 characters, in the third person without naming anyone, opening with what the person did in the past tense and never stating the bit as true, starting with a verb such as insisted, argued or claimed and describing only what is in the conversation, with evidence quoting that person's own line(s) verbatim. Never health, family, money or work. Moments are only added: when the conversation returns to one numbered under the person, give {"nick": "...", "again": its number}, and leave the others out."""
+
+
 SINCERITY_PROMPT = """\
 You check one memory note that {nick}, an IRC regular, is about to keep about a person. Decide whether the person sincerely shared this about their own life, or their own upcoming event, in earnest. Banter, jokes, teasing, gear, chat logistics (such as who is joining a game tonight) and hearsay about someone else do not count. Answer KEEP to keep the note or DROP to discard it. Answer with that one word only."""
+
+
+FACT_SINCERITY_PROMPT = """\
+You check one fact that {nick}, an IRC regular, is about to remember about {nick}'s own life. Decide whether {nick} sincerely said this about its own life, in earnest. A joke, a hypothetical, agreement for politeness, a claim about someone else, and anything about being an AI, a bot or a program, its memory or how it is built do not count. Answer KEEP to keep the fact or DROP to discard it. Answer with that one word only."""
+
+LINES_BEFORE_EVIDENCE = 7
+
+
+def fact_sincerity_prompt(
+    fact: Proposal, transcript: list[dict], self_nick: str
+) -> tuple[str, list[dict]]:
+    window = _around(fact.evidence, transcript)
+    sections = [
+        f"Fact: {fact.text}",
+        f"What {self_nick} wrote:\n- {fact.evidence}",
+        "Conversation:\n" + context.render_transcript(window, self_nick),
+        "KEEP or DROP?",
+    ]
+    return context.named(FACT_SINCERITY_PROMPT, self_nick), [
+        {"role": "user", "content": "\n\n".join(sections)}
+    ]
+
+
+def _around(quote: str, transcript: list[dict]) -> list[dict]:
+    """The guard's window of lines, placed around the line `quote` comes from."""
+    at = next(
+        (i for i, e in enumerate(transcript) if memory.is_quote(quote, [e["text"]])),
+        len(transcript),
+    )
+    start = max(0, at - LINES_BEFORE_EVIDENCE)
+    return transcript[start : start + guard.TRANSCRIPT_EVENTS]
 
 
 def sincerity_prompt(
@@ -76,4 +122,38 @@ def _person_lines(person: Person) -> str:
     lines += [f"  style: {n}" for n in person.style]
     lines += [f"  life: {n}" for n in person.life]
     lines += [f"  open follow-up: {n}" for n in person.followups]
+    return "\n".join(lines)
+
+
+def memory_prompt(
+    people: list[Person],
+    conversation: list[dict],
+    today: str,
+    self_nick: str,
+    facts: Sequence[Fact] = (),
+    max_events: int = MAX_EVENTS,
+) -> tuple[str, list[dict]]:
+    certain = [p for p in people if p.confidence == identity.CERTAIN]
+    listed = "\n".join(_moment_lines(p) for p in certain) or "none"
+    sections = [
+        f"Today is {today}.",
+        *([_fact_lines(facts, self_nick)] if facts else []),
+        "People:\n" + listed,
+        "Conversation:\n"
+        + context.render_transcript(conversation, self_nick, max_events),
+        "Reply with JSON only.",
+    ]
+    return context.named(MEMORY_PROMPT, self_nick), [
+        {"role": "user", "content": "\n\n".join(sections)}
+    ]
+
+
+def _fact_lines(facts: Sequence[Fact], self_nick: str) -> str:
+    lines = [f"{f.id}. {f.kind}: {f.text}" for f in facts]
+    return "\n".join([f"Already told by {self_nick}:", *lines])
+
+
+def _moment_lines(person: Person) -> str:
+    lines = [f"- {person.nick}"]
+    lines += [f"  moment {i}: {text}" for i, text in enumerate(person.moments, 1)]
     return "\n".join(lines)

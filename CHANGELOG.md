@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.20.0
+
+- Added: camosur remembers what it has said about its own life. The nightly reflection keeps facts from its own chat lines and imagines at most two small things that happened lately, and chat and private replies see them. `bio list`, `bio rm <n>` and `bio clear` are the owner commands.
+- Added: camosur remembers moments shared with a known person, such as a running joke, in the channel they happened in. `person show` lists them and `person forget` deletes them.
+- Changed: a chat or private reply says someone said something only if it is in the conversation or in camosur's notes, and otherwise that it does not remember.
+- Changed: reflection logs why it dropped each note, fact or moment, without its text.
+- Fixed: an eval case with a misspelled key is rejected instead of passing without the check it meant to make.
+
 ## 0.19.1
 
 - Fixed: a line that mentions the nick of someone who has never spoken in the channel, such as a bot that only joins, is no longer taken as a line for them. Before, it and the unnamed lines after it were not for camosur, which stopped answering mid-conversation. `nick:` and `nick,` still address anyone.

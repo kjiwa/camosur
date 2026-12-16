@@ -1,6 +1,7 @@
 import pytest
 
 from camosur.brain import context, guard, llm
+from camosur.brain.biography import Fact
 from camosur.brain.chat.reply import FAREWELL_CUE
 
 TRANSCRIPT = [
@@ -56,6 +57,35 @@ def test_prompt_carries_draft_notes_followups_and_the_last_ten_lines():
     assert "carol, check in on: ask how the pottery is" in content
     assert "<carol> line 2" in content and "<carol> line 1\n" not in content
     assert "long solo runs" not in content
+
+
+def test_prompt_carries_the_moments_and_facts_the_writer_was_given():
+    moment = context.Moment("called every soup a stew, as a bit", "2026-11-18")
+    people = [PEOPLE[0]._replace(moments=(moment,))]
+    facts = [Fact(1, "about", "one younger brother", "2026-11-09", "", "said")]
+
+    _, messages = guard.prompt(
+        ["stew again"], people, TRANSCRIPT, "camosur", facts=facts
+    )
+
+    content = messages[0]["content"]
+    assert (
+        "carol, running joke or shared history with camosur, fine to call back to: "
+        "called every soup a stew, as a bit"
+    ) in content
+    assert (
+        "What the writer was told about camosur's own life:\n- one younger brother"
+        in content
+    )
+
+
+def test_prompt_with_only_facts_has_no_people_section():
+    facts = [Fact(1, "about", "one younger brother", "2026-11-09", "", "said")]
+
+    _, messages = guard.prompt(["hi"], [], TRANSCRIPT, "camosur", facts=facts)
+
+    assert "about these people" not in messages[0]["content"]
+    assert "- one younger brother" in messages[0]["content"]
 
 
 def test_prompt_without_notes_has_no_notes_section():

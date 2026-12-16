@@ -36,6 +36,12 @@ def _note(note: dict) -> str:
     return f"{note['text']}{channel}"
 
 
+def _moment(moment: dict) -> str:
+    where = split_id(moment["channel"])[1]
+    span = f"{moment['first'][5:]}..{moment['last'][5:]}"
+    return f"moment: {moment['text']} ({where}, {span})"
+
+
 def _place(pk: str) -> str:
     """A channel name, or `private`, for a stored conversation key."""
     return "private" if pk.startswith(PRIV_PREFIX) else split_pk(pk)[1]
@@ -83,6 +89,7 @@ def show(ctx: Context, found: str) -> list[str]:
     notes = ctx.store.notes(found)
     note_lines = [f"style: {_note(n)}" for n in notes["style"]]
     note_lines += [f"life: {_note(n)}" for n in notes["life"]]
+    moment_lines = [_moment(m) for m in notes["moments"]]
     followups = [
         f"follow-up due {item['sk'].split('#')[1]}: {item['text']}"
         for item in ctx.store.followups(found, "9999-12-31")
@@ -92,11 +99,12 @@ def show(ctx: Context, found: str) -> list[str]:
             _plural(len(masks), "mask"),
             _plural(len(directives), "directive"),
             _plural(len(note_lines), "note"),
+            _plural(len(moment_lines), "moment"),
             _plural(len(followups), "follow-up"),
         )
     )
     header = f"{label(ctx, found)}: {counts}"
-    return [header, *masks, *directives, *note_lines, *followups]
+    return [header, *masks, *directives, *note_lines, *moment_lines, *followups]
 
 
 @command(

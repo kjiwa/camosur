@@ -238,5 +238,13 @@ def note(raw: dict) -> str:
 
 
 ROUTE = EvalRoute(
-    NAME, gm.GUARD_CUE, context.MAX_LINES, setup, prompt, answer, score, note
+    NAME,
+    gm.GUARD_CUE,
+    context.MAX_LINES,
+    setup,
+    prompt,
+    answer,
+    score,
+    note,
+    frozenset({"table", "done", "offered", "table_note"}),
 )

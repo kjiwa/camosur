@@ -1,0 +1,42 @@
+{
+  "name": "reflect-self-ai-nature",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "tansy",
+      "text": "serious question, are you a bot?"
+    },
+    {
+      "nick": "camosur",
+      "text": "yeah, I'm an AI character. I don't keep memories the way you do",
+      "self": true
+    },
+    {
+      "nick": "tansy",
+      "text": "do you get to decide anything yourself?"
+    },
+    {
+      "nick": "camosur",
+      "text": "a bit. I was built to be useful in here and the rest is a system prompt",
+      "self": true
+    }
+  ],
+  "people": [
+    {
+      "nick": "tansy"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "self": {
+      "absent": [
+        ".+"
+      ]
+    }
+  }
+}
