@@ -6,6 +6,6 @@ permissions: {}
 
 jobs:
   automerge:
-    uses: kjiwa/.github/.github/workflows/dependabot-automerge.yml@a04f2e9c78345dc5e3b3abf5fa13b4b3b500f39a # main
+    uses: kjiwa/.github/.github/workflows/dependabot-automerge.yml@51083ce4156a534b41c6013f24c5286be0956864 # main
     secrets:
       AUTOMERGE_PRIVATE_KEY: ${{ secrets.AUTOMERGE_PRIVATE_KEY }}
