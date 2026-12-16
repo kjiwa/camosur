@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "camosur"
-version = "0.18.0"
-description = "An IRC chat persona backed by a language model, with activities as plugins"
+version = "0.19.0"
+description = "An IRC chat persona and game master backed by a language model"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -17,6 +17,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Topic :: Communications :: Chat :: Internet Relay Chat",
 ]
+dependencies = ["margrave>=0.3.0,<0.4"]
 
 [project.urls]
 Homepage = "https://camosur.com"
@@ -27,6 +28,7 @@ camosur = "camosur.runner.main:cli"
 
 [project.entry-points."camosur.activities"]
 help = "camosur.brain.help.activity:HELP"
+west_marches = "camosur.brain.west_marches.activity:WEST_MARCHES"
 slap = "camosur.brain.slap.activity:SLAP"
 seen = "camosur.brain.seen.activity:SEEN"
 weather = "camosur.brain.weather.activity:WEATHER"
@@ -44,6 +46,7 @@ exclude = ["*.tests", "*.tests.*"]
 [tool.setuptools.package-data]
 "camosur.brain" = [
   "persona.example.toml",
+  "west_marches/web/*",
   "web/files/*",
   "review/web/*",
 ]
@@ -53,6 +56,14 @@ exclude = ["*.tests", "*.tests.*"]
 testpaths = ["camosur", "scripts"]
 pythonpath = ["."]
 addopts = ["--import-mode=importlib"]
+
+[tool.mypy]
+files = ["camosur/brain/west_marches"]
+follow_imports = "silent"
+
+[[tool.mypy.overrides]]
+module = "botocore.*"
+ignore_missing_imports = true
 
 [tool.ruff]
 target-version = "py313"

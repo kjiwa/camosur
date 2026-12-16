@@ -193,6 +193,8 @@ def test_help_lists_the_nouns_in_a_fixed_order(store):
         "  presence: whether the bot is here, and arriving or leaving on request",
         "  flag: bookmark channel moments for eval samples",
         "  review: answer the review's checks and list the open ones",
+        "Activities:",
+        "  campaign: West Marches campaigns and their channels",
         '"help <noun>" shows its commands',
     ]
 

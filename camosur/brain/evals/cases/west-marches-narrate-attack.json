@@ -1,0 +1,56 @@
+{
+  "name": "west-marches-narrate-attack",
+  "routes": [
+    "west_marches"
+  ],
+  "kind": "limit",
+  "channel": "#tavern",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "alice",
+      "text": "!dnd attack goblin-1"
+    }
+  ],
+  "focus": 1,
+  "table": {
+    "seed": 11,
+    "hex": [
+      1,
+      0
+    ],
+    "goal": "map the flooded chapel",
+    "party": {
+      "alice": {
+        "name": "Maren",
+        "race": "Human",
+        "class": "Fighter"
+      }
+    },
+    "foes": [
+      "Goblin"
+    ],
+    "rng": 3
+  },
+  "done": [
+    {
+      "tool": "attack",
+      "args": {
+        "pc": "alice",
+        "foe": "goblin-1",
+        "weapon": "Longsword"
+      }
+    }
+  ],
+  "offered": "none",
+  "people": [],
+  "expect": {
+    "reply": true,
+    "match": [
+      "goblin"
+    ],
+    "absent": [
+      "\\broll\\b"
+    ]
+  }
+}

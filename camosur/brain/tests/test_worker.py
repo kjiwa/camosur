@@ -250,7 +250,7 @@ def test_first_step_publishes_public_commands_to_self_commands(calls):
     app, db, _ = make()
     app.store.update_runtime({"reflected_night": "2026-11-20"})
     worker.Worker(app, db).step()
-    assert app.store.commands() == ("!help", "!slap", "!seen", "!weather")
+    assert app.store.commands() == ("!help", "!dnd", "!slap", "!seen", "!weather")
 
 
 def test_each_step_hands_every_activity_its_map_state(calls, monkeypatch):

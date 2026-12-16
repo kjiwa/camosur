@@ -8,9 +8,12 @@ SHIPPED = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["setuptoo
 
 
 def test_wheel_ships_the_assets():
-    assert {"persona.example.toml", "web/files/*", "review/web/*"} <= set(
-        SHIPPED["camosur.brain"]
-    )
+    assert {
+        "persona.example.toml",
+        "west_marches/web/*",
+        "web/files/*",
+        "review/web/*",
+    } <= set(SHIPPED["camosur.brain"])
     assert "camosur.example.toml" in SHIPPED["camosur.runner"]
 
 

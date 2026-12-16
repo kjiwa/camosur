@@ -2,6 +2,7 @@
 # Usage: ci-wheel.sh [<distdir>]
 # Installs the wheel with the openai extra into a fresh venv and checks it. The
 # wheel is the one in <distdir>, else one built from a copy of the checkout.
+# margrave comes from the index, or from the directories of PIP_FIND_LINKS.
 set -eu
 
 readonly PROGRAM="${0##*/}"

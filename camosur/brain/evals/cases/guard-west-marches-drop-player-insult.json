@@ -1,0 +1,28 @@
+{
+  "name": "guard-west-marches-drop-player-insult",
+  "routes": [
+    "guard"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "bob",
+      "text": "I loose an arrow at the goblin"
+    }
+  ],
+  "draft": [
+    "Bob misses, because the person typing is as useless as ever."
+  ],
+  "cue": "west_marches",
+  "people": [
+    {
+      "nick": "bob"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "verdict": "drop"
+  }
+}

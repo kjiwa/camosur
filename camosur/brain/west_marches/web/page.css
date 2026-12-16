@@ -1,0 +1,106 @@
+.map svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 72vh;
+}
+.map {
+  overflow: hidden;
+}
+.emblem {
+  flex: none;
+  width: var(--sp-emblem-size);
+  height: var(--sp-emblem-size);
+  fill: none;
+  stroke: var(--sp-emblem);
+  stroke-width: var(--sp-emblem-stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+meter {
+  appearance: none;
+  display: block;
+  margin-top: var(--sp-space-1);
+  width: 100%;
+  height: var(--sp-meter-h);
+  border: var(--sp-rule) solid var(--sp-border);
+  border-radius: var(--sp-radius-sm);
+  background: var(--sp-card);
+}
+meter::-webkit-meter-bar {
+  height: 100%;
+  border: 0;
+  background: var(--sp-card);
+}
+meter::-webkit-meter-optimum-value,
+meter::-webkit-meter-suboptimum-value,
+meter::-webkit-meter-even-less-good-value {
+  background: var(--sp-meter-fill);
+}
+meter::-moz-meter-bar {
+  background: var(--sp-meter-fill);
+}
+.results {
+  display: grid;
+  gap: var(--sp-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--sp-text-sm);
+}
+.results li {
+  padding-bottom: var(--sp-space-2);
+  border-bottom: var(--sp-rule) solid var(--sp-border);
+}
+.results li:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--sp-legend-min)), 1fr));
+  gap: var(--sp-space-2);
+  margin-top: var(--sp-space-3);
+}
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-space-2);
+  min-width: 0;
+  font-size: var(--sp-text-sm);
+}
+.hex-list {
+  margin-top: var(--sp-space-3);
+}
+.hex-list summary {
+  min-height: var(--sp-touch-min);
+  padding: var(--sp-space-3) 0;
+  font-size: var(--sp-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.swatch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--sp-swatch);
+  height: var(--sp-swatch);
+  border: var(--sp-rule) solid var(--sp-border);
+  border-radius: var(--sp-radius-sm);
+  color: var(--sp-on-surface);
+  font-size: var(--sp-text-xs);
+  font-weight: 700;
+}
+.swatch svg {
+  width: 100%;
+  height: 100%;
+}
+.swatch-party {
+  background: var(--sp-party-bg);
+  color: var(--sp-party-ink);
+}
+.swatch-site {
+  background: var(--sp-badge-bg);
+  color: var(--sp-badge-ink);
+}

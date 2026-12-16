@@ -7,10 +7,12 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "lint": "cd .. && eslint --config web/eslint.config.js \"camosur/brain/**/*.js\""
+    "lint": "cd .. && eslint --config web/eslint.config.js \"camosur/brain/**/*.js\"",
+    "test": "playwright test"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.0",
     "eslint": "10.16.0",
     "globals": "17.15.0"
   }

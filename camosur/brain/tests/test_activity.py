@@ -213,7 +213,7 @@ def test_only_chat_and_activities_import_brain_chat():
     for path in sorted(root.rglob("*.py")):
         rel = path.relative_to(root)
         if (
-            rel.parts[0] in ("chat", "tests", "evals")
+            rel.parts[0] in ("chat", "tests", "evals", "west_marches")
             or rel.as_posix() == "activities.py"
         ):
             continue
@@ -286,6 +286,7 @@ def test_load_activities_orders_entry_points_before_chat_and_skips_broken(
     from camosur.brain.seen import SEEN
     from camosur.brain.slap import SLAP
     from camosur.brain.weather import WEATHER
+    from camosur.brain.west_marches.activity import WEST_MARCHES
 
     class Extra:
         commands = (CommandSpec(("!extra",)), CommandSpec(("!secret",), hidden=True))
@@ -326,7 +327,7 @@ def test_load_activities_orders_entry_points_before_chat_and_skips_broken(
         "entry_points",
         lambda group: [
             Ep("broken", fail=True),
-            Ep("dup", value=SLAP),
+            Ep("dup", value=WEST_MARCHES),
             Ep("chat", value=CHAT),
             Ep("extra", value=extra),
         ],
@@ -335,9 +336,10 @@ def test_load_activities_orders_entry_points_before_chat_and_skips_broken(
 
     with caplog.at_level("ERROR", logger="brain"):
         loaded = activities.load_activities()
-    assert loaded == (HELP, SLAP, SEEN, WEATHER, extra, CHAT)
+    assert loaded == (HELP, WEST_MARCHES, SLAP, SEEN, WEATHER, extra, CHAT)
     assert activities.public_commands(loaded) == (
         "!help",
+        "!dnd",
         "!slap",
         "!seen",
         "!weather",
