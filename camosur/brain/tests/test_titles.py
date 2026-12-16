@@ -194,7 +194,7 @@ def test_reply_converse_respects_link_titles_toggle(monkeypatch, store, persona)
     monkeypatch.setattr(titles, "for_events", fake_for_events)
     captured = {}
 
-    def fake_converse(session, output, system, messages, scene):
+    def fake_converse(session, output, system, messages, scene, tools):
         captured["messages"] = messages
         return []
 

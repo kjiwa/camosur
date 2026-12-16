@@ -9,10 +9,12 @@ from camosur.brain.activity import Output
 from camosur.brain.biography import Fact
 from camosur.brain.limits import screen_reason
 from camosur.brain.lines import nicks_in
+from camosur.brain.store import LockBusy
 from camosur.brain.transport import display_name as nick_of
 from camosur.brain.turn import signoff
 from camosur.brain.turn.queue import queue
 from camosur.brain.turn.session import Session
+from camosur.brain.turn.tools import Tools, loop
 
 FILTER_REASON = "provider filter: describe harm without gore"
 REPEAT_REASON = "it repeats, word for word, a line you already said; say something new"
@@ -91,19 +93,40 @@ def redraft_messages(messages: list[dict], raw_text: str, reason: str) -> list[d
 
 
 def _call(
-    session: Session, output: Output, system: str, messages: list[dict]
+    session: Session,
+    output: Output,
+    system: str,
+    messages: list,
+    tools: Tools | None,
 ) -> llm.Reply | None:
     """One budgeted call; None, with the sign-off queued, when spending is hard."""
+    if session.holder and not session.store.renew_lock(session.pk, session.holder):
+        raise LockBusy
     result = budget.call(
         session.meter,
         session.app.config.routes[output.route],
         system,
         messages,
         llm.TEMPERATURE,
+        tools=tools.specs if tools else None,
     )
     if result is None:
         signoff.queue_signoff(session)
     return result
+
+
+def _draw(
+    session: Session,
+    output: Output,
+    system: str,
+    messages: list,
+    tools: Tools | None,
+) -> tuple[llm.Reply | None, list]:
+    """The reply, and the messages that drew it, with any tool calls and their results."""
+    ask = partial(_call, session, output, system, tools=tools)
+    if tools is None:
+        return ask(messages), messages
+    return loop(ask, messages, tools)
 
 
 def converse(
@@ -112,17 +135,18 @@ def converse(
     system: str,
     messages: list[dict],
     scene: Scene,
+    tools: Tools | None = None,
 ) -> list[outbox.Line] | None:
-    """Queues the guarded lines the prompt draws; None when no call could be made
-    because spending is hard."""
-    result = _call(session, output, system, messages)
+    """Queues the guarded lines the prompt draws, after any calls it makes to `tools`;
+    None when no call could be made because spending is hard."""
+    result, messages = _draw(session, output, system, messages, tools)
     if result is None:
         return None
     known_nicks = (
         nicks_in(scene.transcript) | {p.nick for p in scene.people} | set(session.nicks)
     )
     redraft = partial(
-        _retry_converse, session, output, system, messages, scene, known_nicks
+        _retry_converse, session, output, system, messages, scene, known_nicks, tools
     )
     if result.filtered:
         LOG.info("reply filtered route=%s", output.route)
@@ -144,14 +168,16 @@ def _retry_converse(
     session: Session,
     output: Output,
     system: str,
-    messages: list[dict],
+    messages: list,
     scene: Scene,
     known_nicks: set[str],
+    tools: Tools | None,
     prior_text: str,
     reason: str,
 ) -> list[outbox.Line] | None:
+    # The tools stay declared: the messages may hold calls to them.
     retry_messages = redraft_messages(messages, prior_text, reason)
-    result = _call(session, output, system, retry_messages)
+    result = _call(session, output, system, retry_messages, tools)
     if result is None:
         return None
     if result.filtered:

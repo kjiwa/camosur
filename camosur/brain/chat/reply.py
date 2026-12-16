@@ -6,10 +6,10 @@ from datetime import datetime
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
-from camosur.brain import biography, context, guard, outbox
+from camosur.brain import LOG, biography, context, guard, outbox
 from camosur.brain.activity import Output
 from camosur.brain.calendar import observance_window
-from camosur.brain.chat import titles
+from camosur.brain.chat import recall, titles
 from camosur.brain.chat.attendance import stay
 from camosur.brain.chat.marks import (
     CAUGHT_UP,
@@ -136,7 +136,17 @@ def converse(
     )
     scene = Scene(target, last, transcript, people, facts)
     system, messages = build_prompt(session, scene, brief, link_titles)
-    out = shared.converse(session, _output(cue, directed), system, messages, scene)
+    search = _search(session, focus) if directed and cue is None else None
+    out = shared.converse(
+        session,
+        _output(cue, directed),
+        system,
+        messages,
+        scene,
+        search.tools if search else None,
+    )
+    if search and search.searches:
+        LOG.info("recall searches=%d hits=%d", search.searches, search.hits)
     if session.hushed_at is not None:
         mark_hushed(session, session.hushed_at)
         session.hushed_at = None
@@ -146,6 +156,22 @@ def converse(
             mark_session(session, OPENED)
             mark_session(session, CAUGHT_UP)
     return out
+
+
+def _search(session: Session, focus: list[dict]) -> recall.Recall | None:
+    """The log search for a reply to `focus`, over the lines before them; None without
+    a model to call it."""
+    if not focus or session.app.config.offline:
+        return None
+    store, pk = session.store, session.pk
+    zone, _, _ = _channel_time_and_observances(session)
+    return recall.Recall(
+        lambda: store.chat_lines(pk),
+        session.nick,
+        session.ignore_prefixes,
+        zone,
+        before=focus[0]["sk"],
+    )
 
 
 def _output(cue: str | None, directed: bool) -> Output:

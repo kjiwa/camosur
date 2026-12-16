@@ -7,6 +7,7 @@ import pytest
 from camosur.brain import biography, context, guard, llm, outbox
 from camosur.brain.activity import Output
 from camosur.brain.chat import reply as chat_reply
+from camosur.brain.store import LockBusy
 from camosur.brain.testing import ALICE, PK, Feed, logged, put_state
 from camosur.brain.testing import outbox as read_outbox
 from camosur.brain.tests.test_handler import SESSION_STATE, app, clock, feed, here
@@ -477,3 +478,147 @@ def test_a_private_message_never_asks_the_stop_check(app, feed):
 
     assert _stop_calls(model) == []
     assert session.hushed_at is None
+
+
+class _ToolModel:
+    """Scripted replies, recording the messages and tools of every call."""
+
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def complete(
+        self, route, system, messages, temperature=llm.TEMPERATURE, tools=None
+    ):
+        self.calls.append(
+            (route.model_id, system, list(messages), [t.name for t in tools or ()])
+        )
+        return self.responses.pop(0)
+
+    def banter(self):
+        return [c for c in self.calls if c[0] == "model.a"]
+
+
+def _says(text):
+    return llm.Reply(text, 10, 5, "end_turn", (), text)
+
+
+def _searches(words):
+    use = llm.ToolUse("t1", "search_log", {"words": words})
+    return llm.Reply("", 10, 5, "tool_use", (use,), "")
+
+
+def _asked_about_the_past(app, feed, replies, pk=PK, **kwargs):
+    put_state(app.store, SESSION_STATE)
+    feed.line(pk, ALICE, "lunch was leek and potato", ago=40 * 86400)
+    asked = feed.line(pk, ALICE, "camosur what was lunch that time", ago=5)
+    session = open_session(app, pk, BACKLOG_SECONDS, BACKLOG_EVENTS)
+    model = _ToolModel(replies)
+    llm.use(model)
+    kwargs.setdefault("directed", True)
+    out = chat_reply.converse(session, [asked], **kwargs)
+    return out, session, model
+
+
+def test_a_line_for_camosur_is_answered_with_a_search_of_the_log(app, feed, caplog):
+    out, _, model = _asked_about_the_past(
+        app,
+        feed,
+        [
+            _says("NO"),
+            _searches(["lunch"]),
+            _says("leek and potato, wasn't it"),
+            _says("KEEP"),
+        ],
+    )
+
+    first, second = model.banter()
+    assert first[3] == second[3] == ["search_log"]
+    result = second[2][-1].tool_results[0]
+    assert "<alice> lunch was leek and potato" in result.text
+    assert "what was lunch that time" not in result.text
+    assert [line.text for line in out] == ["leek and potato, wasn't it"]
+    assert "recall searches=1 hits=1" in logged(caplog)
+
+
+def test_a_reply_that_needs_no_search_is_one_call_and_logs_none(app, feed, caplog):
+    _, _, model = _asked_about_the_past(
+        app, feed, [_says("NO"), _says("no idea"), _says("KEEP")]
+    )
+
+    assert len(model.banter()) == 1
+    assert "recall" not in logged(caplog)
+
+
+def test_a_redraft_keeps_the_search_and_offers_the_tool(app, feed):
+    _, _, model = _asked_about_the_past(
+        app,
+        feed,
+        [
+            _says("NO"),
+            _searches(["lunch"]),
+            _says("you eat like a pig"),
+            _says("DROP: insult"),
+            _says("leek and potato"),
+            _says("KEEP"),
+        ],
+    )
+
+    redraft = model.banter()[-1]
+    assert redraft[3] == ["search_log"]
+    assert any(isinstance(m, llm.Turn) and m.tool_results for m in redraft[2])
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"directed": False},
+        {"directed": False, "other": "bob"},
+        {"directed": True, "cue": context.CATCHUP},
+        {"directed": True, "cue": context.FAREWELL},
+    ],
+)
+def test_no_other_chat_turn_is_offered_the_search(app, feed, kwargs):
+    _, _, model = _asked_about_the_past(app, feed, [_says("sure")] * 4, **kwargs)
+
+    assert [c[3] for c in model.calls] == [[]] * len(model.calls)
+
+
+def test_without_a_model_no_search_is_offered(app, feed):
+    routes = {
+        **app.config.routes,
+        "banter": replace(app.config.routes["banter"], model_id=llm.OFFLINE),
+    }
+    app.config = replace(app.config, routes=routes)
+
+    _, _, model = _asked_about_the_past(app, feed, [_says("NO"), _says("...")] * 3)
+
+    assert [c[3] for c in model.calls] == [[]] * len(model.calls)
+
+
+def test_a_private_message_searches_only_itself(app, feed):
+    feed.line(PK, ALICE, "lunch in the channel was ramen", ago=86400)
+    _, _, model = _asked_about_the_past(
+        app,
+        feed,
+        [_searches(["lunch"]), _says("leek and potato"), _says("KEEP")],
+        pk="PRIV#efnet#alice",
+    )
+
+    result = model.banter()[1][2][-1].tool_results[0]
+    assert "leek and potato" in result.text
+    assert "ramen" not in result.text
+
+
+def test_a_turn_that_lost_its_lock_makes_no_further_call(app, feed):
+    put_state(app.store, SESSION_STATE)
+    asked = feed.line("PRIV#efnet#alice", ALICE, "what was lunch", ago=5)
+    session = open_session(app, "PRIV#efnet#alice", BACKLOG_SECONDS, BACKLOG_EVENTS)
+    session.holder = "someone-who-lost-it"
+    model = _ToolModel([_says("sure")])
+    llm.use(model)
+
+    with pytest.raises(LockBusy):
+        chat_reply.converse(session, [asked], directed=True)
+
+    assert model.calls == []

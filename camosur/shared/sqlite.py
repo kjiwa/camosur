@@ -188,6 +188,17 @@ class Db:
             ).fetchall()
         return {source: sk for source, sk in rows if source}
 
+    def chat_lines(self, pk: str, now: float) -> list[dict]:
+        """The lines said under `pk`, in sk order, without those due for purging."""
+        with self.lock:
+            rows = self.conn.execute(
+                "SELECT pk, sk, body FROM items WHERE pk = ? AND sk >= ? AND sk < ? "
+                "AND json_extract(body, '$.kind') IN (?, ?) "
+                "AND (expires IS NULL OR expires >= ?) ORDER BY sk",
+                (pk, EVENT_PREFIX, EVENT_END, SAY, ACT, int(now)),
+            ).fetchall()
+        return [_item(row) for row in rows]
+
     def conversation_events(self) -> list[dict]:
         """Every stored event of a channel or a private message."""
         with self.lock:
