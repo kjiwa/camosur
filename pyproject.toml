@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "camosur"
-version = "0.18.0"
+version = "0.19.0"
 description = "An IRC chat persona and game master backed by a language model"
 readme = "README.md"
 license = "Apache-2.0"
@@ -17,6 +17,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Topic :: Communications :: Chat :: Internet Relay Chat",
 ]
+dependencies = ["margrave>=0.3.0,<0.4"]
 
 [project.urls]
 Homepage = "https://camosur.com"
@@ -55,6 +56,14 @@ exclude = ["*.tests", "*.tests.*"]
 testpaths = ["camosur", "scripts"]
 pythonpath = ["."]
 addopts = ["--import-mode=importlib"]
+
+[tool.mypy]
+files = ["camosur/brain/west_marches"]
+follow_imports = "silent"
+
+[[tool.mypy.overrides]]
+module = "botocore.*"
+ignore_missing_imports = true
 
 [tool.ruff]
 target-version = "py313"
