@@ -130,7 +130,7 @@ def test_farewell_converse_uses_farewell_guard_cue(monkeypatch):
 
     seen = []
     monkeypatch.setattr(reply, "transcript_for", lambda s, last: [])
-    monkeypatch.setattr(reply, "build_people", lambda s, t: [])
+    monkeypatch.setattr(reply, "build_people", lambda s, t, moments: [])
     monkeypatch.setattr(reply, "build_prompt", lambda *a: ("sys", []))
     monkeypatch.setattr(
         reply.shared,
@@ -139,9 +139,12 @@ def test_farewell_converse_uses_farewell_guard_cue(monkeypatch):
     )
     sess = SimpleNamespace(
         target="#c",
+        channel="efnet##c",
         is_dm=False,
         seens={},
         hushed_at=None,
+        store=SimpleNamespace(facts=list),
+        today="2026-11-21",
     )
     reply.converse(sess, [], cue=context.FAREWELL)
     assert len(seen) == 1

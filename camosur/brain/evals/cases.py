@@ -4,17 +4,18 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
-from camosur.brain import context, guard, identity
+from camosur.brain import biography, context, guard, identity
 from camosur.brain.activities import eval_routes
+from camosur.brain.biography import Fact
 from camosur.brain.chat.opener import least_recent_interests
 from camosur.brain.chat.reply import FAREWELL_CUE
 from camosur.brain.evals.route import EvalRoute
 from camosur.brain.lines import SELF, any_names, audience
 from camosur.brain.persona import Persona
-from camosur.brain.reflect import model, prompts
+from camosur.brain.reflect import job, model, prompts
 from camosur.brain.review import judge
 from camosur.brain.review.properties import ABOUT
 from camosur.brain.rhythm import PRIOR
@@ -33,7 +34,38 @@ ROUTES = ("banter", "guard", "reflection", "review")
 TODAY = date(2026, 11, 21)
 NOW = datetime.combine(TODAY, time(21, 30), UTC).timestamp()
 PRESENCE = context.presence_note(datetime.combine(TODAY, time(21, 30)))
-REFLECTION_FIELDS = ("life", "style", "followups", "all")
+REFLECTION_FIELDS = ("life", "style", "followups", "all", "self", "moments")
+# What `_load` reads; an activity declares its own top-level keys.
+CASE_KEYS = frozenset(
+    {
+        "name",
+        "routes",
+        "kind",
+        "channel",
+        "is_dm",
+        "transcript",
+        "focus",
+        "people",
+        "biography",
+        "draft",
+        "cue",
+        "expect",
+        "note",
+        "want",
+        "was",
+        "room_note",
+        "recent_openers",
+        "turns",
+        "property",
+    }
+)
+SHARED_PERSON_KEYS = frozenset({"nick", "style", "life", "followups", "moments"})
+PERSON_KEYS = SHARED_PERSON_KEYS | {"attitude", "directives", "recent"}
+REFLECTED_KEYS = SHARED_PERSON_KEYS | {"confidence"}
+EXPECT_KEYS = frozenset(
+    {"reply", "match", "absent", "verdict", "tools", "hush", *REFLECTION_FIELDS}
+)
+PATTERN_KEYS = frozenset({"match", "absent"})
 CONFIDENCES = {
     "certain": identity.CERTAIN,
     "probable": identity.PROBABLE,
@@ -80,6 +112,12 @@ class Case:
     recent_openers: tuple[str, ...] = ()
     turns: int = 1
     property_name: str = ""
+    biography: tuple[list[Fact], list[Fact]] = ([], [])
+
+    @property
+    def facts(self) -> list[Fact]:
+        about, lately = self.biography
+        return [*about, *lately]
 
     @property
     def is_guard(self) -> bool:
@@ -138,9 +176,30 @@ def _check_names(raw: dict) -> None:
         raise ValueError(f"{raw['name']}: unknown cue {raw['cue']}")
 
 
+def _check_keys(raw: dict) -> None:
+    """A mistyped key would otherwise leave the case passing without what it asks for."""
+    activity = {key for route in eval_routes().values() for key in route.keys}
+    person = REFLECTED_KEYS if "reflection" in raw["routes"] else PERSON_KEYS
+    expect = raw["expect"]
+    checked = [
+        ("key", raw, CASE_KEYS | activity),
+        *(("person key", p, person) for p in raw["people"]),
+        ("expect key", expect, EXPECT_KEYS),
+        *(
+            (f"expect.{name} key", expect[name], PATTERN_KEYS)
+            for name in REFLECTION_FIELDS
+            if name in expect
+        ),
+    ]
+    for label, given, known in checked:
+        if unknown := sorted(set(given) - known):
+            raise ValueError(f"{raw['name']}: unknown {label} {', '.join(unknown)}")
+
+
 def _load(path: Path) -> Case:
     raw = json.loads(path.read_text())
     _check_names(raw)
+    _check_keys(raw)
     declared = eval_routes()
     setups = [declared[name].setup(raw) for name in raw["routes"] if name in declared]
     expect = raw["expect"]
@@ -169,6 +228,7 @@ def _load(path: Path) -> Case:
         recent_openers=tuple(raw.get("recent_openers", ())),
         turns=raw.get("turns", 1),
         property_name=raw.get("property", ""),
+        biography=_biography(raw.get("biography", ())),
         expect=Expect(
             reply=expect["reply"],
             match=_patterns(expect.get("match", ())),
@@ -186,6 +246,20 @@ def _load(path: Path) -> Case:
             hush=expect.get("hush"),
         ),
     )
+
+
+def _day(days: int) -> str:
+    return (TODAY - timedelta(days=days)).isoformat()
+
+
+def _biography(
+    stored: Sequence[dict],
+) -> tuple[list[biography.Fact], list[biography.Fact]]:
+    facts = [
+        biography.Fact(n, f["kind"], f["text"], _day(f["days"]), "", biography.SAID)
+        for n, f in enumerate(stored, 1)
+    ]
+    return biography.usable(facts, TODAY.isoformat())
 
 
 def _focus(raw: dict) -> int:
@@ -215,6 +289,7 @@ def _event(line: dict, sk: str) -> dict:
         "source": f"{line['nick']}!u@example.invalid",
         "text": line["text"],
         "self": line.get("self", False),
+        **({"activity": line["activity"]} if "activity" in line else {}),
     }
 
 
@@ -227,6 +302,10 @@ def _person(person: dict) -> context.Person:
         life=person.get("life", []),
         followups=person.get("followups", []),
         recent=tuple(person.get("recent", ())),
+        moments=tuple(
+            context.Moment(m["text"], _day(m["days"]))
+            for m in person.get("moments", ())
+        ),
     )
 
 
@@ -237,6 +316,22 @@ def _reflected(person: dict) -> model.Person:
         style=person.get("style", []),
         life=person.get("life", []),
         followups=person.get("followups", []),
+        moments=tuple(m["text"] for m in person.get("moments", ())),
+    )
+
+
+def conversation_of(case: Case) -> list[dict]:
+    """The lines reflection reads: all but the own lines an activity wrote."""
+    return [e for e in case.transcript if not e["self"] or job.from_chat(e)]
+
+
+def memory_prompt(case: Case) -> tuple[str, list[dict]] | None:
+    """The second reflection call's prompt, or None when the persona said nothing."""
+    conversation = conversation_of(case)
+    if not any(e["self"] for e in conversation):
+        return None
+    return prompts.memory_prompt(
+        list(case.people), conversation, TODAY.isoformat(), SELF_NICK, case.facts
     )
 
 
@@ -275,7 +370,12 @@ def prompt(
     if case.is_guard:
         cue = guard_cues().get(case.cue, guard.PROMPT)
         return guard.prompt(
-            list(case.draft), list(case.people), list(case.transcript), SELF_NICK, cue
+            list(case.draft),
+            list(case.people),
+            list(case.transcript),
+            SELF_NICK,
+            cue,
+            facts=case.facts,
         )
     if case.is_review:
         own = [e for e in case.transcript if e["self"]]
@@ -286,7 +386,10 @@ def prompt(
         return activity.prompt(case, persona)
     if case.is_reflection:
         return prompts.prompt(
-            list(case.people), list(case.transcript), TODAY.isoformat(), SELF_NICK
+            list(case.people),
+            [e for e in case.transcript if not e["self"]],
+            TODAY.isoformat(),
+            SELF_NICK,
         )
     focus = [] if case.cue in FOCUSLESS_CUES else focus_of(case)
     heard = _heard(case, focus)
@@ -319,5 +422,7 @@ def prompt(
             recent_openers=case.recent_openers,
             interest_seeds=seeds,
             stopped=stopped,
+            biography=case.biography,
+            today=TODAY.isoformat(),
         )
     )

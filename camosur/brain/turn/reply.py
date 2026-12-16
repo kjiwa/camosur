@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 from camosur.brain import LOG, budget, context, guard, llm, outbox
 from camosur.brain.activity import Output
+from camosur.brain.biography import Fact
 from camosur.brain.limits import screen_reason
 from camosur.brain.lines import nicks_in
 from camosur.brain.transport import display_name as nick_of
@@ -25,12 +26,13 @@ _REDRAFT_NOTE = (
 
 class Scene(NamedTuple):
     """Where a reply goes and what the guard sees: the target, the line answered, the
-    transcript and the people in it."""
+    transcript, the people in it and, in chat, camosur's facts about itself."""
 
     target: str
     last: dict | None
     transcript: list[dict]
     people: list[context.Person]
+    biography: tuple[list[Fact], list[Fact]] = ([], [])
 
 
 def _screen_lines(drafted: list[outbox.Line]) -> list[outbox.Line]:
@@ -214,6 +216,7 @@ def check_guard(
         session.nick,
         cue,
         scene.last,
+        [fact for kind in scene.biography for fact in kind],
     )
     reason = ""
     failure = ""

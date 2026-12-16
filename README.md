@@ -159,9 +159,11 @@ Rules and play: SRD 5.1 rules core (Fighter, Rogue, Cleric, Wizard to level 5; f
 
 Lines said in a channel are kept until a person is forgotten. Private messages, joins, parts, quits and nick changes expire after 30 days. `person forget <handle>` and `person rm <handle>` delete the lines that person said, in channels and in private, along with what `!seen` quotes of them; lines in which others quote or name them stay. A flag keeps its copy of the lines around it until `flag rm` removes it, and a deleted line remains in any backup of the database until that backup expires.
 
+The nightly reflection also keeps what camosur has said about its own life, such as its family, work or tastes, and imagines at most two small things that happened to it lately, so it gives the same answers weeks later. Lasting facts are capped at 2000 characters in all; passing ones expire after 14 days, and one it said is used only in that channel. `bio list` shows them, `bio rm <n>` removes one and `bio clear` removes them all. It keeps up to five moments shared with each known person in a channel, such as a running joke; `person show <handle>` lists them and `person forget <handle>` deletes them.
+
 ### Owner commands
 
-Private messages from configured owner masks or IRCv3 accounts are commands answered via NOTICE with no model call; non-owner DMs are ignored (except the one-time `claim <code>` bootstrap when unowned). Send `/msg <nick> help` to list `Core`, `Chat`, and `Activities` commands (`status`, `budget`, `schedule`, `presence`, `channel`, `person`, `mask`, `directive`, `campaign`, `flag`, `review`).
+Private messages from configured owner masks or IRCv3 accounts are commands answered via NOTICE with no model call; non-owner DMs are ignored (except the one-time `claim <code>` bootstrap when unowned). Send `/msg <nick> help` to list `Core`, `Chat`, and `Activities` commands (`status`, `budget`, `schedule`, `presence`, `channel`, `person`, `mask`, `directive`, `campaign`, `bio`, `flag`, `review`).
 
 ## Development
 

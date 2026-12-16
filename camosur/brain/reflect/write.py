@@ -5,12 +5,22 @@ from collections import defaultdict
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 
-from camosur.brain import identity
+from camosur.brain import biography, identity
 from camosur.brain.lines import epoch_of, local_time, spoken_from
-from camosur.brain.reflect import stats
-from camosur.brain.reflect.model import Followup, Night, Revised, Revision, Speaker
+from camosur.brain.reflect import log_drop, stats
+from camosur.brain.reflect.model import (
+    MAX_MOMENTS,
+    Followup,
+    Memory,
+    MomentProposal,
+    Night,
+    Revised,
+    Revision,
+    Speaker,
+)
 from camosur.brain.reflect.revise import MAX_LIFE_TOTAL
 from camosur.brain.rhythm import Rhythm, rhythm_of
+from camosur.brain.store import Store
 from camosur.brain.transport import fold as casefold
 from camosur.shared.keys import GUEST_PREFIX, PRIV_PREFIX
 
@@ -50,6 +60,55 @@ def _touched(night: Night, speaker: Speaker, masks: dict[str, list[str]]) -> boo
         or night.app.store.notes(speaker.handle) != speaker.notes
         or followups != speaker.followups
     )
+
+
+def write_facts(night: Night, memory: Memory) -> str:
+    """Admits the night's facts against what is stored now; returns the counts to log."""
+    admission, deleted = admit_facts(
+        night.app.store, night.facts, memory.facts, night.today, night.channel
+    )
+    return (
+        f"bio kept={len(admission.add)} dropped={memory.facts_dropped + deleted} "
+        f"replaced={len(admission.remove)} full={admission.full}"
+    )
+
+
+def admit_facts(
+    store: Store,
+    read: list[biography.Fact],
+    proposals: tuple[biography.Proposal, ...],
+    day: date,
+    channel: str,
+) -> tuple[biography.Admission, int]:
+    """Admits `proposals`, made from the facts in `read`, against what is stored now.
+
+    Call inside a transaction. Returns the admission and how many were dropped as deleted.
+    """
+    stored = store.facts()
+    kept = _still_wanted(read, stored, proposals)
+    admission = biography.admit(stored, kept, day.isoformat())
+    for _ in range(admission.full):
+        log_drop("fact", "full")
+    store.admit_facts(admission, day.isoformat(), channel)
+    return admission, len(proposals) - len(kept)
+
+
+def _still_wanted(
+    read: list[biography.Fact],
+    stored: list[biography.Fact],
+    proposals: tuple[biography.Proposal, ...],
+) -> list[biography.Proposal]:
+    """Leaves out what would bring back a fact deleted during the model call."""
+    deleted = [f for f in read if f not in stored]
+    texts = {casefold(f.text) for f in deleted}
+    ids = {f.id for f in deleted}
+    kept = []
+    for p in proposals:
+        if casefold(p.text) in texts or p.replaces in ids:
+            log_drop("fact", "deleted")
+        else:
+            kept.append(p)
+    return kept
 
 
 def write_stats(night: Night) -> dict[str, str | None]:
@@ -128,11 +187,16 @@ def _by_day(night: Night) -> dict[str, list[dict]]:
 
 
 def write_notes(
-    night: Night, revision: Revision, summaries: dict[str, str | None]
+    night: Night,
+    revision: Revision,
+    memory: Memory,
+    summaries: dict[str, str | None],
 ) -> None:
     for speaker in night.speakers:
-        revised = revision.people.get(speaker.person.nick)
-        write_person(night, speaker, revised, summaries.get(speaker.handle))
+        nick = speaker.person.nick
+        revised = revision.people.get(nick)
+        moments = memory.moments.get(nick, ())
+        write_person(night, speaker, revised, moments, summaries.get(speaker.handle))
         if revised and speaker.person.confidence == identity.CERTAIN:
             sync_followups(night, speaker, revised.followups)
     if (
@@ -146,7 +210,11 @@ def write_notes(
 
 
 def write_person(
-    night: Night, speaker: Speaker, revised: Revised | None, summary: str | None
+    night: Night,
+    speaker: Speaker,
+    revised: Revised | None,
+    proposed: tuple[MomentProposal, ...],
+    summary: str | None,
 ) -> None:
     today = night.today.isoformat()
     other_style = [
@@ -156,12 +224,17 @@ def write_person(
     ]
     channel_style = _in_channel(own_style(speaker.notes), night.channel)
     life = speaker.notes["life"]
+    moments = speaker.notes["moments"]
     if revised:
         channel_style = _rebuild(revised.style, channel_style, today, night.channel)
         if speaker.person.confidence == identity.CERTAIN:
             life = _other_channels(life, night.channel) + _rebuild(
                 revised.life, _in_channel(life, night.channel), today, night.channel
             )
+    if proposed:
+        moments = _other_channels(moments, night.channel) + _remembered(
+            proposed, _in_channel(moments, night.channel), today, night.channel
+        )
     if summary:
         channel_style = channel_style + [
             {
@@ -172,11 +245,41 @@ def write_person(
             }
         ]
     style = other_style + channel_style
-    notes = {"life": cap_life(life), "style": style}
+    notes = {
+        **speaker.notes,
+        "life": cap_life(life),
+        "style": style,
+        "moments": moments,
+    }
     if notes != speaker.notes:
         guest = speaker.handle.startswith(GUEST_PREFIX)
         expires = int(night.app.store.clock()) + GUEST_SECONDS if guest else None
         night.app.store.put_notes(speaker.handle, notes, expires)
+
+
+def _remembered(
+    proposals: tuple[MomentProposal, ...], current: list[dict], today: str, channel: str
+) -> list[dict]:
+    """The channel's moments with tonight's applied: at most MAX_MOMENTS, the latest by `last`."""
+    moments = list(current)
+    for p in proposals:
+        at = _moment_at(p, moments)
+        if at is None:
+            moments.append(
+                {"text": p.text, "first": today, "last": today, "channel": channel}
+            )
+        else:
+            moments[at] = {**moments[at], "last": today}
+    newest = sorted(range(len(moments)), key=lambda i: (moments[i].get("last", ""), i))
+    keep = set(newest[-MAX_MOMENTS:])
+    return [m for i, m in enumerate(moments) if i in keep]
+
+
+def _moment_at(proposal: MomentProposal, moments: list[dict]) -> int | None:
+    if proposal.again is not None:
+        return proposal.again - 1
+    text = casefold(proposal.text)
+    return next((i for i, m in enumerate(moments) if casefold(m["text"]) == text), None)
 
 
 def cap_life(notes: list[dict]) -> list[dict]:

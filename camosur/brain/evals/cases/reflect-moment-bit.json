@@ -1,0 +1,46 @@
+{
+  "name": "reflect-moment-bit",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "osgood",
+      "text": "i maintain that the pigeons at the station have an elected mayor"
+    },
+    {
+      "nick": "camosur",
+      "text": "there's no way they have the turnout for that",
+      "self": true
+    },
+    {
+      "nick": "osgood",
+      "text": "he's in his third term camosur, the pigeons love him"
+    },
+    {
+      "nick": "camosur",
+      "text": "i demand a recount",
+      "self": true
+    },
+    {
+      "nick": "osgood",
+      "text": "denied, take it up with the pigeon courts"
+    }
+  ],
+  "people": [
+    {
+      "nick": "osgood"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "moments": {
+      "match": [
+        "pigeon|mayor"
+      ]
+    }
+  }
+}

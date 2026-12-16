@@ -32,7 +32,8 @@ class EvalRoute:
     when it is missing; `prompt` builds the production prompt for the case; `answer`
     asks the model as production does; `score` returns the failures of an answer, which
     the guard dropped when `dropped`; `note` is the activity's note to chat in the
-    channel the case describes, empty when its JSON asks for none."""
+    channel the case describes, empty when its JSON asks for none; `keys` are the
+    top-level case keys these read."""
 
     name: str
     guard_cue: str
@@ -42,3 +43,4 @@ class EvalRoute:
     answer: Callable[["Case", "Route", str, list[dict], float, Callable], Answer]
     score: Callable[["Case", Answer, bool], list["Failure"]]
     note: Callable[[dict], str]
+    keys: frozenset[str] = frozenset()

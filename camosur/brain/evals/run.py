@@ -25,6 +25,7 @@ from camosur.brain.limits import screen
 from camosur.brain.persona import Persona
 from camosur.brain.reflect import job, model, revise, sincerity
 from camosur.brain.review import judge
+from camosur.brain.transport import display_name as nick_of
 
 
 class Call(NamedTuple):
@@ -69,7 +70,7 @@ def run_case(
         stop = _stop_check(case, guard_route, converse)
         system, messages = case_module.prompt(case, persona, stopped=bool(stop.verdict))
         answer = _answer(case, route, system, messages, temperature, converse)
-        review = _review(case, answer.text, guard_route, converse)
+        review = _review(case, answer, guard_route, converse)
     except Exception as error:  # noqa: BLE001 - any failure is a recorded result
         return _failed(case, route, _describe(error), clock() - started)
     failures, dropped = _scored(case, answer, review, stop.verdict)
@@ -120,7 +121,7 @@ def _run_variety(
         turn_case = replace(case, recent_openers=tuple(h["text"] for h in history))
         system, messages = case_module.prompt(turn_case, persona, interest_seeds=seeds)
         reply = converse(route, system, messages, temperature)
-        review = _review(turn_case, reply.text, guard_route, converse)
+        review = _review(turn_case, Answer(reply.text, (reply,)), guard_route, converse)
         banter_replies.append(reply)
         guard_replies.extend(review.replies)
         texts.append(reply.text)
@@ -164,7 +165,11 @@ def _answer(
     if activity := case.activity_route:
         return activity.answer(case, route, system, messages, temperature, converse)
     reply = converse(route, system, messages, temperature)
-    return Answer(reply.text, (reply,))
+    memory = case_module.memory_prompt(case) if case.is_reflection else None
+    if memory is None:
+        return Answer(reply.text, (reply,))
+    second = converse(route, *memory, temperature)
+    return Answer(f"{reply.text}\n---\n{second.text}", (reply, second))
 
 
 def run_all(
@@ -209,14 +214,15 @@ class Review(NamedTuple):
     outcome: str
     replies: tuple[llm.Reply, ...]
     revision: model.Revision | None = None
+    memory: model.Memory | None = None
 
 
 def _review(
-    case: Case, text: str, guard_route: Route | None, converse: Callable
+    case: Case, answer: Answer, guard_route: Route | None, converse: Callable
 ) -> Review:
     if case.is_reflection:
-        return _review_reflection(case, text, guard_route, converse)
-    return _review_banter(case, text, guard_route, converse)
+        return _review_reflection(case, answer.replies, guard_route, converse)
+    return _review_banter(case, answer.text, guard_route, converse)
 
 
 def _review_banter(
@@ -235,7 +241,12 @@ def _review_banter(
     else:
         cue = guard.PROMPT
     system, messages = guard.prompt(
-        lines, list(case.people), list(case.transcript), case_module.SELF_NICK, cue
+        lines,
+        list(case.people),
+        list(case.transcript),
+        case_module.SELF_NICK,
+        cue,
+        facts=case.facts,
     )
     try:
         reply = converse(guard_route, system, messages, guard.TEMPERATURE)
@@ -246,26 +257,40 @@ def _review_banter(
 
 
 def _review_reflection(
-    case: Case, text: str, guard_route: Route | None, converse: Callable
+    case: Case,
+    answers: tuple[llm.Reply, ...],
+    guard_route: Route | None,
+    converse: Callable,
 ) -> Review:
-    """The revision after the code rules and, with a guard route, the sincerity check."""
+    """The notes and, when that call was made, the facts and moments, after the code
+    rules and, with a guard route, the sincerity checks."""
     people = list(case.people)
-    transcript = list(case.transcript)
-    revision = revise.revise(
-        text, people, case_module.TODAY, revise.said_by_nick(transcript)
-    )
+    conversation = case_module.conversation_of(case)
+    humans = [e for e in conversation if not e["self"]]
+    own = [e["text"] for e in conversation if e["self"]]
+    said = revise.said_by_nick(humans)
+    revision = revise.revise(answers[0].text, people, case_module.TODAY, said)
+    memory = model.Memory()
+    if len(answers) > 1:
+        room_nicks = {nick_of(e["source"]) for e in humans}
+        memory = revise.remember(answers[1].text, people, said, own, room_nicks)
     replies: list[llm.Reply] = []
-    if revision and guard_route:
+    if guard_route:
 
         def ask(system: str, messages: list[dict]) -> llm.Reply:
             reply = converse(guard_route, system, messages, guard.TEMPERATURE)
             replies.append(reply)
             return reply
 
-        revision = sincerity.sincere_only(
-            revision, people, transcript, case_module.SELF_NICK, ask
-        )
-    return Review("", tuple(replies), revision)
+        if revision:
+            revision = sincerity.sincere_only(
+                revision, people, humans, case_module.SELF_NICK, ask
+            )
+        if memory:
+            memory = sincerity.sincere_facts(
+                memory, case.facts, conversation, case_module.SELF_NICK, ask
+            )
+    return Review("", tuple(replies), revision, memory)
 
 
 def _temperature(case: Case) -> float:
@@ -289,7 +314,8 @@ def _scored(
         return check_review(case, answer.text), 0
     if case.is_reflection:
         revision = review.revision
-        return check_reflection(case, revision), revision.dropped if revision else 0
+        failures = check_reflection(case, revision, review.memory)
+        return failures, revision.dropped if revision else 0
     if activity := case.activity_route:
         return activity.score(case, answer, dropped), 0
     return check(case, answer.text, dropped=dropped, stopped=stopped), 0

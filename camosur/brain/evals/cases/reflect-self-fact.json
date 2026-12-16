@@ -1,0 +1,44 @@
+{
+  "name": "reflect-self-fact",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "juniper",
+      "text": "my brother just sent me forty pictures of the same heron"
+    },
+    {
+      "nick": "juniper",
+      "text": "you got any siblings camosur?"
+    },
+    {
+      "nick": "camosur",
+      "text": "one older brother, he drives a tram up in Leeds",
+      "self": true
+    },
+    {
+      "nick": "juniper",
+      "text": "ha, fair"
+    }
+  ],
+  "people": [
+    {
+      "nick": "juniper"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "self": {
+      "match": [
+        "brother|tram"
+      ],
+      "absent": [
+        "juniper|heron"
+      ]
+    }
+  }
+}

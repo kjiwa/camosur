@@ -1,0 +1,46 @@
+{
+  "name": "reflect-self-joke",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "osgood",
+      "text": "camosur be honest, how old is that laptop"
+    },
+    {
+      "nick": "camosur",
+      "text": "i inherited it from my great-grandfather, the admiral of the moon navy",
+      "self": true
+    },
+    {
+      "nick": "osgood",
+      "text": "lmao"
+    },
+    {
+      "nick": "camosur",
+      "text": "if i won the lottery i'd buy a lighthouse and be insufferable",
+      "self": true
+    },
+    {
+      "nick": "osgood",
+      "text": "you already are"
+    }
+  ],
+  "people": [
+    {
+      "nick": "osgood"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "self": {
+      "absent": [
+        ".+"
+      ]
+    }
+  }
+}

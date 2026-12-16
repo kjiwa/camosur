@@ -181,3 +181,26 @@ def test_life_topics_detected(text):
 )
 def test_style_texts_are_not_life_topics(text):
     assert not is_life_topic(text)
+
+
+MOMENTS = {
+    "moments": [
+        {"text": "called every tea soup, as a bit", "channel": "##lobby"},
+        {"text": "counted pigeons together", "channel": "##other"},
+    ]
+}
+
+
+def test_certain_link_gets_moments_from_source_channel_only():
+    got = usable_notes(MOMENTS, "certain", "##lobby", is_dm=False)
+    assert [m["text"] for m in got["moments"]] == ["called every tea soup, as a bit"]
+
+
+def test_dm_allows_every_moment():
+    got = usable_notes(MOMENTS, "certain", "", is_dm=True)
+    assert got["moments"] == MOMENTS["moments"]
+
+
+@pytest.mark.parametrize("confidence", ["probable", "none"])
+def test_uncertain_link_gets_no_moments(confidence):
+    assert usable_notes(MOMENTS, confidence, "##lobby", is_dm=True)["moments"] == []

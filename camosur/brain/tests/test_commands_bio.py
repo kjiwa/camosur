@@ -1,0 +1,60 @@
+import pytest
+
+from camosur.brain import biography
+from camosur.brain.testing import ask
+
+
+def admit(store, *proposals, today="2026-11-20"):
+    admission = biography.Admission(tuple(proposals), (), 0)
+    store.admit_facts(admission, today, "efnet##tavern")
+
+
+@pytest.fixture
+def stored(store):
+    admit(
+        store,
+        biography.Proposal("about", "one younger brother", "said"),
+        biography.Proposal("lately", "replaced the back gate latch", "lived"),
+    )
+    return store
+
+
+@pytest.mark.parametrize("text", ["bio", "bio list"])
+def test_bio_lists_the_facts_under_a_header(stored, text):
+    assert ask(stored, text) == [
+        "2 facts, 19 of 2000 characters",
+        "1 about 11-20 (#tavern): one younger brother",
+        "2 lately 11-20 (lived): replaced the back gate latch",
+    ]
+
+
+def test_bio_without_facts_says_so(store):
+    assert ask(store, "bio") == ["no facts kept"]
+
+
+def test_bio_header_is_singular_for_one_fact(store):
+    admit(store, biography.Proposal("about", "a cook", "said"))
+    assert ask(store, "bio")[0] == "1 fact, 6 of 2000 characters"
+
+
+def test_bio_rm_removes_one_fact(stored):
+    assert ask(stored, "bio rm 1") == ["removed fact 1"]
+    assert [f.id for f in stored.facts()] == [2]
+    assert ask(stored, "bio rm 1") == ['no fact 1; "bio list" shows them']
+
+
+def test_bio_clear_removes_every_fact(stored):
+    assert ask(stored, "bio clear") == ["removed 2 facts"]
+    assert stored.facts() == []
+    assert ask(stored, "bio clear") == ["no facts kept"]
+
+
+def test_owner_help_shows_bio_as_it_shows_flag(store):
+    lines = ask(store, "help")
+    chat = lines[lines.index("Chat:") : lines.index("Activities:")]
+    assert "  bio: what the bot remembers about its own life" in chat
+    assert ask(store, "help bio") == [
+        "bio list: facts kept, with their source",
+        "bio rm <n>: remove one fact",
+        "bio clear: remove every fact",
+    ]

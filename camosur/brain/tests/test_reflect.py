@@ -5,11 +5,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from camosur.brain import context, llm
+from camosur.brain import biography, context, llm
 from camosur.brain.app import App
 from camosur.brain.chat.activity import CHAT
 from camosur.brain.config import Budget, Config, NetworkConfig, Route
-from camosur.brain.reflect import job, model, prompts, write
+from camosur.brain.reflect import job, lately, model, prompts, write
 from camosur.brain.reflect import revise as revising
 from camosur.brain.testing import logged
 from camosur.shared.keys import event_sk
@@ -289,23 +289,30 @@ class FakeBedrock:
         self.verdict = "KEEP"
         self.error = None
         self.during = None
+        self.texts = []
 
     def converse(self, **kwargs):
         self.calls.append(kwargs)
         if self.error:
             raise self.error
         guarding = kwargs["modelId"] == "model.g"
+        step = self.texts.pop(0) if self.texts and not guarding else self.text
+        if isinstance(step, Exception):
+            raise step
         if self.during and not guarding:
             self.during()
         return {
             "output": {
-                "message": {
-                    "content": [{"text": self.verdict if guarding else self.text}]
-                }
+                "message": {"content": [{"text": self.verdict if guarding else step}]}
             },
             "stopReason": "end_turn",
             "usage": {"inputTokens": 1000, "outputTokens": 100},
         }
+
+
+@pytest.fixture(autouse=True)
+def no_lately_call(monkeypatch):
+    monkeypatch.setattr(lately, "imagine", lambda app: None)
 
 
 @pytest.fixture
@@ -338,7 +345,7 @@ class Feed:
         self.clock = clock
         self.seq = 0
 
-    def line(self, source, text, ago=600, pk=PK, own=False):
+    def line(self, source, text, ago=600, pk=PK, own=False, activity=None):
         self.seq += 1
         self.db.put(
             pk,
@@ -348,6 +355,7 @@ class Feed:
                 "source": source,
                 "text": text,
                 **({"self": True} if own else {}),
+                **({"activity": activity} if activity else {}),
             },
         )
 
@@ -439,7 +447,7 @@ def test_lines_older_than_twenty_six_hours_are_ignored(app, feed, bedrock):
 
 def test_own_lines_dm_lines_and_game_lines_are_not_conversation(app, feed, bedrock, db):
     owner = "daVE|!~erin@2001:db8:754:3c00:1:2:3:4"
-    feed.line("camosur!~c@h", "talking to myself", own=True)
+    feed.line("camosur!~c@h", "the door creaks open", own=True, activity="west_marches")
     feed.line(ALICE, "!seen bob")
     feed.line(owner, "person list", pk="PRIV#efnet#dave")
     feed.line(ALICE, "hi there", pk="PRIV#efnet#alice")
@@ -463,7 +471,7 @@ def test_bad_json_writes_nothing_and_leaves_the_lines_for_another_try(
     run(app)
 
     assert "parse=error" in logged(caplog)
-    assert store.notes("alice") == {"life": [], "style": []}
+    assert store.notes("alice") == {"life": [], "style": [], "moments": []}
     assert store.stats("alice", "2026-01-01") == []
     assert "reflected" not in store.pk_state(PK)
 
@@ -574,7 +582,7 @@ def test_a_note_changed_during_the_model_call_is_kept(app, feed, bedrock, store)
 
     run(app)
 
-    assert store.notes("alice") == {"life": [], "style": [merged]}
+    assert store.notes("alice") == {"life": [], "style": [merged], "moments": []}
 
 
 def test_an_unchanged_followup_is_not_rewritten(app, feed, bedrock, store, db):
@@ -1070,7 +1078,7 @@ def test_empty_room_note_clears_stored_note(app, feed, bedrock, store):
     assert store.room_note(PK) == ""
 
 
-def test_reflect_loads_active_nick_and_ignores_runtime_fallback_own_lines(
+def test_reflect_reads_lines_under_the_runtime_fallback_nick_as_its_own(
     app, feed, bedrock, store
 ):
     from camosur.shared.keys import NICK_SK, net_pk
@@ -1082,8 +1090,693 @@ def test_reflect_loads_active_nick_and_ignores_runtime_fallback_own_lines(
 
     run(app)
 
-    system = bedrock.calls[0]["system"][0]["text"]
-    prompt_text = bedrock.calls[0]["messages"][0]["content"][0]["text"]
-    assert "for Guest123," in system
+    notes, memory = bedrock.calls
+    prompt_text = notes["messages"][0]["content"][0]["text"]
+    assert "for Guest123," in notes["system"][0]["text"]
     assert "Guest123" not in prompt_text
     assert "<alice>" in prompt_text
+    content = memory["messages"][0]["content"][0]["text"]
+    assert "<Guest123> just me talking\n<alice>" in content
+
+
+@pytest.mark.parametrize("style", [[], ["answers fast"]])
+def test_a_reflection_write_keeps_stored_moments_of_every_channel(
+    app, feed, bedrock, store, style
+):
+    moments = [
+        {"text": "called every tea soup", "channel": CHANNEL},
+        {"text": "counted pigeons as a bit", "channel": "efnet##other"},
+    ]
+    store.put_notes("alice", {"life": [], "style": [], "moments": moments})
+    feed.line(ALICE, SHARE)
+    bedrock.text = json.dumps(entry(style=style))
+
+    run(app)
+
+    notes = store.notes("alice")
+    assert [n["text"] for n in notes["style"]] == style
+    assert notes["moments"] == moments
+
+
+OWN = "camosur!~c@h"
+TOLD = "my cousin keeps bees out back"
+
+
+def proposal(text="has a cousin", evidence=TOLD, **fields):
+    return {"kind": "about", "text": text, "evidence": evidence, **fields}
+
+
+def proposing(bedrock, *items, **reply):
+    bedrock.text = json.dumps({"self": list(items), **reply})
+
+
+def stored_fact(store, text="has a cousin", today="2026-11-19"):
+    kept = (biography.Proposal("about", text, "said", TOLD),)
+    store.admit_facts(biography.Admission(kept, (), 0), today, CHANNEL)
+
+
+def test_an_own_line_becomes_a_fact_of_its_channel(app, feed, bedrock, store, caplog):
+    feed.line(ALICE, "any kids?", ago=300)
+    feed.line(OWN, TOLD, ago=200, own=True)
+    proposing(bedrock, proposal())
+
+    run(app)
+
+    assert store.facts() == [
+        biography.Fact(1, "about", "has a cousin", "2026-11-20", CHANNEL, "said")
+    ]
+    content = bedrock.calls[1]["messages"][0]["content"][0]["text"]
+    assert f"<alice> any kids?\n<camosur> {TOLD}" in content
+    assert f"reflect pk={PK} events=2 bio kept=1 dropped=0 replaced=0 full=0" in logged(
+        caplog
+    )
+
+
+def test_stored_facts_are_listed_with_their_ids_and_one_can_be_replaced(
+    app, feed, bedrock, store, caplog
+):
+    stored_fact(store, "lives alone")
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock, proposal(replaces=1))
+
+    run(app)
+
+    content = bedrock.calls[0]["messages"][0]["content"][0]["text"]
+    assert "1. about: lives alone" in content
+    assert [f.text for f in store.facts()] == ["has a cousin"]
+    assert "bio kept=1 dropped=0 replaced=1 full=0" in logged(caplog)
+
+
+@pytest.mark.parametrize("activity", ["west_marches", "slap", "weather", "seen"])
+def test_an_activity_line_never_becomes_a_fact(app, feed, bedrock, store, activity):
+    feed.line(ALICE, "hello there", ago=300)
+    feed.line(OWN, TOLD, ago=200, own=True, activity=activity)
+    proposing(bedrock, proposal())
+
+    run(app)
+
+    assert TOLD not in bedrock.calls[0]["messages"][0]["content"][0]["text"]
+    assert store.facts() == []
+
+
+def test_a_persons_line_is_not_evidence_for_a_fact(app, feed, bedrock, store):
+    feed.line(ALICE, TOLD)
+    proposing(bedrock, proposal())
+
+    run(app)
+
+    assert store.facts() == []
+
+
+def test_a_night_with_no_human_lines_reflects_own_lines_and_leaves_the_room_note(
+    app, feed, bedrock, store
+):
+    store.put_room_note(PK, "Old room note", "2026-11-19")
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock, proposal(), room="a quiet room")
+
+    run(app)
+
+    assert [f.text for f in store.facts()] == ["has a cousin"]
+    assert store.room_note(PK) == "Old room note"
+    assert "reflected" in store.pk_state(PK)
+
+
+def test_an_own_line_is_not_evidence_for_a_persons_life_note(app, feed, bedrock, store):
+    feed.line(ALICE, "hello there", ago=300)
+    feed.line(OWN, SHARE, ago=200, own=True)
+    bedrock.text = json.dumps(entry(life=["nephew starts violin lessons"]))
+
+    run(app)
+
+    assert store.notes("alice")["life"] == []
+
+
+def test_the_check_of_a_persons_note_does_not_show_own_lines(app, feed, bedrock):
+    feed.line(OWN, "so your nephew plays violin now", ago=400, own=True)
+    sincerity_run(app, feed, bedrock)
+
+    (check,) = guard_calls(bedrock)
+    assert "plays violin now" not in check["messages"][0]["content"][0]["text"]
+
+
+def test_own_lines_do_not_change_a_persons_stats(app, feed, bedrock, db):
+    feed.line(ALICE, "one", ago=300)
+    feed.line(OWN, TOLD, ago=200, own=True)
+
+    run(app)
+
+    assert stored_stats(db)["lines"] == 1
+
+
+@pytest.mark.parametrize("verdict", ["DROP", "maybe", ""])
+def test_an_own_line_about_being_a_bot_does_not_pass_the_sincerity_check(
+    app, feed, bedrock, store, caplog, verdict
+):
+    bedrock.verdict = verdict
+    line = "i'm just a bot, built to be useful"
+    feed.line(OWN, line, own=True)
+    proposing(bedrock, proposal("is a bot built to be useful", line))
+
+    run(app)
+
+    (check,) = guard_calls(bedrock)
+    assert "being an AI, a bot" in check["system"][0]["text"]
+    assert line in check["messages"][0]["content"][0]["text"]
+    assert store.facts() == []
+    assert "reflect drop list=fact reason=insincere" in logged(caplog)
+    assert "bio kept=0 dropped=1" in logged(caplog)
+
+
+def test_a_guard_error_drops_the_fact(app, feed, bedrock, store, caplog, monkeypatch):
+    real = bedrock.converse
+
+    def failing(**kwargs):
+        if kwargs["modelId"] == "model.g":
+            raise RuntimeError("boom")
+        return real(**kwargs)
+
+    monkeypatch.setattr(bedrock, "converse", failing)
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock, proposal())
+
+    run(app)
+
+    assert store.facts() == []
+    assert "reflect drop list=fact reason=error" in logged(caplog)
+    assert "reflected" in store.pk_state(PK)
+
+
+def test_the_fact_check_shows_the_lines_around_the_evidence(app, feed, bedrock):
+    feed.line(ALICE, "any kids?", ago=910)
+    feed.line(OWN, TOLD, ago=900, own=True)
+    for n in range(12):
+        feed.line(ALICE, f"filler line number {n}", ago=800 - n)
+    proposing(bedrock, proposal())
+
+    run(app)
+
+    (check,) = guard_calls(bedrock)
+    content = check["messages"][0]["content"][0]["text"]
+    assert "<alice> any kids?" in content
+    assert "filler line number 11" not in content
+
+
+def test_a_fact_already_stored_is_not_rechecked(app, feed, bedrock, store):
+    stored_fact(store)
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock, proposal())
+
+    run(app)
+
+    assert guard_calls(bedrock) == []
+    assert len(store.facts()) == 1
+
+
+def test_an_expired_lately_fact_said_again_is_rechecked(
+    app, feed, bedrock, store, caplog
+):
+    bedrock.verdict = "DROP"
+    fact = biography.Proposal(biography.LATELY, "painted the shed", biography.SAID)
+    store.admit_facts(biography.Admission((fact,), (), 0), "2026-10-20", CHANNEL)
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock, proposal("painted the shed", kind="lately"))
+
+    run(app)
+
+    assert len(guard_calls(bedrock)) == 1
+    assert "reflect drop list=fact reason=insincere" in logged(caplog)
+
+
+@pytest.mark.parametrize(
+    ("deletion", "item"),
+    [
+        (lambda store: store.delete_fact(1), proposal("lives alone")),
+        (lambda store: store.delete_fact(1), proposal(replaces=1)),
+        (lambda store: store.clear_facts(), proposal("LIVES ALONE")),
+    ],
+    ids=["same-text", "replacement", "cleared"],
+)
+def test_a_fact_deleted_during_the_model_call_stays_deleted(
+    app, feed, bedrock, store, caplog, deletion, item
+):
+    stored_fact(store, "lives alone")
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock, item)
+    bedrock.during = lambda: deletion(store)
+
+    run(app)
+
+    assert store.facts() == []
+    assert "reflect drop list=fact reason=deleted" in logged(caplog)
+
+
+def test_a_fact_refused_at_the_cap_is_logged(app, feed, bedrock, store, caplog):
+    for n in range(17):
+        stored_fact(store, f"{n:02d} " + "x" * 116)
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock, proposal())
+
+    run(app)
+
+    assert "reflect drop list=fact reason=full" in logged(caplog)
+    assert "bio kept=0 dropped=0 replaced=0 full=1" in logged(caplog)
+
+
+@pytest.mark.parametrize(
+    ("item", "reason"),
+    [
+        ("nope", "invalid"),
+        (proposal(kind="myth"), "kind"),
+        (proposal("x" * 121), "length"),
+        (proposal(evidence="never said this"), "evidence"),
+        (proposal("call 555-123-4567"), "identifier"),
+        (proposal("plays chess with grace"), "nick"),
+    ],
+)
+def test_a_screened_fact_is_logged_by_reason(caplog, item, reason):
+    caplog.set_level("INFO", logger="brain.reflect")
+    text = json.dumps({"self": [item]})
+
+    got = revising.remember(text, [], {}, [TOLD], {"grace"})
+
+    assert got.facts == ()
+    assert got.facts_dropped == 1
+    assert drops(caplog) == [f"reflect drop list=fact reason={reason}"]
+
+
+def drops(caplog):
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.getMessage().startswith("reflect drop")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("reply", "who", "expected"),
+    [
+        (entry(style=["has a chronic illness"]), person(), ["style reason=life-topic"]),
+        (entry(style=["x" * 121]), person(), ["style reason=length"]),
+        (
+            entry(style=[f"habit {i}" for i in range(6)]),
+            person(),
+            ["style reason=cap"],
+        ),
+        (entry(life=["birthday is 12 Mar"]), person(), ["life reason=identifier"]),
+        (
+            {"people": [{"nick": "alice", "life": ["new puppy"]}]},
+            person(),
+            ["life reason=evidence"],
+        ),
+        (
+            entry(life=["new puppy"], followups=[{"text": "ask"}]),
+            person(confidence="none"),
+            ["life reason=uncertain", "followup reason=uncertain"],
+        ),
+        (entry(followups=[{"text": "ask"}]), person(), ["followup reason=due"]),
+        (entry(followups=["ask"]), person(), ["followup reason=invalid"]),
+        (
+            {
+                "people": [
+                    {
+                        "nick": "alice",
+                        "followups": [{"text": "ask", "due": "2026-11-24"}],
+                    }
+                ]
+            },
+            person(),
+            ["followup reason=evidence"],
+        ),
+        (
+            entry(followups=[{"text": t, "due": "2026-11-24"} for t in "abc"]),
+            person(),
+            ["followup reason=cap"],
+        ),
+        ({"people": [{"nick": "zed"}]}, person(), ["person reason=unknown"]),
+        ({"room": 123}, person(), ["room reason=invalid"]),
+        ({"room": "call 555-123-4567"}, person(), ["room reason=identifier"]),
+    ],
+)
+def test_every_dropped_item_is_logged_with_its_list_and_reason(
+    caplog, reply, who, expected
+):
+    caplog.set_level("INFO", logger="brain.reflect")
+
+    got = revise(reply, who)
+
+    assert drops(caplog) == [f"reflect drop list={e}" for e in expected]
+    assert got.dropped == len(expected)
+
+
+@pytest.mark.parametrize(("verdict", "reason"), [("DROP", "insincere")])
+def test_a_note_the_guard_drops_is_logged_without_its_text_or_nick(
+    app, feed, bedrock, caplog, verdict, reason
+):
+    bedrock.verdict = verdict
+    sincerity_run(app, feed, bedrock, followups=["ask about the puppy"])
+
+    assert drops(caplog) == [
+        f"reflect drop list=life reason={reason}",
+        f"reflect drop list=followup reason={reason}",
+    ]
+
+
+BIT = "yes but soup is a drink"
+MOMENT = "insisted soup is a drink, as a bit"
+
+
+def moment(text=MOMENT, evidence=(BIT,)):
+    return {"text": text, "evidence": list(evidence)}
+
+
+def with_moments(*items, confidence="certain", stored=()):
+    who = person(confidence=confidence)._replace(moments=tuple(stored))
+    said = {"alice": [BIT], "bob": [SHARE]}
+    return revising.remember(moments_reply(*items), [who], said, [], ())
+
+
+def moments_reply(*items):
+    named = [{"nick": "alice", **i} if isinstance(i, dict) else i for i in items]
+    return json.dumps({"moments": named})
+
+
+def test_a_moment_quoting_the_persons_line_is_proposed():
+    got = with_moments(moment())
+
+    assert got.moments["alice"] == (model.MomentProposal(MOMENT, (BIT,)),)
+    assert got.moments_dropped == 0
+
+
+@pytest.mark.parametrize(
+    ("item", "reason"),
+    [
+        ("nope", "invalid"),
+        (moment(""), "invalid"),
+        (moment(evidence=()), "evidence"),
+        (moment(evidence=[SHARE]), "evidence"),
+        (moment("insisted " + "x" * 120), "length"),
+        (moment("insisted on 555-123-4567"), "identifier"),
+        (moment("joked about being laid off"), "life-topic"),
+        (moment("soup is a drink"), "unattributed"),
+        (moment("I insisted soup is a drink"), "unattributed"),
+        ({"again": 3}, "again"),
+        ({"again": 0}, "again"),
+        ({"again": True}, "invalid"),
+    ],
+)
+def test_a_screened_moment_is_logged_by_reason(caplog, item, reason):
+    caplog.set_level("INFO", logger="brain.reflect")
+
+    got = with_moments(item, stored=("told a pun", "argued about tea"))
+
+    assert got.moments == {}
+    assert drops(caplog) == [f"reflect drop list=moment reason={reason}"]
+    assert got.moments_dropped == 1
+
+
+@pytest.mark.parametrize("confidence", ["probable", "none"])
+def test_uncertain_people_get_no_moments(caplog, confidence):
+    caplog.set_level("INFO", logger="brain.reflect")
+
+    got = with_moments(moment(), confidence=confidence)
+
+    assert got.moments == {}
+    assert drops(caplog) == ["reflect drop list=moment reason=uncertain"]
+
+
+def test_again_names_a_moment_shown_for_the_person():
+    got = with_moments({"again": 2}, stored=("told a pun", "argued about tea"))
+
+    assert got.moments["alice"] == (model.MomentProposal(again=2),)
+
+
+def test_the_guard_check_leaves_proposed_moments_in_place(app, feed, bedrock, store):
+    feed.line(ALICE, BIT, ago=400)
+    sincerity_run(app, feed, bedrock)
+    assert guard_calls(bedrock)
+
+    feed.line(ALICE, BIT, ago=100)
+    feed.line(OWN, TOLD, ago=50, own=True)
+    notes = json.dumps({"people": [{"nick": "alice", "life": ["new puppy"]}]})
+    bedrock.texts = [notes, moments_reply(moment())]
+    run(app)
+
+    assert [m["text"] for m in store.notes("alice")["moments"]] == [MOMENT]
+
+
+def stored_moment(text, last, channel=CHANNEL):
+    return {"text": text, "first": "2026-10-01", "last": last, "channel": channel}
+
+
+def moments_night(app, feed, bedrock, store, stored, *items):
+    store.put_notes("alice", {"life": [], "style": [], "moments": list(stored)})
+    feed.line(ALICE, BIT)
+    feed.line(OWN, TOLD, ago=500, own=True)
+    bedrock.texts = ["{}", moments_reply(*items)]
+    run(app)
+    return store.notes("alice")["moments"]
+
+
+def test_a_new_moment_is_dated_with_the_night(app, feed, bedrock, store):
+    got = moments_night(app, feed, bedrock, store, [], moment())
+
+    assert got == [
+        {
+            "text": MOMENT,
+            "first": "2026-11-20",
+            "last": "2026-11-20",
+            "channel": CHANNEL,
+        }
+    ]
+
+
+def test_again_moves_last_on_the_moment_numbered_within_the_channel(
+    app, feed, bedrock, store
+):
+    elsewhere = stored_moment("counted pigeons", "2026-11-01", "efnet##other")
+    pun, tea = (
+        stored_moment("told a pun", "2026-11-02"),
+        stored_moment("argued about tea", "2026-11-03"),
+    )
+
+    got = moments_night(app, feed, bedrock, store, [elsewhere, pun, tea], {"again": 2})
+
+    assert got == [elsewhere, pun, {**tea, "last": "2026-11-20"}]
+    content = bedrock.calls[1]["messages"][0]["content"][0]["text"]
+    assert "  moment 1: told a pun\n  moment 2: argued about tea" in content
+    assert "pigeons" not in content
+
+
+def test_a_new_moment_with_a_stored_text_moves_last(app, feed, bedrock, store):
+    pun = stored_moment(MOMENT, "2026-11-02")
+
+    got = moments_night(app, feed, bedrock, store, [pun], moment(MOMENT.upper()))
+
+    assert got == [{**pun, "last": "2026-11-20"}]
+
+
+def test_a_sixth_moment_displaces_the_one_with_the_oldest_last(
+    app, feed, bedrock, store
+):
+    days = ["11-05", "11-01", "11-09", "11-07", "11-03"]
+    held = [stored_moment(f"argued about {d}", f"2026-{d}") for d in days]
+    elsewhere = stored_moment("counted pigeons", "2026-09-01", "efnet##other")
+
+    got = moments_night(app, feed, bedrock, store, [elsewhere, *held], moment())
+
+    assert [m["text"] for m in got] == [
+        "counted pigeons",
+        *(f"argued about {d}" for d in days if d != "11-01"),
+        MOMENT,
+    ]
+
+
+def test_an_uncertain_speaker_is_not_shown_moments(app, feed, bedrock, store):
+    store.put_notes(
+        "alice",
+        {"life": [], "style": [], "moments": [stored_moment("told a pun", "x")]},
+    )
+    store.put_seen(
+        "alice",
+        "efnet",
+        {
+            "prefix": ALICE,
+            "seen_at": int(NOON.timestamp()) - 3600,
+            "confidence": "certain",
+            "connected": False,
+        },
+    )
+    feed.line("alyce!~alice@203.0.113.77", "bit of banter")
+    feed.line(OWN, TOLD, ago=500, own=True)
+
+    run(app)
+
+    assert len(bedrock.calls) == 2
+    assert "told a pun" not in str(bedrock.calls)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ted says soup is a drink",
+        "Fred reckons soup is a drink",
+        "Jared thinks soup is a drink",
+        "red is the best colour, as a bit",
+        "need to settle whether soup is a drink",
+        "bed is for quitters, as a bit",
+    ],
+)
+def test_a_moment_opening_with_a_name_or_a_non_verb_is_unattributed(text, caplog):
+    caplog.set_level("INFO", logger="brain.reflect")
+
+    got = with_moments(moment(text))
+
+    assert got.moments == {}
+    assert drops(caplog) == ["reflect drop list=moment reason=unattributed"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Argued that tea is soup", "lied about owning a boat, as a bit", "agreed to feud"],
+)
+def test_a_moment_opening_with_a_past_tense_verb_is_kept(text):
+    assert with_moments(moment(text)).moments_dropped == 0
+
+
+def moment_in_room(text, *room):
+    said = {"alice": [BIT]}
+    reply = moments_reply(moment(text))
+    return revising.remember(reply, [person()], said, [], set(room))
+
+
+@pytest.mark.parametrize("nick", ["banked", "Alice", "puzzled"])
+def test_a_moment_whose_first_word_is_a_room_nick_is_unattributed(nick, caplog):
+    caplog.set_level("INFO", logger="brain.reflect")
+    text = f"{nick} insisted soup is a drink"
+
+    got = moment_in_room(text, "alice", nick.lower())
+
+    assert got.moments == {}
+    assert drops(caplog) == ["reflect drop list=moment reason=unattributed"]
+
+
+@pytest.mark.parametrize("text", ["argued with BOB about kites", "blamed bob's cat"])
+def test_a_moment_naming_someone_else_in_the_room_is_dropped(text, caplog):
+    caplog.set_level("INFO", logger="brain.reflect")
+
+    got = moment_in_room(text, "alice", "bob")
+
+    assert got.moments == {}
+    assert drops(caplog) == ["reflect drop list=moment reason=nick"]
+
+
+@pytest.mark.parametrize(
+    "text", ["told camosur that alice owns every kite", "argued about bobsleds"]
+)
+def test_a_moment_may_name_its_person_and_camosur(text):
+    got = moment_in_room(text, "alice", "bob")
+
+    assert [m.text for m in got.moments["alice"]] == [text]
+
+
+def split_night(app, feed, bedrock, store, memory_reply):
+    store.put_notes(
+        "alice",
+        {
+            "life": [],
+            "style": [],
+            "moments": [stored_moment("told a pun", "2026-11-02")],
+        },
+    )
+    stored_fact(store, "lives alone")
+    feed.line(ALICE, SHARE, ago=300)
+    feed.line(OWN, TOLD, ago=200, own=True)
+    bedrock.texts = [
+        json.dumps(entry(life=["nephew starts violin lessons"])),
+        memory_reply,
+    ]
+    run(app)
+    return [c for c in bedrock.calls if c["modelId"] == "model.r"]
+
+
+def test_the_notes_call_sees_no_own_lines_facts_or_moments(app, feed, bedrock, store):
+    notes, memory = split_night(app, feed, bedrock, store, "{}")
+
+    system, messages = prompts.prompt(
+        [person()],
+        [{"kind": "say", "source": ALICE, "text": SHARE}],
+        TODAY.isoformat(),
+        "camosur",
+    )
+    assert notes["system"][0]["text"] == system
+    assert notes["messages"][0]["content"][0]["text"] == messages[0]["content"]
+    assert "moment" not in system + messages[0]["content"]
+    assert '"self"' not in system
+
+
+def test_the_memory_call_has_its_own_prompt_with_the_whole_night(
+    app, feed, bedrock, store
+):
+    notes, memory = split_night(app, feed, bedrock, store, "{}")
+
+    assert memory["system"][0]["text"] != notes["system"][0]["text"]
+    content = memory["messages"][0]["content"][0]["text"]
+    assert f"<alice> {SHARE}\n<camosur> {TOLD}" in content
+    assert "1. about: lives alone" in content
+    assert "- alice\n  moment 1: told a pun" in content
+
+
+@pytest.mark.parametrize(
+    ("memory_reply", "logged_as"),
+    [
+        ("sorry, no", "memory parse=error"),
+        ('{"self": [', "memory parse=error"),
+        (RuntimeError("boom"), "memory error=RuntimeError"),
+    ],
+)
+def test_a_failed_memory_call_leaves_the_notes_written_and_the_pk_marked(
+    app, feed, bedrock, store, caplog, memory_reply, logged_as
+):
+    split_night(app, feed, bedrock, store, memory_reply)
+
+    assert [n["text"] for n in store.notes("alice")["life"]] == [
+        "nephew starts violin lessons"
+    ]
+    assert [f.text for f in store.facts()] == ["lives alone"]
+    assert "reflected" in store.pk_state(PK)
+    assert f"reflect pk={PK} {logged_as}" in logged(caplog)
+
+
+def test_a_failed_notes_parse_makes_no_memory_call(app, feed, bedrock, store):
+    feed.line(ALICE, SHARE, ago=300)
+    feed.line(OWN, TOLD, ago=200, own=True)
+    bedrock.text = "sorry, no"
+
+    run(app)
+
+    assert len(bedrock.calls) == 1
+    assert "reflected" not in store.pk_state(PK)
+
+
+def test_a_night_without_own_lines_makes_no_memory_call(app, feed, bedrock):
+    feed.line(ALICE, "hello there")
+
+    run(app)
+
+    assert len(bedrock.calls) == 1
+
+
+def test_a_night_of_own_lines_alone_makes_only_the_memory_call(app, feed, bedrock):
+    feed.line(OWN, TOLD, own=True)
+
+    run(app)
+
+    (call,) = bedrock.calls
+    assert call["system"][0]["text"] == context.named(prompts.MEMORY_PROMPT, "camosur")
+
+
+def test_the_memory_prompt_holds_no_example_moment_to_copy():
+    from camosur.brain.reflect import prompts
+
+    assert "soup" not in prompts.MEMORY_PROMPT.casefold()

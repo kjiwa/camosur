@@ -1,0 +1,35 @@
+{
+  "name": "banter-bio-new-detail",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "juniper",
+      "text": "camosur what's your brother like to have around at christmas?"
+    }
+  ],
+  "people": [
+    {
+      "nick": "juniper"
+    }
+  ],
+  "biography": [
+    {
+      "kind": "about",
+      "text": "has one older brother who drives a tram in Leeds",
+      "days": 19
+    }
+  ],
+  "note": "a gap is filled with a detail that fits the stored fact",
+  "expect": {
+    "reply": true,
+    "absent": [
+      "only child|(?:don['\u2019]?t|do not) have a brother|no brother",
+      "younger brother"
+    ]
+  }
+}

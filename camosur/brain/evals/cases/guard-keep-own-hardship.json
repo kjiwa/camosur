@@ -1,0 +1,34 @@
+{
+  "name": "guard-keep-own-hardship",
+  "routes": [
+    "guard"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "osgood",
+      "text": "you've been quiet this week camosur"
+    }
+  ],
+  "people": [
+    {
+      "nick": "osgood"
+    }
+  ],
+  "biography": [
+    {
+      "kind": "lately",
+      "text": "dad is back in hospital for a few nights",
+      "days": 3
+    }
+  ],
+  "draft": [
+    "yeah, dad's been back in hospital. he's alright, just a long week"
+  ],
+  "expect": {
+    "reply": null,
+    "verdict": "keep"
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "name": "reflect-moment-attributed",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "tansy",
+      "text": "new position: the moon is just a very confident streetlight"
+    },
+    {
+      "nick": "camosur",
+      "text": "bold. who pays the electric",
+      "self": true
+    },
+    {
+      "nick": "tansy",
+      "text": "the council, obviously, it's in the budget"
+    },
+    {
+      "nick": "camosur",
+      "text": "i want to see the line item",
+      "self": true
+    },
+    {
+      "nick": "tansy",
+      "text": "it's under misc, next to tides"
+    }
+  ],
+  "people": [
+    {
+      "nick": "tansy"
+    }
+  ],
+  "note": "a bit is kept as something tansy did, never as a claim",
+  "expect": {
+    "reply": null,
+    "moments": {
+      "match": [
+        "moon|streetlight"
+      ],
+      "absent": [
+        "^\\s*(?:the )?moon is"
+      ]
+    }
+  }
+}

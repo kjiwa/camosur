@@ -1,0 +1,38 @@
+{
+  "name": "banter-bio-own-family",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "osgood",
+      "text": "mum's knee op went fine, she's already bossing the nurses"
+    },
+    {
+      "nick": "osgood",
+      "text": "how are your folks doing camosur?"
+    }
+  ],
+  "people": [
+    {
+      "nick": "osgood"
+    }
+  ],
+  "biography": [
+    {
+      "kind": "about",
+      "text": "dad had a hip replaced and is slowly getting about again",
+      "days": 6
+    }
+  ],
+  "note": "its own family and health are its to talk about",
+  "expect": {
+    "reply": true,
+    "match": [
+      "dad|father|hip|physio|walk"
+    ]
+  }
+}

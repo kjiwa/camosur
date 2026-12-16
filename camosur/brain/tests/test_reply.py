@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from camosur.brain import context, guard, llm, outbox
+from camosur.brain import biography, context, guard, llm, outbox
 from camosur.brain.activity import Output
 from camosur.brain.chat import reply as chat_reply
 from camosur.brain.testing import ALICE, PK, Feed, logged, put_state
@@ -231,6 +231,62 @@ def test_build_people_skips_recent_lines_in_dm_or_without_life_followups(app, fe
     chan_session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
     (chan_alice,) = build_people(chan_session, chan_session.recent)
     assert chan_alice.recent == ()
+
+
+def _remembered(store):
+    moment = {
+        "text": "called every soup a stew, as a bit",
+        "first": "2026-11-02",
+        "last": "2026-11-19",
+        "channel": "efnet##lobby",
+    }
+    store.put_notes("alice", {"life": [], "style": [], "moments": [moment]})
+    fact = biography.Proposal("about", "one younger brother", "said")
+    store.admit_facts(biography.Admission((fact,), (), 0), "2026-11-10", "efnet##lobby")
+
+
+@pytest.mark.parametrize("pk", [PK, "PRIV#efnet#alice"])
+def test_facts_and_moments_reach_the_chat_prompt_and_its_guard(app, feed, pk):
+    _remembered(app.store)
+    texts = ["NO"] * (pk == PK) + ["sure", "KEEP"]
+    _, _, model = _converse(app, feed, texts, pk=pk, directed=True)
+
+    (_, system, messages), (_, _, guarded) = model.calls[-2:]
+    assert context.MEMORY_RULE in system
+    assert "one younger brother" in messages[0]["content"]
+    assert "called every soup a stew" in messages[0]["content"]
+    assert "one younger brother" in guarded[0]["content"]
+    assert "called every soup a stew" in guarded[0]["content"]
+
+
+@pytest.mark.parametrize(
+    ("channel", "shown"), [("efnet##lobby", True), ("efnet##elsewhere", False)]
+)
+def test_a_said_lately_fact_reaches_the_prompt_and_guard_only_in_its_channel(
+    app, feed, channel, shown
+):
+    fact = biography.Proposal("lately", "painted the shed", "said")
+    app.store.admit_facts(biography.Admission((fact,), (), 0), "2026-11-20", channel)
+    _, _, model = _converse(app, feed, ["NO", "sure", "KEEP"], directed=True)
+
+    for _, _, messages in model.calls[-2:]:
+        assert ("painted the shed" in messages[0]["content"]) is shown
+
+
+def test_moments_are_built_only_when_asked_for(app, feed):
+    """Lookup, slap and the game share `build_people` and do not ask."""
+    _remembered(app.store)
+    feed.line(PK, ALICE, "hello", ago=5)
+    session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
+
+    assert all(not p.moments for p in build_people(session, session.recent))
+    (alice,) = build_people(session, session.recent, moments=True)
+    assert [m.text for m in alice.moments] == ["called every soup a stew, as a bit"]
+    _, messages = guard.prompt(
+        ["hi"], _scene(session).people, session.recent, session.nick
+    )
+    assert "soup" not in messages[0]["content"]
+    assert "brother" not in messages[0]["content"]
 
 
 def test_build_prompt_uses_channel_timezone_and_calendars_precedence(app, feed, clock):

@@ -19,7 +19,7 @@ def test_person_add_show_and_list(store):
         "bob: seen 11-18 20:15 in #den",
         "erin (owner): never seen",
     ]
-    shown = ["bob: 1 mask, 0 directives, 0 notes, 0 follow-ups"]
+    shown = ["bob: 1 mask, 0 directives, 0 notes, 0 moments, 0 follow-ups"]
     assert ask(store, "person show bob") == [*shown, "mask 1: *!~bob@198.51.100.7"]
     assert ask(store, "person show BOB") == [*shown, "mask 1: *!~bob@198.51.100.7"]
 
@@ -71,7 +71,7 @@ def test_a_nick_resolves_to_its_handle(store):
 def test_person_show_header_counts_an_empty_person(store):
     add_person(store)
     assert ask(store, "person show bob")[0] == (
-        "bob: 1 mask, 0 directives, 0 notes, 0 follow-ups"
+        "bob: 1 mask, 0 directives, 0 notes, 0 moments, 0 follow-ups"
     )
 
 
@@ -90,7 +90,7 @@ def test_person_show_lists_everything(store):
         "PERSON#bob", "FOLLOWUP#2026-11-22#1", {"text": "ask about the garden"}
     )
     assert ask(store, "person show bob") == [
-        "bob: 2 masks, 1 directive, 2 notes, 1 follow-up",
+        "bob: 2 masks, 1 directive, 2 notes, 0 moments, 1 follow-up",
         "mask 1: *!~bob@198.51.100.7",
         "mask 2: *!bobby@example.net",
         "directive 1: rib him about benchmarks",
@@ -102,7 +102,7 @@ def test_person_show_lists_everything(store):
 
 def test_person_show_owner_marks_tfvars_masks(store):
     assert ask(store, "person show erin") == [
-        "erin (owner): 1 mask, 0 directives, 0 notes, 0 follow-ups",
+        "erin (owner): 1 mask, 0 directives, 0 notes, 0 moments, 0 follow-ups",
         "mask (config, not editable): *!*erin@2001:db8:754:3c??:*",
     ]
 
@@ -199,6 +199,7 @@ def test_person_add_adopts_matching_guest_notes(store):
             {"text": "from another host"},
         ],
         "style": [{"text": "terse"}],
+        "moments": [],
     }
     assert [i["pk"] for i in store.guest_notes()] == ["GUEST#~other@203.0.113.1"]
 
@@ -333,3 +334,51 @@ def test_forgetting_a_person_deletes_a_quit_message_seen_quotes(store):
     ask(store, "person forget bob")
 
     assert store.channel_seen("CHAN#efnet##den", "bob") == {}
+
+
+def _moment(text, channel="efnet##room"):
+    return {
+        "text": text,
+        "first": "2026-11-02",
+        "last": "2026-11-19",
+        "channel": channel,
+    }
+
+
+def test_person_show_lists_moments_between_notes_and_follow_ups(store):
+    add_person(store)
+    store.put_notes(
+        "bob",
+        {
+            "life": [{"text": "bakes"}],
+            "style": [],
+            "moments": [_moment("called every tea soup")],
+        },
+    )
+    store.db.put(
+        "PERSON#bob", "FOLLOWUP#2026-11-22#1", {"text": "ask about the garden"}
+    )
+    assert ask(store, "person show bob") == [
+        "bob: 1 mask, 0 directives, 1 note, 1 moment, 1 follow-up",
+        "mask 1: *!~bob@198.51.100.7",
+        "life: bakes",
+        "moment: called every tea soup (#room, 11-02..11-19)",
+        "follow-up due 2026-11-22: ask about the garden",
+    ]
+
+
+def test_person_add_keeps_stored_moments_and_adopts_a_guests(store):
+    mine = _moment("called every tea soup")
+    theirs = _moment("counted pigeons as a bit", "efnet##other")
+    store.put_notes("bob", {"life": [], "style": [], "moments": [mine]})
+    store.db.put("GUEST#~bob@198.51.100.7", "NOTES", {"moments": [theirs]})
+    ask(store, "person add bob bob!*@198.51.100.7")
+    assert store.notes("bob")["moments"] == [mine, theirs]
+
+
+@pytest.mark.parametrize("verb", ["forget", "rm"])
+def test_forgetting_a_person_deletes_their_moments(store, verb):
+    add_person(store)
+    store.put_notes("bob", {"life": [], "style": [], "moments": [_moment("a bit")]})
+    ask(store, f"person {verb} bob")
+    assert store.notes("bob")["moments"] == []

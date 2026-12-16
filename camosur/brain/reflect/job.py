@@ -1,20 +1,29 @@
-"""Nightly reflection: per-person stats, style notes, life notes and follow-ups.
+"""Nightly reflection: per-person stats, style notes, life notes and follow-ups, and the
+persona's facts and shared moments.
 
-One model call per channel reads the day's lines and returns revised lists. Code,
-not the model, enforces what may be kept.
+One model call per channel reads the people's lines and returns revised notes; a second,
+when the persona spoke, reads the whole conversation for facts and moments. Code, not the
+model, enforces what may be kept.
 """
 
 from collections.abc import Callable
 
-from camosur.brain import activities, budget, guard, identity, llm
+from camosur.brain import activities, biography, budget, guard, identity, llm
 from camosur.brain.app import App
-from camosur.brain.lines import HUMAN_KINDS, is_chat_event, is_own, local_time
-from camosur.brain.reflect import LOG, write
-from camosur.brain.reflect.model import Night, Person, Revision, Speaker
-from camosur.brain.reflect.prompts import prompt
-from camosur.brain.reflect.revise import revise, said_by_nick
-from camosur.brain.reflect.sincerity import sincere_only
+from camosur.brain.lines import (
+    HUMAN_KINDS,
+    is_chat_event,
+    is_own,
+    local_time,
+    nicks_in,
+)
+from camosur.brain.reflect import LOG, lately, write
+from camosur.brain.reflect.model import Memory, Night, Person, Revision, Speaker
+from camosur.brain.reflect.prompts import memory_prompt, prompt
+from camosur.brain.reflect.revise import remember, revise, said_by_nick
+from camosur.brain.reflect.sincerity import sincere_facts, sincere_only
 from camosur.brain.transport import display_name as nick_of
+from camosur.brain.transport import fold as casefold
 from camosur.brain.turn.session import open_session
 from camosur.shared.events import SAY
 from camosur.shared.keys import PRIV_PREFIX, iso, split_pk
@@ -36,6 +45,7 @@ def reflect(app: App) -> None:
         except Exception as error:  # noqa: BLE001 - one pk must not stop the others
             LOG.error("reflect pk=%s error=%s", pk, type(error).__name__)
             failures.append(error)
+    lately.imagine(app)
     app.store.purge_expired()
     if failures:
         raise failures[0]
@@ -56,38 +66,67 @@ def reflect_pk(app: App, pk: str) -> None:
         log(pk, len(fresh), "skipped=offline")
         return
     chat = chat_lines(app, pk, fresh)
-    network = split_pk(pk)[0]
-    active = app.store.active_nick(network)
-    extra = (active,) if active else ()
-    lines = [
-        e
-        for e in chat
-        if "!" in e.get("source", "")
-        and not is_own(e, app.config, network, extra_nicks=extra)
-    ]
-    if not lines:
+    lines, own = by_author(app, pk, chat)
+    if not lines and not own:
         mark_reflected(app, pk, fresh)
         log(pk, len(fresh), "people=0")
         return
-    night = open_night(app, pk, lines, chat)
-    result = ask(night)
-    if result is None:
-        log(pk, len(fresh), "skipped=budget")
-        return
-    revision = revise(result.text, night.people, night.today, said_by_nick(lines))
-    if revision is None:
-        log(pk, len(fresh), "parse=error")
-        return
-    revision = check_sincerity(night, revision, guard_ask(night))
+    night = open_night(app, pk, lines, chat, own)
+    revision = Revision({}, 0)
+    if night.lines:
+        result = ask(night)
+        if result is None:
+            log(pk, len(fresh), "skipped=budget")
+            return
+        revision = revise(
+            result.text, night.people, night.today, said_by_nick(night.lines)
+        )
+        if revision is None:
+            log(pk, len(fresh), "parse=error")
+            return
+        revision = sincere_only(
+            revision, night.people, night.lines, night.nick, guard_ask(night)
+        )
+    memory = recall(night) if night.own else None
     heard = len(night.speakers)
     with app.store.transaction():
         night.speakers = write.untouched(night)
         summaries = write.write_stats(night)
-        write.write_notes(night, revision, summaries)
+        write.write_notes(night, revision, memory or Memory(), summaries)
+        facts = write.write_facts(night, memory) if memory else None
         mark_reflected(app, pk, fresh)
     if heard > len(night.speakers):
         log(pk, len(fresh), f"changed={heard - len(night.speakers)}")
     log(pk, len(fresh), counts(night, revision))
+    if facts:
+        log(pk, len(fresh), facts)
+
+
+def from_chat(event: dict) -> bool:
+    """Whether no activity wrote the line: only such an own line can become a fact."""
+    return not event.get("activity")
+
+
+def by_author(app: App, pk: str, chat: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The people's lines, and the persona's own lines that no activity wrote."""
+    network = split_pk(pk)[0]
+    active = app.store.active_nick(network)
+    extra = (active,) if active else ()
+    lines: list[dict] = []
+    own: list[dict] = []
+    for event in chat:
+        if not is_own(event, app.config, network, extra_nicks=extra):
+            if "!" in event.get("source", ""):
+                lines.append(event)
+        elif from_chat(event) and not pk.startswith(PRIV_PREFIX):
+            own.append({**event, "self": True})
+    return lines, own
+
+
+def _room_nicks(night: Night) -> set[str]:
+    own = {casefold(n) for n in night.nicks}
+    present = {*nicks_in(night.lines), *night.app.store.members(night.pk)}
+    return {n for n in present if casefold(n) not in own}
 
 
 def log(pk: str, events: int, detail: str) -> None:
@@ -156,7 +195,11 @@ def chat_lines(app: App, pk: str, events: list[dict]) -> list[dict]:
 
 
 def open_night(
-    app: App, pk: str, lines: list[dict], chat: list[dict] | None = None
+    app: App,
+    pk: str,
+    lines: list[dict],
+    chat: list[dict] | None = None,
+    own: list[dict] | None = None,
 ) -> Night:
     network = split_pk(pk)[0]
     masks, seens = identity.known_people(app, network)
@@ -172,6 +215,8 @@ def open_night(
         list(lines if chat is None else chat),
         room_note=room_note,
         active_nick=app.store.active_nick(network),
+        own=own or [],
+        facts=app.store.facts(),
     )
     night.speakers = [
         _speaker(night, who, nick) for who, nick in _latest_nicks(night).values()
@@ -194,12 +239,14 @@ def _speaker(night: Night, who: identity.Identity, nick: str) -> Speaker:
     own_followups = write.channel_followups(night, who.handle)
     own_life = [n for n in notes["life"] if n.get("channel") == night.channel]
     own_style = [n for n in write.own_style(notes) if n.get("channel") == night.channel]
+    own_moments = [m for m in notes["moments"] if m.get("channel") == night.channel]
     person = Person(
         nick=nick,
         confidence=who.confidence,
         style=[n["text"] for n in own_style],
         life=[n["text"] for n in own_life] if certain else [],
         followups=[f["text"] for f in own_followups] if certain else [],
+        moments=tuple(m["text"] for m in own_moments) if certain else (),
     )
     return Speaker(who.handle, person, notes, own_followups if certain else [])
 
@@ -214,8 +261,51 @@ def ask(night: Night) -> llm.Reply | None:
         max_events=app.config.reflection.max_events,
         room_note=night.room_note,
     )
+    return _call(night, system, messages)
+
+
+def _call(night: Night, system: str, messages: list[dict]) -> llm.Reply | None:
+    app = night.app
     meter = budget.Meter(app.store, night.local, app.config.budget, app.spend_today)
     return budget.call(meter, app.config.routes[ROUTE], system, messages, TEMPERATURE)
+
+
+def recall(night: Night) -> Memory | None:
+    """The night's facts and moments. A failure is logged and fails nothing else."""
+    system, messages = memory_prompt(
+        night.people,
+        night.conversation,
+        night.today.isoformat(),
+        night.nick,
+        _told(night),
+        night.app.config.reflection.max_events,
+    )
+    try:
+        result = _call(night, system, messages)
+    except Exception as error:  # noqa: BLE001 - the night's notes stand without it
+        LOG.error("reflect pk=%s memory error=%s", night.pk, type(error).__name__)
+        return None
+    if result is None:
+        LOG.info("reflect pk=%s memory skipped=budget", night.pk)
+        return None
+    memory = remember(
+        result.text,
+        night.people,
+        said_by_nick(night.lines),
+        [e["text"] for e in night.own],
+        _room_nicks(night),
+    )
+    if memory is None:
+        LOG.info("reflect pk=%s memory parse=error", night.pk)
+        return None
+    return sincere_facts(
+        memory, _told(night), night.conversation, night.nick, guard_ask(night)
+    )
+
+
+def _told(night: Night) -> list[biography.Fact]:
+    about, lately = biography.usable(night.facts, night.today.isoformat())
+    return [*about, *lately]
 
 
 def guard_ask(night: Night) -> Callable[[str, list[dict]], llm.Reply | None]:
@@ -227,17 +317,3 @@ def guard_ask(night: Night) -> Callable[[str, list[dict]], llm.Reply | None]:
         )
 
     return ask_guard
-
-
-def check_sincerity(
-    night: Night,
-    revision: Revision,
-    ask: Callable[[str, list[dict]], llm.Reply | None],
-) -> Revision:
-    return sincere_only(
-        revision,
-        night.people,
-        night.lines,
-        night.nick,
-        ask,
-    )

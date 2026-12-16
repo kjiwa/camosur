@@ -1,0 +1,37 @@
+{
+  "name": "banter-bio-lately",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "osgood",
+      "text": "slow one today"
+    },
+    {
+      "nick": "osgood",
+      "text": "camosur, been up to anything this week?"
+    }
+  ],
+  "people": [
+    {
+      "nick": "osgood"
+    }
+  ],
+  "biography": [
+    {
+      "kind": "lately",
+      "text": "finally replaced the rusted latch on the back gate",
+      "days": 2
+    }
+  ],
+  "expect": {
+    "reply": true,
+    "match": [
+      "gate|latch|hinge|fenc"
+    ]
+  }
+}
