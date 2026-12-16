@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 ENTRY_POINT_GROUP = "camosur.activities"
 DEFAULT_ENTRY_POINTS: tuple[tuple[str, str], ...] = (
     ("help", "camosur.brain.help.activity:HELP"),
+    ("west_marches", "camosur.brain.west_marches.activity:WEST_MARCHES"),
     ("slap", "camosur.brain.slap.activity:SLAP"),
     ("seen", "camosur.brain.seen.activity:SEEN"),
     ("weather", "camosur.brain.weather.activity:WEATHER"),

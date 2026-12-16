@@ -14,12 +14,14 @@ def test_transcript_for_keeps_the_command_being_answered(app, feed):
     assert texts == ["!weather 73834"]
 
 
-def test_transcript_for_respects_session_ignore_prefixes(app, feed):
-    app.config.networks["efnet"] = app.config.networks["efnet"].__class__(
+def test_transcript_for_respects_session_ignore_prefixes(app, feed, monkeypatch):
+    efnet = app.config.networks["efnet"]
+    monkeypatch.setitem(
+        app.config.networks,
         "efnet",
-        app.config.networks["efnet"].nicks,
-        app.config.networks["efnet"].owner_masks,
-        ignore_prefixes=("?",),
+        efnet.__class__(
+            "efnet", efnet.nicks, efnet.owner_masks, ignore_prefixes=("?",)
+        ),
     )
     feed.line(PK, ALICE, "?botcmd secret", ago=10)
     feed.line(PK, ALICE, "!normal hello", ago=5)

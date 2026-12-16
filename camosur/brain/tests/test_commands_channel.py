@@ -8,8 +8,8 @@ def test_channel_list_join_part_and_chattiness(store):
     ]
     store.put_channel("efnet", "#quiet", {"joined": False, "chattiness": 1})
     assert ask(store, "channel list") == [
-        "#Den: joined, chattiness 3 normal",
-        "#quiet: parted, chattiness 1 shy",
+        "#Den: joined, chattiness 3 normal, no campaign",
+        "#quiet: parted, chattiness 1 shy, no campaign",
     ]
     assert ask(store, "channel set #den 4") == [
         (
@@ -80,8 +80,8 @@ def test_multi_network_channel_commands_and_ambiguity(store):
         "joining tilde/#bots; the relay follows within a minute"
     ]
     assert ask(store, "channel list", config=multi) == [
-        "efnet/#bots: joined, chattiness 3 normal",
-        "tilde/#bots: joined, chattiness 3 normal",
+        "efnet/#bots: joined, chattiness 3 normal, no campaign",
+        "tilde/#bots: joined, chattiness 3 normal, no campaign",
     ]
     assert ask(store, "channel part tilde/#bots", config=multi) == [
         "leaving tilde/#bots; the relay follows within a minute"
@@ -98,14 +98,14 @@ def test_channel_list_marks_a_network_that_is_not_configured(store):
     store.put_channel("efnet", "#bots", {"joined": True})
     store.put_channel("tilde", "#bots", {"joined": True})
     assert ask(store, "channel list") == [
-        "efnet/#bots: joined, chattiness 3 normal",
-        "tilde/#bots: network not configured, chattiness 3 normal",
+        "efnet/#bots: joined, chattiness 3 normal, no campaign",
+        "tilde/#bots: network not configured, chattiness 3 normal, no campaign",
     ]
     store.put_channel("tilde", "#bots", {"joined": False})
     store.put_channel("efnet", "#bots", {"joined": False})
     store.db.delete("CHAN#efnet##bots", "META")
     assert ask(store, "channel list") == [
-        "tilde/#bots: parted, network not configured, chattiness 3 normal"
+        "tilde/#bots: parted, network not configured, chattiness 3 normal, no campaign"
     ]
 
 
@@ -127,13 +127,13 @@ def test_channel_calendars_and_timezone_commands(store):
         "#Den calendars: CA, GB (channel)"
     ]
     assert ask(store, "channel list", config=cfg) == [
-        "#Den: joined, chattiness 3 normal, calendars CA,GB"
+        "#Den: joined, chattiness 3 normal, calendars CA,GB, no campaign"
     ]
     assert ask(store, "channel calendars #den none", config=cfg) == [
         "#Den calendars: none (channel)"
     ]
     assert ask(store, "channel list", config=cfg) == [
-        "#Den: joined, chattiness 3 normal, calendars none"
+        "#Den: joined, chattiness 3 normal, calendars none, no campaign"
     ]
     assert ask(store, "channel calendars #den default", config=cfg) == [
         "#Den calendars: US (reset to default)"
@@ -149,13 +149,13 @@ def test_channel_calendars_and_timezone_commands(store):
         "#Den timezone: Europe/London (channel)"
     ]
     assert ask(store, "channel list", config=cfg) == [
-        "#Den: joined, chattiness 3 normal, timezone Europe/London"
+        "#Den: joined, chattiness 3 normal, timezone Europe/London, no campaign"
     ]
     assert ask(store, "channel timezone #den default", config=cfg) == [
         "#Den timezone: America/Los_Angeles (reset to default)"
     ]
     assert ask(store, "channel list", config=cfg) == [
-        "#Den: joined, chattiness 3 normal"
+        "#Den: joined, chattiness 3 normal, no campaign"
     ]
     assert ask(store, "channel timezone #den Mars/Olympus", config=cfg)[0].startswith(
         'unknown timezone "Mars/Olympus"'
@@ -214,10 +214,12 @@ def test_a_channel_name_with_two_hashes_and_a_pipe_works_in_every_command(store)
     assert ask(store, "channel set ##ada\\ shy")[0].startswith(
         "##Ada| chattiness 1 shy"
     )
-    assert ask(store, "channel list") == ["##Ada|: joined, chattiness 1 shy, pinned"]
+    assert ask(store, "channel list") == [
+        "##Ada|: joined, chattiness 1 shy, pinned, no campaign"
+    ]
     store.db.put("NET#efnet", "WAITING", {"channels": ["##ada|"]})
     assert ask(store, "channel list") == [
-        "##Ada|: waiting for its owner, chattiness 1 shy, pinned"
+        "##Ada|: waiting for its owner, chattiness 1 shy, pinned, no campaign"
     ]
     assert ask(store, "channel part ##ADA|") == [
         "leaving ##Ada|; the relay follows within a minute"
