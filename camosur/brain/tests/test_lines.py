@@ -1,6 +1,12 @@
 import pytest
 
-from camosur.brain.lines import Audience, answers_room_question, audience, seen_nicks
+from camosur.brain.lines import (
+    Audience,
+    answers_room_question,
+    audience,
+    seen_nicks,
+    spoken_from,
+)
 from camosur.brain.rhythm import Rhythm
 from camosur.shared.keys import event_sk
 
@@ -26,8 +32,56 @@ def line(who, text, ago, seq=1, own=False):
     return {**event, "self": True} if own else event
 
 
-def audience_of(event, recent=()):
-    return audience(event, [*recent, event], NICKS, RHYTHM)
+def never(nick, before_sk):
+    return False
+
+
+def audience_of(event, recent=(), has_spoken=never):
+    return audience(event, [*recent, event], NICKS, RHYTHM, has_spoken)
+
+
+def joined(who, ago, seq):
+    return {**line(who, "", ago, seq), "kind": "JOIN"}
+
+
+def test_a_mention_of_nicks_that_only_joined_stays_with_the_speakers_partner():
+    recent = [
+        joined("eve", 300, 1),
+        joined("zed", 290, 2),
+        line("ada", "camosur: how was the day", 120, 3),
+        line("camosur", "long", 100, 4, own=True),
+    ]
+    mention = line("ada", "eve and zed are bots, so it is just us", 60, 5)
+
+    assert audience_of(mention, recent) == SELF
+    assert audience_of(line("ada", "so say more", 30, 6), [*recent, mention]) == SELF
+
+
+@pytest.mark.parametrize("text", ["eve: you up", "eve, you up"])
+def test_a_nick_prefix_addresses_a_nick_that_only_joined(text):
+    assert audience_of(line("ada", text, 5, 2), [joined("eve", 300, 1)]) == other("eve")
+
+
+def test_a_bare_mention_of_a_regular_silent_since_before_the_window_is_for_them():
+    event = line("ada", "what are you up to today eve?", 5, 2)
+
+    got = audience_of(event, [joined("eve", 300, 1)], lambda nick, sk: nick == "eve")
+
+    assert got == other("eve")
+
+
+def test_a_nick_that_first_speaks_after_the_line_is_not_addressed_by_it():
+    spoken = spoken_from(lambda: {"eve!~eve@example.invalid": event_sk(NOW - 1, 9)})
+    event = line("ada", "eve is a bot", 5, 2)
+
+    assert audience_of(event, [joined("eve", 300, 1)], spoken) == ROOM
+
+
+def test_spoken_from_folds_case_and_takes_the_earliest_line_of_a_nick():
+    spoken = spoken_from(lambda: {"Eve!a@one": "EV#3", "eve!b@two": "EV#1"})
+
+    assert spoken("EVE", "EV#2")
+    assert not spoken("eve", "EV#1")
 
 
 def test_seen_nicks_lists_the_speakers_in_the_window():
@@ -332,6 +386,7 @@ def test_effective_nicks_and_is_own_with_runtime_fallback():
             [line("alice", "Guest123: hi", 5)],
             effective_nicks(NICKS, "Guest123"),
             RHYTHM,
+            never,
         )
         == SELF
     )
@@ -380,7 +435,7 @@ def room_question(ago, seq=1):
 
 
 def answers(event, recent):
-    return answers_room_question(event, [*recent, event], NICKS)
+    return answers_room_question(event, [*recent, event], NICKS, never)
 
 
 def test_a_prompt_answer_to_camosurs_room_question_is_for_camosur():
@@ -490,3 +545,19 @@ def test_an_opener_addressed_to_an_absent_nick_is_not_open_to_the_room():
 
     assert audience_of(event, recent) == ROOM
     assert not answers(event, recent)
+
+
+def test_a_nick_prefix_addresses_even_after_a_bare_mention_of_the_same_nick():
+    event = line("ada", "i thought eve had left. eve: you there?", 5, 2)
+
+    assert audience_of(event, [joined("eve", 300, 1)]) == other("eve")
+
+
+def test_a_bare_mention_of_a_speaker_under_their_new_nick_is_for_them():
+    renamed = {**line("bo", "", 40, 2), "kind": "NICK", "new_nick": "bo_"}
+    seen = {**line("bo_", "", 30, 3), "kind": "JOIN"}
+    recent = [line("bo", "long day", 60, 1), renamed, seen]
+
+    assert audience_of(line("ada", "what do you reckon bo_?", 5, 4), recent) == other(
+        "bo_"
+    )

@@ -44,7 +44,7 @@ def observe(session: Session, events: list[dict]) -> list[Heard]:
     return heard
 
 
-def _clean_snippet(raw: str) -> str:
+def seen_snippet(raw: str) -> str:
     cleaned = "".join(ch for ch in raw if ch >= " " and ch != "\x7f")
     return " ".join(cleaned.split())[:MAX_SEEN_TEXT].strip()
 
@@ -75,7 +75,7 @@ def _with_text(rec: dict, snippet: str) -> dict:
 
 def _record_line(session: Session, event: dict, src: str, at: int) -> None:
     rec = {"nick": src, "kind": event["kind"], "seen_at": at}
-    rec["text"] = _clean_snippet(event.get("text", ""))
+    rec["text"] = seen_snippet(event.get("text", ""))
     _put_seen_here(session, src, rec)
 
 
@@ -85,13 +85,13 @@ def _record_join(session: Session, event: dict, src: str, at: int) -> None:
 
 def _record_leave(session: Session, event: dict, src: str, at: int) -> None:
     rec = {"nick": src, "kind": event["kind"].lower(), "seen_at": at}
-    _put_seen_here(session, src, _with_text(rec, _clean_snippet(event.get("text", ""))))
+    _put_seen_here(session, src, _with_text(rec, seen_snippet(event.get("text", ""))))
 
 
 def _record_kick(session: Session, event: dict, src: str, at: int) -> None:
     """The kicker's record, and the victim's unless camosur is the victim."""
     victim = event.get("target", "")
-    snippet = _clean_snippet(event.get("text", ""))
+    snippet = seen_snippet(event.get("text", ""))
     rec = {"nick": src, "kind": "kick", "seen_at": at, "target": victim}
     _put_seen_here(session, src, _with_text(rec, snippet))
     own = {casefold(n) for n in session.nicks}

@@ -18,7 +18,7 @@ def line(source, text, at=0):
 
 
 def day(events, nicks=NICKS):
-    return stats.day(events, HANDLES.get, nicks)
+    return stats.day(events, HANDLES.get, nicks, lambda nick, sk: True)
 
 
 def test_lines_and_addressing_others():
@@ -67,7 +67,9 @@ def test_bot_mentions_count_and_audience_decides_answers():
         line("alice!u@h", "bob: still there?", 3000),
         line("bob!u@h", "yep", 3005),
     ]
-    got = stats.day(events, HANDLES.get, NICKS, bot_nicks=("camosur",))
+    got = stats.day(
+        events, HANDLES.get, NICKS, lambda nick, sk: True, bot_nicks=("camosur",)
+    )
 
     assert got["bob"]["mentions"] == 3
     assert got["bob"]["answered_mentions"] == 2
@@ -80,7 +82,9 @@ def test_bot_line_breaks_longest_run():
         {**line("camosur!~c@h", "hi", 2), "self": True},
         line("alice!u@h", "three", 3),
     ]
-    got = stats.day(events, HANDLES.get, NICKS, bot_nicks=("camosur",))
+    got = stats.day(
+        events, HANDLES.get, NICKS, lambda nick, sk: True, bot_nicks=("camosur",)
+    )
     assert got["alice"]["longest_run"] == 2
 
 

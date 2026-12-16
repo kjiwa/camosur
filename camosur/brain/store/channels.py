@@ -25,6 +25,15 @@ RECENT_EVENTS = 50
 
 
 class Channels(Base):
+    def conversation_events(self) -> list[dict]:
+        return self.db.conversation_events()
+
+    def delete_channel_seen(self, pk: str, nick: str) -> None:
+        self.db.delete(pk, channel_seen_sk(casefold(nick)))
+
+    def first_lines(self, pk: str) -> dict[str, str]:
+        return self.db.first_lines(pk)
+
     def recent_events(
         self, pk: str, since_iso: str, limit: int = RECENT_EVENTS
     ) -> list[dict]:

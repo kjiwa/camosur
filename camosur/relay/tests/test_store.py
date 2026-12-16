@@ -34,12 +34,35 @@ def test_iso_sorts_as_time():
     assert iso(1_800_000_000.5) < iso(1_800_000_001.0)
 
 
-def test_put_event_key_order_and_ttl(store, db, clock):
+def test_put_event_key_order(store, db, clock):
     store.put_event("CHAN#a", clock.now, 2, {"kind": "say", "text": "second"})
     store.put_event("CHAN#a", clock.now, 1, {"kind": "say", "text": "first"})
     items = db.prefixed("CHAN#a", "EV#")
     assert [i["text"] for i in items] == ["first", "second"]
-    assert int(items[0]["expires"]) == int(clock.now) + 30 * 86400
+
+
+@pytest.mark.parametrize("kind", ["say", "act"])
+def test_a_line_said_in_a_channel_is_kept(store, db, clock, kind):
+    store.put_event("CHAN#a", clock.now, 1, {"kind": kind, "text": "hi"})
+    assert db.purge_expired(clock.now + 60 * 86400) == 0
+
+
+@pytest.mark.parametrize(
+    "pk, kind",
+    [
+        ("CHAN#a", "JOIN"),
+        ("CHAN#a", "PART"),
+        ("CHAN#a", "QUIT"),
+        ("CHAN#a", "NICK"),
+        ("CHAN#a", "notice"),
+        ("PRIV#a", "say"),
+        ("PRIV#a", "act"),
+    ],
+)
+def test_every_other_event_expires_after_30_days(store, db, clock, pk, kind):
+    store.put_event(pk, clock.now, 1, {"kind": kind})
+    [item] = db.prefixed(pk, "EV#")
+    assert int(item["expires"]) == int(clock.now) + 30 * 86400
 
 
 def test_put_members_round_trip(store, db):

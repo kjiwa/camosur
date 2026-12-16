@@ -6,6 +6,7 @@ from camosur.brain.lines import (
     ADJACENT_SELF_WINDOW,
     OTHER,
     SELF,
+    HasSpoken,
     audience,
     epoch_of,
     names,
@@ -29,6 +30,7 @@ def day(
     events: list[dict],
     resolve: Callable[[str], str | None],
     nicks: dict[str, str],
+    has_spoken: HasSpoken,
     bot_nicks: tuple[str, ...] = (),
     rhythm: Rhythm = PRIOR,
 ) -> dict[str, Counts]:
@@ -57,7 +59,9 @@ def day(
             if mentioned:
                 counts[handle]["mentions"] += 1
                 counts[handle]["answered_mentions"] += int(
-                    _answered(events, speakers, i, handle, bot_nicks, rhythm)
+                    _answered(
+                        events, speakers, i, handle, has_spoken, bot_nicks, rhythm
+                    )
                 )
     for handle, run in _longest_runs(run_keys).items():
         if handle in counts:
@@ -99,6 +103,7 @@ def _answered(
     speakers: list[str | None],
     index: int,
     handle: str,
+    has_spoken: HasSpoken,
     bot_nicks: tuple[str, ...],
     rhythm: Rhythm,
 ) -> bool:
@@ -113,7 +118,7 @@ def _answered(
             return False
         if speakers[j] != handle:
             continue
-        aud = audience(other, events[:j], bot_nicks, rhythm)
+        aud = audience(other, events[:j], bot_nicks, rhythm, has_spoken)
         if is_bot and aud.kind == SELF:
             return True
         if (

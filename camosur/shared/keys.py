@@ -3,6 +3,8 @@
 import re
 from datetime import UTC, datetime
 
+from camosur.shared.events import ACT, SAY
+
 EVENT_PREFIX = "EV#"
 EVENT_END = "EV$"  # the first sort key past every EV# key
 TURN_PREFIX = "TURN#"
@@ -85,6 +87,13 @@ def iso(epoch: float) -> str:
 
 def event_sk(epoch: float, seq: int) -> str:
     return f"{EVENT_PREFIX}{iso(epoch)}#{seq:06d}"
+
+
+def event_expiry(pk: str, kind: str, epoch: float) -> dict[str, int]:
+    """The `expires` field of an event: none for a line said in a channel, which is kept."""
+    if pk.startswith(CHAN_PREFIX) and kind in (SAY, ACT):
+        return {}
+    return {"expires": int(epoch) + EVENT_TTL_SECONDS}
 
 
 def ctcp_sk(epoch: float, seq: int) -> str:

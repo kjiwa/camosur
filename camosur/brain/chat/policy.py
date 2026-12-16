@@ -28,7 +28,6 @@ from camosur.brain.lines import (
     chat_events,
     is_own,
     last_self_sk,
-    seen_nicks,
     sk_of,
 )
 from camosur.brain.turn import signoff
@@ -168,7 +167,7 @@ def owed(session: Session, heard: list[Heard]) -> list[Heard]:
 def room_question(session: Session, newest: dict) -> bool:
     """Whether `newest` asks the room, judged against the nicks in the session."""
     recent = chat_events(session.recent, session.ignore_prefixes)
-    return asks_room(newest["text"], seen_nicks(recent))
+    return asks_room(newest, recent, session.has_spoken)
 
 
 def widened(session: Session) -> Session:
@@ -218,12 +217,16 @@ def _audience(session: Session, event: dict) -> Audience:
         chat_events(session.recent, session.ignore_prefixes),
         session.nicks,
         session.rhythm,
+        session.has_spoken,
     )
 
 
 def _answers_room_question(session: Session, event: dict) -> bool:
     return answers_room_question(
-        event, chat_events(session.recent, session.ignore_prefixes), session.nicks
+        event,
+        chat_events(session.recent, session.ignore_prefixes),
+        session.nicks,
+        session.has_spoken,
     )
 
 

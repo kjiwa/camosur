@@ -6,7 +6,8 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from camosur.shared.keys import EVENT_END, EVENT_PREFIX
+from camosur.shared.events import ACT, SAY
+from camosur.shared.keys import CHAN_PREFIX, EVENT_END, EVENT_PREFIX, PRIV_PREFIX
 
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS items (
@@ -173,6 +174,27 @@ class Db:
                 f"AND sk >= '{EVENT_PREFIX}' AND sk < '{EVENT_END}' "
                 "ORDER BY sk, pk LIMIT ?",
                 (sk, limit),
+            ).fetchall()
+        return [_item(row) for row in rows]
+
+    def first_lines(self, pk: str) -> dict[str, str]:
+        """Each source that said a line under `pk`, with the sk of its first one."""
+        with self.lock:
+            rows = self.conn.execute(
+                "SELECT json_extract(body, '$.source'), MIN(sk) FROM items "
+                "WHERE pk = ? AND sk >= ? AND sk < ? "
+                "AND json_extract(body, '$.kind') IN (?, ?) GROUP BY 1",
+                (pk, EVENT_PREFIX, EVENT_END, SAY, ACT),
+            ).fetchall()
+        return {source: sk for source, sk in rows if source}
+
+    def conversation_events(self) -> list[dict]:
+        """Every stored event of a channel or a private message."""
+        with self.lock:
+            rows = self.conn.execute(
+                "SELECT pk, sk, body FROM items WHERE sk >= ? AND sk < ? "
+                "AND (pk LIKE ? OR pk LIKE ?)",
+                (EVENT_PREFIX, EVENT_END, f"{CHAN_PREFIX}%", f"{PRIV_PREFIX}%"),
             ).fetchall()
         return [_item(row) for row in rows]
 

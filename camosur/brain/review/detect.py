@@ -5,7 +5,7 @@ from itertools import pairwise
 from typing import NamedTuple
 
 from camosur.brain.context import MAX_EVENTS
-from camosur.brain.lines import OTHER, SELF, audience, epoch_of, names
+from camosur.brain.lines import OTHER, SELF, HasSpoken, audience, epoch_of, names
 from camosur.brain.review.properties import (
     ANSWERED_OTHER,
     GUARD_DROP,
@@ -29,6 +29,7 @@ class Window(NamedTuple):
     turns: list[dict]
     nicks: tuple[str, ...]
     rhythm: Rhythm
+    has_spoken: HasSpoken
 
     @property
     def key(self) -> str:
@@ -78,7 +79,9 @@ def answered_other(window: Window) -> list[Hit]:
         anchor = next((e for e in window.events if e["sk"] == turn["anchor_sk"]), None)
         if anchor is None:
             continue
-        meant = audience(anchor, window.events, window.nicks, window.rhythm)
+        meant = audience(
+            anchor, window.events, window.nicks, window.rhythm, window.has_spoken
+        )
         if meant.kind == OTHER and any(
             not e.get("self") and casefold(nick_of(e["source"])) == casefold(meant.nick)
             for e in _between(window, anchor["sk"], reply["sk"])
@@ -91,7 +94,10 @@ def _landed(window: Window, low: dict, high: dict) -> bool:
     """True when a line between the two named camosur."""
     return any(
         not e.get("self")
-        and audience(e, window.events, window.nicks, window.rhythm).kind == SELF
+        and audience(
+            e, window.events, window.nicks, window.rhythm, window.has_spoken
+        ).kind
+        == SELF
         for e in _between(window, low["sk"], high["sk"])
     )
 
@@ -135,7 +141,9 @@ def talked_over(window: Window) -> list[Hit]:
         if (
             _mid_burst(window, before, line, after)
             and casefold(line.get("reply_to", "")) == _speaker(before)
-            and audience(before, window.events, window.nicks, window.rhythm).kind
+            and audience(
+                before, window.events, window.nicks, window.rhythm, window.has_spoken
+            ).kind
             != SELF
         ):
             hits.append(Hit(TALKED_OVER, line["sk"]))

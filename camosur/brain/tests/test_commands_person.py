@@ -150,7 +150,7 @@ def test_person_rm_deletes_everything_but_the_owner(store):
     assert store.person_items("bob") == []
     assert store.all_masks() == {"carol": ["*!~c@203.0.113.9"]}
     assert ask(store, "person rm erin") == [
-        'erin is the owner; "person forget erin" clears notes, follow-ups, stats and characters'
+        'erin is the owner; "person forget erin" clears notes, follow-ups, stats, characters and the lines they said'
     ]
 
 
@@ -227,3 +227,109 @@ def test_a_nick_shared_by_two_people_is_ambiguous(store):
     assert reply == [
         '"robby|" matches bob, carol; use a handle, "person list" shows them'
     ]
+
+
+def _said(store, pk, seq, source, text, **fields):
+    store.db.put(
+        pk,
+        f"EV#2026-11-20T10:00:00.000Z#{seq:06d}",
+        {"kind": "say", "source": source, "text": text, **fields},
+    )
+
+
+def _texts(store):
+    rows = store.db.conn.execute(
+        "SELECT json_extract(body, '$.text') FROM items WHERE sk >= 'EV#' AND sk < 'EV$'"
+    ).fetchall()
+    return {row[0] for row in rows}
+
+
+def _bob_has_talked(store):
+    add_person(store)
+    bob = "bob!~bob@198.51.100.7"
+    _said(store, "CHAN#efnet##den", 1, bob, "in the den")
+    _said(store, "CHAN#efnet##den", 2, bob, "waves", kind="act")
+    _said(store, "PRIV#efnet#bob", 3, bob, "in private")
+    _said(store, "CHAN#efnet##den", 4, "grace!g@203.0.113.9", "bob said in the den")
+    _said(store, "CHAN#othernet##den", 5, bob, "same mask elsewhere")
+    store.put_channel_seen("CHAN#efnet##den", "bob", {"nick": "bob", "text": "waves"})
+    store.put_channel_seen("CHAN#efnet##den", "grace", {"nick": "grace", "text": "hi"})
+
+
+@pytest.mark.parametrize("verb", ["forget", "rm"])
+def test_forgetting_a_person_deletes_the_lines_they_said(store, verb):
+    _bob_has_talked(store)
+
+    assert "deleted 3 lines they said" in ask(store, f"person {verb} bob")
+    assert _texts(store) == {"bob said in the den", "same mask elsewhere"}
+
+
+@pytest.mark.parametrize("verb", ["forget", "rm"])
+def test_forgetting_a_person_deletes_what_seen_quotes_of_them(store, verb):
+    _bob_has_talked(store)
+
+    ask(store, f"person {verb} bob")
+
+    assert store.channel_seen("CHAN#efnet##den", "bob") == {}
+    assert store.channel_seen("CHAN#efnet##den", "grace")["text"] == "hi"
+
+
+def test_forgetting_again_reports_no_lines(store):
+    _bob_has_talked(store)
+    ask(store, "person forget bob")
+
+    assert ask(store, "person forget bob") == [
+        "cleared notes, follow-ups, stats and characters for bob"
+    ]
+
+
+def test_forgetting_the_owner_deletes_their_lines(store):
+    _said(store, "CHAN#efnet##den", 1, "erin!erin@2001:db8:754:3c01::1", "mine")
+    _said(store, "CHAN#efnet##den", 2, "mallory!m@203.0.113.4", "not mine")
+
+    assert "deleted 1 line they said" in ask(store, "person forget erin")
+    assert _texts(store) == {"not mine"}
+
+
+def test_forgetting_the_owner_finds_their_lines_by_account(store):
+    store.update_auth("efnet", {"owner_accounts": ["erin_acct"]})
+    away = "erin!erin@198.51.100.99"
+    _said(store, "CHAN#efnet##den", 1, away, "logged in", account="erin_acct")
+    _said(store, "CHAN#efnet##den", 2, away, "logged out")
+
+    assert "deleted 1 line they said" in ask(store, "person forget erin")
+    assert _texts(store) == {"logged out"}
+
+
+def test_forgetting_a_person_keeps_the_lines_of_someone_a_broader_mask_matches(store):
+    add_person(store, "carol", "*!~carol@198.51.100.7")
+    add_person(store, "dan", "*!*@198.51.100.*")
+    _said(store, "CHAN#efnet##den", 1, "carol!~carol@198.51.100.7", "carol's")
+    _said(store, "CHAN#efnet##den", 2, "dan!~dan@198.51.100.8", "dan's")
+
+    assert "deleted 1 line they said" in ask(store, "person forget dan")
+    assert _texts(store) == {"carol's"}
+
+
+def test_forgetting_a_person_keeps_the_record_of_whoever_has_their_old_nick_now(store):
+    _bob_has_talked(store)
+    taken = {"nick": "bob", "kind": "say", "text": "a different bob"}
+    store.put_channel_seen("CHAN#efnet##den", "bob", taken)
+
+    ask(store, "person forget bob")
+
+    assert store.channel_seen("CHAN#efnet##den", "bob") == taken
+
+
+def test_forgetting_a_person_deletes_a_quit_message_seen_quotes(store):
+    _bob_has_talked(store)
+    _said(
+        store, "CHAN#efnet##den", 9, "bob!~bob@198.51.100.7", "off to bed", kind="QUIT"
+    )
+    store.put_channel_seen(
+        "CHAN#efnet##den", "bob", {"nick": "bob", "kind": "quit", "text": "off to bed"}
+    )
+
+    ask(store, "person forget bob")
+
+    assert store.channel_seen("CHAN#efnet##den", "bob") == {}
