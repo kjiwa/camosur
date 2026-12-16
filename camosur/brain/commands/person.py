@@ -21,8 +21,11 @@ from camosur.brain.commands.records import (
     mask_lines,
 )
 from camosur.brain.commands.registry import CommandError, Context, command
+from camosur.brain.config import Owner
 from camosur.brain.transport import fold as casefold
 from camosur.shared.keys import GUEST_PREFIX, MASK, PRIV_PREFIX, split_id, split_pk
+
+FORGOTTEN = "notes, follow-ups, stats, characters and the lines they said"
 
 
 def _note(note: dict) -> str:
@@ -140,14 +143,56 @@ def _adopt_guests(ctx: Context, found: str, new_mask: str) -> int:
 def rm(ctx: Context, found: str) -> list[str]:
     if found == owner(ctx):
         raise CommandError(
-            f'{found} is the owner; "person forget {found}" clears notes, follow-ups, stats and characters'
+            f'{found} is the owner; "person forget {found}" clears {FORGOTTEN}'
         )
     with ctx.store.transaction():
-        removed = _forget_all(ctx, found)
+        removed = [*_forget_lines(ctx, found), *_forget_all(ctx, found)]
         keys = [{"pk": i["pk"], "sk": i["sk"]} for i in ctx.store.person_items(found)]
         keys += [{"pk": MASK, "sk": i["sk"]} for i in mask_ids(ctx, found).values()]
         ctx.store.delete_items(keys)
     return [f"removed {found} and everything stored about them", *removed]
+
+
+def _forget_lines(ctx: Context, found: str) -> list[str]:
+    """Deletes what `found` said and what `!seen` quotes of it; needs their masks in place."""
+    lines = _lines_of(ctx, found)
+    ctx.store.delete_items(lines)
+    for line in lines:
+        ctx.store.delete_channel_seen(line["pk"], identity.nick_of(line["source"]))
+    return [f"deleted {_plural(len(lines), 'line')} they said"] if lines else []
+
+
+def _lines_of(ctx: Context, found: str) -> list[dict]:
+    """The stored lines whose source resolves to `found` as certain, on each line's network."""
+    masks = ctx.store.mask_items()
+    owners: dict[str, Owner] = {}
+
+    def is_theirs(line: dict) -> bool:
+        network = split_pk(line["pk"])[0]
+        if network not in owners:
+            owners[network] = identity.effective_owner(
+                ctx.config, ctx.store.runtime(), ctx.store.auth(network), network
+            )
+        here = [
+            m["mask"]
+            for m in masks
+            if m["handle"] == found
+            and m.get("network", ctx.config.default_network) == network
+        ]
+        who = identity.resolve(
+            line["source"],
+            owners[network],
+            {found: here},
+            {},
+            ctx.clock.timestamp(),
+            network,
+            account=line.get("account"),
+        )
+        return who == identity.Identity(found, identity.CERTAIN)
+
+    return [
+        line for line in ctx.store.said() if not line.get("self") and is_theirs(line)
+    ]
 
 
 def _forget_all(ctx: Context, found: str) -> list[str]:
@@ -162,10 +207,10 @@ def _forget_all(ctx: Context, found: str) -> list[str]:
     "person",
     "forget",
     "<handle>",
-    "clear notes, follow-ups, stats and characters",
+    f"clear {FORGOTTEN}",
     types=(handle,),
 )
 def forget(ctx: Context, found: str) -> list[str]:
     with ctx.store.transaction():
-        removed = _forget_all(ctx, found)
+        removed = [*_forget_lines(ctx, found), *_forget_all(ctx, found)]
     return [f"cleared notes, follow-ups, stats and characters for {found}", *removed]

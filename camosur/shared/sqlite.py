@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from camosur.shared.events import ACT, SAY
-from camosur.shared.keys import EVENT_END, EVENT_PREFIX
+from camosur.shared.keys import CHAN_PREFIX, EVENT_END, EVENT_PREFIX, PRIV_PREFIX
 
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS items (
@@ -187,6 +187,24 @@ class Db:
                 (pk, EVENT_PREFIX, EVENT_END, SAY, ACT),
             ).fetchall()
         return {source: sk for source, sk in rows if source}
+
+    def said(self) -> list[dict]:
+        """Every line said in a channel or a private message."""
+        with self.lock:
+            rows = self.conn.execute(
+                "SELECT pk, sk, body FROM items WHERE sk >= ? AND sk < ? "
+                "AND (pk LIKE ? OR pk LIKE ?) "
+                "AND json_extract(body, '$.kind') IN (?, ?)",
+                (
+                    EVENT_PREFIX,
+                    EVENT_END,
+                    f"{CHAN_PREFIX}%",
+                    f"{PRIV_PREFIX}%",
+                    SAY,
+                    ACT,
+                ),
+            ).fetchall()
+        return [_item(row) for row in rows]
 
     def purge_expired(self, now: float) -> int:
         with self.lock:
