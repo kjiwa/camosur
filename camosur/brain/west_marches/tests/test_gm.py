@@ -198,14 +198,14 @@ def test_a_dying_hireling_saves_only_when_its_hirer_speaks(store, speaker, saves
         actors=frozenset({speaker}),
         policy=TEXT,
     )
-    _, made = rounds.death_saves(board)
+    _, made = rounds.begin_free(board, frozenset({speaker}))
     assert [c.args["pc"] for c in made] == saves
 
 
 def test_a_turn_mark_left_when_the_fight_ends_closes_no_round(store):
     open_campaign(store)
     exp = away(store, 0.0)
-    exp = replace(exp, spent=(f"{rounds.TURN}ada",))
+    exp = replace(exp, spent=(f"{actions.TURN}ada",))
     exp = hire(store, exp, class_="Cleric")
     board = table.load(
         campaign_store(store),

@@ -5,7 +5,6 @@ import pytest
 from margrave import (
     actions,
     characters,
-    encounters,
     expedition,
     roster,
     table,
@@ -19,6 +18,7 @@ from camosur.brain.west_marches.tests.support import (
     CAMPAIGN,
     away,
     hire,
+    make,
     memory_repository,
     open_campaign,
     pc,
@@ -281,17 +281,17 @@ def test_a_hireling_alone_completes_no_contract(store):
     assert stored_hireling(store, exp).money == 0
 
 
-def test_encounters_are_budgeted_for_living_hirelings_too(store, monkeypatch):
-    sizes = []
+def test_encounters_are_budgeted_for_living_hirelings_too(store):
+    def met(board):
+        after, _ = actions.call(board, "encounter", {})
+        return [foe["id"] for foe in after.expedition.foes]
 
-    def fielded(srd_, ring, living, rng, kind=None):
-        sizes.append(living)
-        return "Goblin", 1
+    def players(*handles):
+        return make(Random(1), {h: pc(name=h.title()) for h in handles}, here=(1, 0))
 
-    monkeypatch.setattr(encounters, "foes", fielded)
     exp = replace(hired_away(store), hex=(1, 0))
-    actions.call(at_table(store, exp, "ada"), "encounter", {})
-    assert sizes == [2]
+    assert met(at_table(store, exp, "ada")) == met(players("ada", "bob"))
+    assert met(players("ada", "bob")) != met(players("ada"))
 
 
 def test_hireling_keys_are_not_reused_after_every_hireling_is_gone():

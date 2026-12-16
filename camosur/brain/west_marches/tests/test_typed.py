@@ -98,7 +98,7 @@ def test_felling_the_last_foe_leaves_no_foe_turn(store, clock):
 
     assert len(results(reply)) == 1 and "down, +50 xp" in reply.lines[0]
     assert stored(store).foes == () and stored(store).xp == 50
-    assert not any(k.startswith(rounds.TURN) for k in stored(store).spent)
+    assert not any(k.startswith(actions.TURN) for k in stored(store).spent)
 
 
 def test_a_named_weapon_is_the_one_swung(store, clock):
@@ -132,7 +132,7 @@ def flee(board):
 @pytest.mark.parametrize("begin", ["encounter", "guardians"])
 @pytest.mark.parametrize("end", [kill, flee])
 def test_a_new_fight_starts_with_no_turn_marks(store, clock, end, begin):
-    marks = (f"{rounds.TURN}ada", f"{rounds.BONUSED}ada")
+    marks = (f"{actions.TURN}ada", f"{actions.BONUSED}ada")
     exp = afield(
         store,
         clock,
@@ -188,7 +188,7 @@ def test_a_refused_command_changes_no_game_state(
         classes={"ada": "Wizard"},
         foes=goblins(1) if fighting else (),
         spent=(
-            *((f"{rounds.TURN}ada",) if had_turn else ()),
+            *((f"{actions.TURN}ada",) if had_turn else ()),
             *(() if fighting else (f"{actions.REST}ada",)),
         ),
     )
@@ -229,7 +229,7 @@ def test_a_dying_player_saves_once_a_round(store, clock):
 def test_a_dying_players_refused_travel_after_the_save_changes_nothing(
     store, clock, command
 ):
-    spent = (f"{rounds.TURN}ada", f"{rounds.TURN}bob")
+    spent = (f"{actions.TURN}ada", f"{actions.TURN}bob")
     afield(store, clock, party=("ada", "bob"), foes=goblins(1), spent=spent)
     change(store, "ada", hp=0, status="dying")
     before = (stored(store), sheet(store, "ada"), sheet(store, "bob"))
@@ -299,7 +299,7 @@ def test_a_downed_players_hireling_fights_on(store, clock):
         policy=TEXT,
     )
 
-    _, calls = rounds.carry_on(board)
+    _, calls = rounds.pass_by(board, frozenset())
 
     assert [c.name for c in calls] == ["attack", "foe_attack"]
     assert calls[1].args["pc"] == "hire:1"

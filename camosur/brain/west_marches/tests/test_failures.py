@@ -4,6 +4,7 @@ import ast
 import logging
 from dataclasses import replace
 from pathlib import Path
+from random import Random
 
 from margrave import actions
 
@@ -33,12 +34,13 @@ def test_every_table_the_game_opens_reports_failures():
     assert offenders == []
 
 
-def test_an_action_that_raises_is_logged_with_its_traceback(monkeypatch, caplog):
-    def broken(table, args):
+class BrokenDice(Random):
+    def randint(self, a, b):
         raise KeyError("surprise")
 
-    monkeypatch.setitem(actions.EXECUTORS, "roll", broken)
-    board = replace(make(), on_failure=log_failure)
+
+def test_an_action_that_raises_is_logged_with_its_traceback(caplog):
+    board = replace(make(BrokenDice()), on_failure=log_failure)
     _, made = actions.call(board, "roll", {"dice": "1d4"})
     assert made.line == "error: the tool failed"
     (record,) = [r for r in caplog.records if r.levelno == logging.ERROR]

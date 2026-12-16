@@ -20,6 +20,7 @@ CAMP = "west"
 SEED = 918273645
 HANDLES = ("zqadahandle", "zqdaVE|handle")
 NOTE = "NOTEMARK-lantern"
+NEARBY = 6
 NAMES = ("Mira Vale", "Tomas Reed")
 GOAL = "Clear the Hollow Shrine"
 SECTIONS = (
@@ -298,8 +299,8 @@ def test_page_never_carries_handles_seed_notes_or_unexplored_hexes(
         assert secret not in html, secret
     unexplored = [
         (q, r)
-        for q in range(-town.RUMOR_RADIUS, town.RUMOR_RADIUS + 1)
-        for r in range(-town.RUMOR_RADIUS, town.RUMOR_RADIUS + 1)
+        for q in range(-NEARBY, NEARBY + 1)
+        for r in range(-NEARBY, NEARBY + 1)
         if sites.site(SEED, q, r) and (q, r) != (1, 0)
     ]
     assert unexplored
