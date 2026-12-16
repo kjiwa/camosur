@@ -17,13 +17,13 @@ def _sources():
 
 
 def _is_host(module: str | None) -> bool:
-    return bool(module) and (module == HOST or module.startswith(f"{HOST}."))
+    return module is not None and (module == HOST or module.startswith(f"{HOST}."))
 
 
 def _host_imports(tree: ast.AST) -> list[tuple[int, str]]:
     found: list[tuple[int, str]] = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and _is_host(node.module):
+        if isinstance(node, ast.ImportFrom) and node.module and _is_host(node.module):
             found.append((node.lineno, node.module))
         elif isinstance(node, ast.Import):
             found += [(node.lineno, a.name) for a in node.names if _is_host(a.name)]

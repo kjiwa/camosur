@@ -142,7 +142,7 @@ def turn(case: Case) -> Turn:
 
 
 def _character(spec: dict) -> characters.Character:
-    built = characters.build(table.srd(), spec["name"], spec["race"], spec["class"])
+    built = characters.build(spec["name"], spec["race"], spec["class"])
     changes = {k: spec[k] for k in ("hp", "status", "hirer") if k in spec}
     return replace(built, **changes)
 

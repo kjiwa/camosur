@@ -1,11 +1,11 @@
 """Publishing the campaign page when the public state of a campaign changes."""
 
-from margrave import campaigns, expedition
+from margrave import expedition
 
 from camosur.brain.config import Config
 from camosur.brain.west_marches.maps import publish_all
 from camosur.brain.west_marches.store import campaign_store
-from camosur.brain.west_marches.tests.support import discover_hex
+from camosur.brain.west_marches.tests.support import discover_hex, put
 
 
 def _base_config(out: str = "", region: str = "") -> Config:
@@ -39,7 +39,7 @@ def test_worker_publishes_map_only_when_public_state_changes(db):
     assert gs.create_campaign("old", "efnet##old", "2026-11-01", 99, "Oldtown")
     assert gs.close_campaign("old", "efnet##old", "2026-11-15")
 
-    state: dict[str, str] = {}
+    state = {}
     publish_all(app, state)
     assert len(published) == 1
     assert published[0][0] == "efnet/west"
@@ -76,7 +76,7 @@ def test_worker_publishes_map_only_when_public_state_changes(db):
         started=1_700_000_000.0,
         hex=(1, 0),
     )
-    campaigns.save_expedition(gs, "west", exp, {})
+    put(gs, "west", exp)
     publish_all(app, state)
     assert len(published) == 3
     assert "Party at 1,0: forest (ruins)" in published[2][2]

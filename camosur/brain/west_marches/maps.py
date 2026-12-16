@@ -5,10 +5,9 @@ import json
 from dataclasses import asdict
 from datetime import datetime
 
-from margrave import actions, expedition, hexmap, sites, table, town
+from margrave import actions, expedition, hexmap, sites, srd, table, town
 from margrave.characters import ALIVE, Character
 from margrave.expedition import DONE, Expedition
-from margrave.table import srd
 
 from camosur.brain.app import App, ignore
 from camosur.brain.config import Config
@@ -68,7 +67,7 @@ def hex_rows(
 
 
 def _foe(foe: dict) -> page.Foe:
-    monster = srd().monsters[foe["name"]]
+    monster = srd.bundled().monsters[foe["name"]]
     return page.Foe(
         foe["id"], foe["name"], monster["type"], foe["hp"], foe["hp_max"], monster["ac"]
     )
@@ -109,7 +108,7 @@ def _current(exp: Expedition, hexes: dict, seed: int, town_name: str) -> page.Cu
         target = site.name
         stage = hexes.get(exp.target, {}).get("stage", 0)
         bearing = hexmap.bearing(exp.target, exp.hex)
-        paid = town.bounty(srd(), exp.target)
+        paid = town.bounty(exp.target)
     return page.Current(
         _goal(exp, seed),
         target,
@@ -150,7 +149,7 @@ def _results(exp: Expedition | None) -> tuple:
 def _board(store: Store, campaign: str) -> tuple:
     offers = []
     for contract in table.contracts(campaign_store(store), campaign):
-        paid = town.bounty(srd(), contract.hex)
+        paid = town.bounty(contract.hex)
         offers.append(page.Offer(contract.site, contract.bearing, paid.xp, paid.cp))
     return tuple(offers)
 
@@ -167,7 +166,7 @@ def _past_one(exp: Expedition, seed: int, config: Config) -> page.Past:
         _goal(exp, seed),
         _day(exp.started, config),
         _day(exp.ended, config),
-        expedition.outcome(srd(), exp),
+        expedition.outcome(exp),
     )
 
 

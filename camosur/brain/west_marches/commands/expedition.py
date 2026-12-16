@@ -75,16 +75,15 @@ def list_(ctx: Context) -> list[str]:
 def _create(
     ctx: Context, campaign: str, goal: str, target: tuple | None = None
 ) -> Expedition:
-    leader = character(ctx, campaign)
+    character(ctx, campaign)  # refuses a player with no character in the game's words
     with refusing(ExpeditionError, RosterError):
         return roster.propose(
             campaign_store(ctx.store),
-            TEXT,
             campaign,
             ctx.sender,
-            leader,
             goal,
-            target,
+            target=target,
+            policy=TEXT,
         )
 
 
@@ -128,7 +127,7 @@ def accept(ctx: Context, n: int) -> list[str]:
         )
     contract = contracts[n - 1]
     created = _create(ctx, campaign, contract.goal, contract.hex)
-    terms = town.terms(table.srd(), contract.hex)
+    terms = town.terms(contract.hex)
     start_ = typed_as("expedition", "start")
     return [f'{_proposed(created, terms)}, then the leader runs "{start_}"']
 
@@ -149,7 +148,7 @@ def join(ctx: Context, n: int) -> list[str]:
     if exp is None:
         raise CommandError(_unknown(n))
     with refusing(ExpeditionError):
-        saved = roster.join(gs, campaign, exp, ctx.sender, name)
+        saved = roster.join(gs, campaign, exp, ctx.sender)
     if not saved:
         raise CommandError(changed())
     return [f"{name} joined expedition {exp.id}"]
@@ -169,13 +168,12 @@ def leave(ctx: Context) -> list[str]:
     with refusing(ExpeditionError):
         saved = roster.leave(
             campaign_store(ctx.store),
-            TEXT,
             campaign,
             exp,
             ctx.sender,
-            me,
-            ctx.clock.timestamp(),
-            bot_nick(ctx),
+            now=ctx.clock.timestamp(),
+            author=bot_nick(ctx),
+            policy=TEXT,
         )
     if not saved:
         raise CommandError(changed())
@@ -224,7 +222,7 @@ def start(ctx: Context, n: int | None = None) -> Reply:
         raise CommandError(NOT_ALLOWED_TO_START)
     gs = campaign_store(ctx.store)
     with refusing(ExpeditionError, RosterError):
-        active = roster.start(gs, TEXT, campaign, exp, ctx.clock.timestamp())
+        active = roster.start(gs, campaign, exp, now=ctx.clock.timestamp(), policy=TEXT)
     if active is None:
         raise CommandError(_blocked(ctx, campaign))
     meta = gs.campaign(campaign)
@@ -283,7 +281,7 @@ def end(ctx: Context) -> list[str]:
         campaign_store(ctx.store),
         campaign,
         exp,
-        ctx.clock.timestamp(),
+        now=ctx.clock.timestamp(),
         author=bot_nick(ctx),
         policy=TEXT,
     ):
@@ -292,5 +290,5 @@ def end(ctx: Context) -> list[str]:
     assert ended is not None  # `bring_home` just saved it
     return [
         f"expedition {exp.id} ended; the party is back in town",
-        expedition.summary(table.srd(), ended),
+        expedition.summary(ended),
     ]

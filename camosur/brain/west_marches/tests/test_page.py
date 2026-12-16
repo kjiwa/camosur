@@ -1,21 +1,19 @@
-import json
 import re
 import tomllib
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from margrave import actions, campaigns, hexmap, town
+from margrave import actions, hexmap, sites, srd, table, town
 from margrave.characters import build
 from margrave.expedition import ACTIVE, DONE, Expedition
-from margrave.srd import SRD_DIR
-from margrave.table import srd
+from margrave.memory import MemoryRepository
 
 from camosur.brain.testing import CONFIG
 from camosur.brain.web import assets as web
 from camosur.brain.west_marches import assets, emblems, maps, mapsvg, page
 from camosur.brain.west_marches.store import campaign_store
-from camosur.brain.west_marches.tests.support import discover_hex, hire
+from camosur.brain.west_marches.tests.support import discover_hex, hire, put
 
 ROOT = Path(__file__).parents[4]
 CAMP = "west"
@@ -39,7 +37,13 @@ EMPTY = {
     "No expeditions have returned yet.",
     "No characters yet.",
 }
-SRD = srd()
+
+
+def _board(seed=SEED):
+    """The contracts of a campaign that nobody has played."""
+    repo = MemoryRepository()
+    repo.create_campaign(CAMP, seed)
+    return table.contracts(repo, CAMP)
 
 
 def _expedition(handles, **fields) -> Expedition:
@@ -60,7 +64,7 @@ def _world(store, handles=HANDLES, seed=SEED, note=NOTE, combat=True):
     gs = campaign_store(store)
     assert gs.create_campaign(CAMP, "efnet##tavern", "2026-12-01", seed, "Ashford")
     for handle, name in zip(handles, NAMES, strict=True):
-        assert gs.create_pc(CAMP, handle, build(SRD, name, "Human", "Fighter").item())
+        assert gs.create_pc(CAMP, handle, build(name, "Human", "Fighter").item())
     discover_hex(
         gs,
         CAMP,
@@ -71,13 +75,13 @@ def _world(store, handles=HANDLES, seed=SEED, note=NOTE, combat=True):
     done = _expedition(
         handles, id="0001", status=DONE, done=False, ended=1_800_090_000.0, xp=40
     )
-    campaigns.save_expedition(gs, CAMP, done, {})
+    put(gs, CAMP, done)
     if combat:
-        target = town.board(seed, {}, set())[0].hex
+        target = _board(seed)[0].hex
         foes = (actions.spawn("Goblin", 1), actions.spawn("Wolf", 1))
         log = ("Mira Vale hits goblin-1", f"{actions.NOTED} 1,0", "goblin-1 hp 0/7")
         live = _expedition(handles, foes=foes, log=log, target=target)
-        campaigns.save_expedition(gs, CAMP, live, {})
+        put(gs, CAMP, live)
     return store
 
 
@@ -150,7 +154,9 @@ def test_a_hireling_follows_the_players_and_names_its_hirer(store):
 
 
 def _hex_list(html: str) -> list[str]:
-    block = re.search(r'<details class="hex-list">.*?</details>', html, re.S).group()
+    found = re.search(r'<details class="hex-list">.*?</details>', html, re.S)
+    assert found
+    block = found.group()
     assert "<summary>Town and explored hexes</summary>" in block
     return re.findall(r"<li>(.*?)</li>", block)
 
@@ -224,9 +230,7 @@ def test_hex_notes_never_enter_the_results(store):
 def test_results_are_the_last_ten_newest_first(store):
     _world(store, combat=False)
     log = tuple(f"line {n}" for n in range(30))
-    campaigns.save_expedition(
-        campaign_store(store), CAMP, _expedition(HANDLES, log=log), {}
-    )
+    put(campaign_store(store), CAMP, _expedition(HANDLES, log=log))
     assert _snapshot(store).results == tuple(f"line {n}" for n in range(29, 19, -1))
 
 
@@ -240,22 +244,22 @@ def test_a_goal_typed_by_a_player_never_reaches_the_page(store, afield):
     home = _expedition(
         HANDLES, id="0001", status=DONE, ended=1_800_090_000.0, goal=FREE_GOAL
     )
-    campaigns.save_expedition(gs, CAMP, home, {})
+    put(gs, CAMP, home)
     if afield:
-        campaigns.save_expedition(gs, CAMP, _expedition(HANDLES, goal=FREE_GOAL), {})
+        put(gs, CAMP, _expedition(HANDLES, goal=FREE_GOAL))
     assert "ZQGOAL" not in page.render_page(_snapshot(store))
 
 
 def test_a_contract_expedition_shows_the_goal_of_its_site(store):
     shown = _snapshot(_world(store))
-    site = town.board(SEED, {}, set())[0].site
+    site = _board()[0].site
     assert shown.current.goal == f"Clear the {site}"
 
 
 def test_the_current_expedition_keeps_the_contracts_bearing_and_bounty(store):
     shown = _snapshot(_world(store))
-    target = town.board(SEED, {}, set())[0].hex
-    paid = town.bounty(SRD, target)
+    target = _board()[0].hex
+    paid = town.bounty(target)
     assert shown.current.bearing == hexmap.bearing(target, (1, 0))
     assert (shown.current.xp, shown.current.cp) == (paid.xp, paid.cp)
     html = page.render_page(shown)
@@ -264,7 +268,7 @@ def test_the_current_expedition_keeps_the_contracts_bearing_and_bounty(store):
 
 def test_a_past_expedition_is_not_credited_to_a_replacement_character(store):
     _world(store, combat=False)
-    replacement = build(SRD, "Zed Newcomer", "Human", "Rogue").item()
+    replacement = build("Zed Newcomer", "Human", "Rogue").item()
     campaign_store(store).put_pc(CAMP, HANDLES[0], replacement)
     assert "Zed Newcomer" not in repr(_snapshot(store).past)
 
@@ -296,7 +300,7 @@ def test_page_never_carries_handles_seed_notes_or_unexplored_hexes(
         (q, r)
         for q in range(-town.RUMOR_RADIUS, town.RUMOR_RADIUS + 1)
         for r in range(-town.RUMOR_RADIUS, town.RUMOR_RADIUS + 1)
-        if hexmap.feature(SEED, q, r) and (q, r) != (1, 0)
+        if sites.site(SEED, q, r) and (q, r) != (1, 0)
     ]
     assert unexplored
     for q, r in unexplored:
@@ -308,11 +312,9 @@ def test_dynamic_strings_are_escaped(store):
     _world(store)
     gs = campaign_store(store)
     evil = "<script>alert(1)</script> & co"
-    item = build(SRD, evil, "Human", "Fighter").item()
+    item = build(evil, "Human", "Fighter").item()
     gs.put_pc(CAMP, HANDLES[0], item)
-    campaigns.save_expedition(
-        gs, CAMP, _expedition(HANDLES, goal=evil, log=(evil,)), {}
-    )
+    put(gs, CAMP, _expedition(HANDLES, goal=evil, log=(evil,)))
     html = page.render_page(_snapshot(store))
     assert evil not in html
     assert "&lt;script&gt;alert(1)&lt;/script&gt; &amp; co" in html
@@ -320,9 +322,7 @@ def test_dynamic_strings_are_escaped(store):
 
 
 def test_every_monster_type_has_an_emblem():
-    types = {
-        m["type"] for m in json.loads((SRD_DIR / "monsters.json").read_text()).values()
-    }
+    types = {m["type"] for m in srd.bundled().monsters.values()}
     assert types <= set(emblems.TYPE_EMBLEMS)
     sprite = assets.text("emblems.svg")
     symbols = re.findall(r'<symbol id="emblem-([\w-]+)"', sprite)
@@ -419,8 +419,8 @@ def test_fingerprint_ignores_handles_and_notes(db, clock):
 
 def test_fingerprint_ignores_the_seed_beyond_what_the_board_shows(store, monkeypatch):
     _world(store, combat=False)
-    fixed = town.board(SEED, {}, set())
-    monkeypatch.setattr(maps.town, "board", lambda *args: fixed)
+    fixed = _board()
+    monkeypatch.setattr(table, "contracts", lambda *args: fixed)
     first = maps._fingerprint(_snapshot(store, 1))
     assert maps._fingerprint(_snapshot(store, 2)) == first
 

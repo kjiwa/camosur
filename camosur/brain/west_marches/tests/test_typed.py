@@ -6,9 +6,9 @@ from pathlib import Path
 from random import Random
 
 import pytest
-from margrave import actions, campaigns, expedition, hexmap, rounds, sites, table, town
+from margrave import actions, expedition, hexmap, rounds, sites, table, town
 from margrave.characters import Character, build
-from margrave.tests.support import CAMPAIGN, SRD, ScriptedRng
+from margrave.testing import ScriptedRng
 
 from camosur.brain.commands.parse import split
 from camosur.brain.commands.registry import PLAYER
@@ -17,7 +17,13 @@ from camosur.brain.testing import CONFIG, LOCAL
 from camosur.brain.west_marches import guide, typed
 from camosur.brain.west_marches.commands import DND_REGISTRY, TEXT, run_dnd
 from camosur.brain.west_marches.store import campaign_store
-from camosur.brain.west_marches.tests.support import away, hire, open_campaign
+from camosur.brain.west_marches.tests.support import (
+    CAMPAIGN,
+    away,
+    hire,
+    open_campaign,
+    put,
+)
 
 OFFLINE_CONFIG = replace(
     CONFIG, routes={"banter": replace(CONFIG.routes["banter"], model_id=OFFLINE)}
@@ -46,7 +52,7 @@ def afield(
         item = hexmap.hex_item(7, *hex_, "2026-11-20", exp.id)
         gs.put_hex(CAMPAIGN, *hex_, {**item, "stage": stage})
     exp = replace(exp, hex=hex_, **changes)
-    assert campaigns.save_expedition(gs, CAMPAIGN, exp, {})
+    put(gs, CAMPAIGN, exp)
     return exp
 
 
@@ -139,9 +145,9 @@ def test_a_new_fight_starts_with_no_turn_marks(store, clock, end, begin):
         campaign_store(store),
         CAMPAIGN,
         exp,
-        Random(1),
-        clock.now,
-        frozenset(("ada",)),
+        rng=Random(1),
+        now=clock.now,
+        actors=frozenset(("ada",)),
         policy=TEXT,
     )
     board, ended = end(board)
@@ -287,9 +293,9 @@ def test_a_downed_players_hireling_fights_on(store, clock):
         campaign_store(store),
         CAMPAIGN,
         exp,
-        ScriptedRng(MISS, MISS),
-        clock.now,
-        frozenset(("ada",)),
+        rng=ScriptedRng(MISS, MISS),
+        now=clock.now,
+        actors=frozenset(("ada",)),
         policy=TEXT,
     )
 
@@ -434,7 +440,7 @@ def test_every_command_an_offline_next_line_names_works(
         if command == "go <dir|home>":
             continue
         gs = campaign_store(store)
-        campaigns.save_expedition(gs, CAMPAIGN, before[0], {"ada": before[1]})
+        put(gs, CAMPAIGN, before[0], {"ada": before[1]})
         if command == "expedition end":
             continue
         reply = play(store, "ada", command, rng=Random(1))
@@ -454,7 +460,7 @@ def test_commands_alone_finish_a_contract_and_pay_it(store, clock):
             moved = replace(exp, hex=SITE_HEX)
             item = hexmap.hex_item(7, *SITE_HEX, "2026-11-20", exp.id)
             campaign_store(store).put_hex(CAMPAIGN, *SITE_HEX, item)
-            campaigns.save_expedition(campaign_store(store), CAMPAIGN, moved, {})
+            put(campaign_store(store), CAMPAIGN, moved)
             continue
         assert play(store, "ada", command, rng=rng).ok
     money = sheet(store, "ada").money
@@ -487,7 +493,7 @@ def test_every_command_a_next_line_names_resolves_in_the_registry(
 ):
     if NEXT_STATES[state] is None:
         open_campaign(store)
-        pc = build(SRD, "ada", "Human", class_)
+        pc = build("ada", "Human", class_)
         campaign_store(store).create_pc(CAMPAIGN, "ada", pc.item())
     else:
         afield(store, clock, classes={"ada": class_}, **NEXT_STATES[state])
@@ -509,9 +515,9 @@ def board_of(store, clock, **changes):
         campaign_store(store),
         CAMPAIGN,
         exp,
-        Random(1),
-        clock.now,
-        frozenset(("ada",)),
+        rng=Random(1),
+        now=clock.now,
+        actors=frozenset(("ada",)),
         policy=TEXT,
     )
 
@@ -528,7 +534,7 @@ def board_of(store, clock, **changes):
 def test_short_and_long_rest_and_death_save_parse(store, clock, line, tool):
     board = board_of(store, clock)
 
-    assert typed.parse(board, "ada", line).tool == tool
+    assert typed.parse(board, "ada", line).action == tool
     assert DND_REGISTRY.lookup("long rest", PLAYER)[0].usage == "long rest"
 
 
@@ -624,7 +630,7 @@ def test_coming_home_pays_only_a_finished_contract(store, clock, done):
 
     play(store, "ada", "flee")
 
-    paid = town.bounty(SRD, (1, 0))
+    paid = town.bounty((1, 0))
     assert sheet(store, "ada").xp == (paid.xp * 2 // 3 if done else 0)
     assert stored(store).done is done
     assert stored(store).status == expedition.DONE
@@ -647,7 +653,7 @@ def hurt(store, handle="ada", **changes):
 
 def test_long_rest_in_town_is_the_inn(store, clock):
     open_campaign(store)
-    pc = build(SRD, "ada", "Human", "Fighter")
+    pc = build("ada", "Human", "Fighter")
     campaign_store(store).create_pc(CAMPAIGN, "ada", pc.item())
     hurt(store)
 

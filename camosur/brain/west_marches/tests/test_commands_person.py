@@ -1,24 +1,20 @@
 import pytest
-from margrave import campaigns, expedition
 from margrave.characters import build
-from margrave.tests.support import SRD, TEXT
 
 from camosur.brain.testing import add_person, ask
 from camosur.brain.west_marches.store import campaign_store
-from camosur.brain.west_marches.tests.support import away, open_campaign
+from camosur.brain.west_marches.tests.support import away, open_campaign, propose_in
 
 
 def _pc_world(store):
     gs = campaign_store(store)
-    item = build(SRD, "Ada", "Human", "Fighter").item()
+    item = build("Ada", "Human", "Fighter").item()
     store.put_channel("efnet", "#west", {"joined": True})
     gs.create_campaign("open", "efnet##west", "2026-11-20", 1, "Oakby")
     for campaign in ("open", "shut"):
         for handle in ("bob", "carol"):
             gs.create_pc(campaign, handle, item)
-    exp = expedition.propose("", "bob", "x", [], policy=TEXT)
-    exp = expedition.join(exp, "carol", [])
-    return campaigns.create_expedition(gs, "open", exp)
+    return propose_in(gs, "bob", "carol", goal="x", campaign="open")
 
 
 def test_person_rm_removes_characters_pointers_and_expedition_seats(store):

@@ -3,9 +3,8 @@ import uuid
 from dataclasses import replace
 
 import pytest
-from margrave import campaigns, expedition, hexmap, journal, sites
+from margrave import expedition, hexmap, journal, sites
 from margrave.characters import ALIVE, DYING, Character
-from margrave.tests.support import CAMPAIGN, SRD
 
 from camosur.brain.commands.registry import PLAYER, listed
 from camosur.brain.llm import OFFLINE
@@ -19,7 +18,12 @@ from camosur.brain.west_marches.commands import (
     run_dnd,
 )
 from camosur.brain.west_marches.store import campaign_store
-from camosur.brain.west_marches.tests.support import discover_hex, open_campaign
+from camosur.brain.west_marches.tests.support import (
+    CAMPAIGN,
+    discover_hex,
+    open_campaign,
+    put,
+)
 
 register_channel_commands()
 
@@ -389,13 +393,10 @@ def test_leave_before_start_just_leaves(store):
 
 def test_leave_after_start_returns_to_town_with_no_xp_and_the_rest_play_on(store):
     started(store, "ada", "bob")
-    campaigns.save_expedition(
+    put(
         campaign_store(store),
         CAMPAIGN,
-        expedition.Expedition(
-            **{**campaign_store(store).expedition(CAMPAIGN, "0001").__dict__, "xp": 300}
-        ),
-        {},
+        replace(campaign_store(store).expedition(CAMPAIGN, "0001"), xp=300),
     )
     assert as_(store, "ada", "expedition leave") == [
         "Ada left expedition 0001 and is back in town with no xp from it"
@@ -420,7 +421,7 @@ def test_the_last_member_leaving_brings_the_expedition_home(store):
 @pytest.mark.parametrize("party", [("ada",), ("ada", "bob")])
 def test_a_dying_member_who_leaves_wakes_with_1_hp(store, party):
     started(store, *party)
-    campaigns.save_expedition(
+    put(
         campaign_store(store),
         CAMPAIGN,
         campaign_store(store).expedition(CAMPAIGN, "0001"),
@@ -440,7 +441,7 @@ def test_end_brings_the_party_home_by_any_member(store):
     assert saved.status == expedition.DONE
     assert reply == [
         "expedition 0001 ended; the party is back in town",
-        expedition.summary(SRD, saved),
+        expedition.summary(saved),
     ]
     assert sheet(store, "ada").expedition is None
     assert [e["author"] for e in campaign_store(store).journal(CAMPAIGN, 5)] == [
@@ -454,7 +455,7 @@ def test_end_brings_the_party_home_by_any_member(store):
 def pause(store):
     gs = campaign_store(store)
     exp = gs.expedition(CAMPAIGN, "0001")
-    assert campaigns.save_expedition(gs, CAMPAIGN, expedition.pause(exp), {})
+    put(gs, CAMPAIGN, replace(exp, paused=True))
     assert gs.expedition(CAMPAIGN, "0001").paused
 
 
@@ -515,11 +516,10 @@ def test_map_summarizes_around_the_town_without_grid(store):
 def test_map_shows_the_party_on_expedition(store):
     exp = started(store, "ada")
     discover_hex(campaign_store(store), CAMPAIGN, 1, 0, {"terrain": "F", "feature": ""})
-    campaigns.save_expedition(
+    put(
         campaign_store(store),
         CAMPAIGN,
-        expedition.Expedition(**{**exp.__dict__, "hex": (1, 0)}),
-        {},
+        replace(exp, hex=(1, 0)),
     )
     lines = as_(store, "ada", "map")
     assert lines[0] == "Party at 1,0: forest, ring 1; town 1 hex w. 1 hex explored."
@@ -670,9 +670,8 @@ def seed_world(store, db):
     as_(store, "bob", "expedition join 2")
     run_dnd(store, CONFIG, LOCAL, "expedition start")
     exp = campaign_store(store).expedition(CAMPAIGN, "0002")
-    logged = expedition.add_log(exp, "ada hp 3/12")
-    logged = expedition.add_log(logged, "the party rests")
-    campaigns.save_expedition(campaign_store(store), CAMPAIGN, logged, {})
+    logged = replace(exp, log=(*exp.log, "ada hp 3/12", "the party rests"))
+    put(campaign_store(store), CAMPAIGN, logged)
     discover_hex(
         campaign_store(store),
         CAMPAIGN,
@@ -814,7 +813,7 @@ def test_status_after_an_expedition_recalls_its_outcome_and_the_two_newest_entri
         f"1 in the party, {log} log entries, 0 xp. Returned 2026-11-20."
     )
     assert lines[3:5] == [
-        f"Journal: 11-20 20:00 camosur: {expedition.summary(SRD, gs.expedition(CAMPAIGN, '0001'))}",
+        f"Journal: 11-20 20:00 camosur: {expedition.summary(gs.expedition(CAMPAIGN, '0001'))}",
         "Journal: 11-20 19:45 Ada: third",
     ]
     assert lines[-1].startswith("Next: !dnd board | !dnd expedition propose")
@@ -871,7 +870,7 @@ def clear_every_site(store):
     gs = campaign_store(store)
     for q in range(-6, 7):
         for r in range(-6, 7):
-            if hexmap.feature(7, q, r):
+            if sites.site(7, q, r):
                 item = hexmap.hex_item(7, q, r, "2026-11-20", "0001")
                 gs.put_hex(CAMPAIGN, q, r, {**item, "stage": len(sites.KINDS)})
 
@@ -1133,8 +1132,8 @@ def test_forget_removes_a_hireling_name_after_the_hireling_is_gone(
         if verb == "start":
             assert run_dnd(store, CONFIG, LOCAL, "expedition start").lines
             gs = campaign_store(store)
-            logged = expedition.add_log(gs.expedition(CAMPAIGN, "0001"), "Zorin hits")
-            assert campaigns.save_expedition(gs, CAMPAIGN, logged, {})
+            exp = gs.expedition(CAMPAIGN, "0001")
+            put(gs, CAMPAIGN, replace(exp, log=(*exp.log, "Zorin hits")))
         else:
             as_(store, "ada", verb)
     discover_hex(

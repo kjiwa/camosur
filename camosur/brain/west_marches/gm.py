@@ -381,16 +381,14 @@ def turn(session: Session, heard: list[Heard], step: int = 0) -> int:
         gs,
         campaign,
         exp,
-        session.app.rng,
-        session.now,
-        frozenset(h.who.handle for h in heard),
+        rng=session.app.rng,
+        now=session.now,
+        actors=frozenset(h.who.handle for h in heard),
         policy=TEXT,
         on_failure=log_failure,
     )
     offline = session.app.config.offline
     code = _resolve(at, heard, offline)
-    if results(code.calls):
-        code = code._replace(table=table.stamp(code.table))
     talk = [] if offline else _talk(session, exp, heard[-1].event)
     if _settle(session, Played("", code.table, code.calls, 0, False)) != "ok":
         mark_answered(session, sk_of(heard[-1].event))
@@ -459,8 +457,6 @@ def _answer_by_gm(
         )
     except llm.Busy:
         return _busy(session, code, heard, step)
-    if results(played.calls):
-        played = played._replace(table=table.stamp(played.table))
     result = "ok" if home else _settle(session, played)
     ledger = _ledger(played.calls) if result == "ok" else []
     step = post.queue(session, session.target, ledger, step)
@@ -555,7 +551,9 @@ def _ask(session: Session, specs: list[llm.ToolSpec]) -> Ask:
 
 def _settle(session: Session, played: Played) -> str:
     """Writes what the turn changed; "conflict" when the expedition could not be saved."""
-    saved = table.settle(campaign_store(session.store), played.table, session.nick)
+    saved = table.settle(
+        campaign_store(session.store), played.table, author=session.nick
+    )
     return "ok" if saved else "conflict"
 
 
@@ -572,9 +570,9 @@ def open_scene(session: Session, exp: Expedition, step: int = 0) -> int:
         gs,
         campaign,
         exp,
-        session.app.rng,
-        session.now,
-        frozenset(exp.party),
+        rng=session.app.rng,
+        now=session.now,
+        actors=frozenset(exp.party),
         policy=TEXT,
         on_failure=log_failure,
     )

@@ -1,9 +1,8 @@
 """the town: inn, temple, market, hire and dismiss"""
 
-from margrave import expedition, roster, town
+from margrave import expedition, roster, srd, town
 from margrave.characters import Character, CharacterError
 from margrave.expedition import Expedition, ExpeditionError
-from margrave.table import srd
 from margrave.town import TownError
 
 from camosur.brain.commands.parse import text
@@ -31,7 +30,7 @@ def _in_town(ctx: Context) -> tuple[str, Character]:
 
 
 def _items() -> list[str]:
-    return [name for section in srd().equipment.values() for name in section]
+    return [name for section in srd.bundled().equipment.values() for name in section]
 
 
 def _save(ctx: Context, campaign: str, after: Character) -> None:
@@ -68,7 +67,7 @@ def show(ctx: Context) -> list[str]:
 def inn(ctx: Context) -> list[str]:
     campaign, found = _in_town(ctx)
     with refusing(TownError):
-        after = town.inn(srd(), found)
+        after = town.inn(found)
     _save(ctx, campaign, after)
     return [
         f"{found.name} rests at the inn for {town.INN_CP} cp; {after.money} cp left"
@@ -104,7 +103,7 @@ def buy(ctx: Context, item: str) -> list[str]:
     campaign, found = _in_town(ctx)
     item = canonical(_items(), item)
     with refusing(TownError):
-        after = town.buy(srd(), found, item)
+        after = town.buy(found, item)
     _save(ctx, campaign, after)
     return [
         f"{found.name} buys {item} for {found.money - after.money} cp; {after.money} cp left"
@@ -123,7 +122,7 @@ def sell(ctx: Context, item: str) -> list[str]:
     campaign, found = _in_town(ctx)
     item = canonical(_items(), item)
     with refusing(TownError):
-        after = town.sell(srd(), found, item)
+        after = town.sell(found, item)
     _save(ctx, campaign, after)
     return [
         f"{found.name} sells {item} for {after.money - found.money} cp; {after.money} cp left"
@@ -156,9 +155,8 @@ def hire(ctx: Context, name: str, class_: str) -> list[str]:
             campaign,
             exp,
             ctx.sender,
-            found,
             name,
-            canonical(srd().classes, class_),
+            canonical(srd.bundled().classes, class_),
         )
     if hired is None:
         raise CommandError(changed())
@@ -183,7 +181,7 @@ def dismiss(ctx: Context, name: str) -> list[str]:
     mine = [c.name for c in expedition.hired_by(exp, ctx.sender)]
     with refusing(ExpeditionError):
         paid = roster.dismiss(
-            campaign_store(ctx.store), campaign, exp, ctx.sender, found, name
+            campaign_store(ctx.store), campaign, exp, ctx.sender, name
         )
     if paid is None:
         raise CommandError(changed())

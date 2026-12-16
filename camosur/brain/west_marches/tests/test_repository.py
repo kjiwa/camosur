@@ -1,21 +1,29 @@
 """What every repository does the same, run on the in-memory one and on the SQLite one."""
 
+from random import Random
+
 import pytest
-from margrave import campaigns, expedition, table
+from margrave import roster, table
 from margrave.characters import Character, build
 from margrave.journal import entry
-from margrave.tests.support import CAMPAIGN, SRD, memory_repository
 
 from camosur.brain.store import Store
 from camosur.brain.west_marches.commands import TEXT
 from camosur.brain.west_marches.store import campaign_store
-from camosur.brain.west_marches.tests.support import open_campaign
+from camosur.brain.west_marches.tests.support import (
+    CAMPAIGN,
+    memory_repository,
+    open_campaign,
+    proposal,
+)
 
 
 @pytest.fixture(params=["memory", "sqlite"])
 def repo(request, db, clock):
     if request.param == "memory":
-        return memory_repository()
+        repo = memory_repository()
+        assert repo.create_campaign("other", 8)
+        return repo
     store = Store(db, clock)
     open_campaign(store)
     return campaign_store(store)
@@ -23,7 +31,7 @@ def repo(request, db, clock):
 
 def test_the_campaign_is_read_by_name(repo):
     meta = repo.campaign(CAMPAIGN)
-    assert (meta["seed"], meta["town"]) == (7, "Oakby")
+    assert meta["seed"] == 7
     assert repo.campaign("nowhere") == {}
 
 
@@ -46,13 +54,13 @@ def test_put_pc_replaces_and_campaign_pcs_lists_by_handle(repo):
 
 
 def test_a_built_character_round_trips(repo):
-    sheet = build(SRD, "Ada", "Human", "Fighter")
+    sheet = build("Ada", "Human", "Fighter")
     repo.put_pc(CAMPAIGN, "ada", sheet.item())
     assert Character.from_item(repo.pc(CAMPAIGN, "ada")) == sheet
 
 
 def test_an_expedition_round_trips_by_id(repo):
-    exp = expedition.propose("0007", "ada", "find the tower", [], policy=TEXT)
+    exp = proposal(id_="0007")
     repo.put_expedition(CAMPAIGN, exp)
     assert repo.expeditions(CAMPAIGN) == {"0007": exp}
     assert repo.expeditions("other") == {}
@@ -102,15 +110,15 @@ def test_a_transaction_inside_another_joins_it(repo):
 
 
 def test_a_finished_expedition_is_not_saved_over(repo):
-    sheet = build(SRD, "Ada", "Human", "Fighter")
+    sheet = build("Ada", "Human", "Fighter")
     repo.put_pc(CAMPAIGN, "ada", sheet.item())
-    exp = expedition.propose("0001", "ada", "find the tower", [], policy=TEXT)
-    active, _ = expedition.start(exp, {"ada": sheet}, 100.0)
-    repo.put_expedition(CAMPAIGN, active)
-    assert table.bring_home(repo, CAMPAIGN, active, 200.0, policy=TEXT)
+    exp = roster.propose(repo, CAMPAIGN, "ada", "find the tower", policy=TEXT)
+    active = roster.start(repo, CAMPAIGN, exp, now=100.0, policy=TEXT)
+    assert table.bring_home(repo, CAMPAIGN, active, now=200.0, policy=TEXT)
     home = repo.pc(CAMPAIGN, "ada")
 
-    assert not campaigns.save_expedition(repo, CAMPAIGN, active, {})
-    assert not table.bring_home(repo, CAMPAIGN, active, 300.0, policy=TEXT)
+    stale = table.load(repo, CAMPAIGN, active, rng=Random(1), now=300.0)
+    assert not table.save(repo, stale)
+    assert not table.bring_home(repo, CAMPAIGN, active, now=300.0, policy=TEXT)
     assert repo.pc(CAMPAIGN, "ada") == home
     assert len(repo.journal(CAMPAIGN, 10)) == 1

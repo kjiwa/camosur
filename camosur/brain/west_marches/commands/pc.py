@@ -1,9 +1,8 @@
 """your player character"""
 
-from margrave import characters, roster
+from margrave import characters, roster, srd
 from margrave.characters import Character, CharacterError
 from margrave.roster import RosterError
-from margrave.table import srd
 
 from camosur.brain.commands.parse import text
 from camosur.brain.commands.registry import PLAYER, CommandError, Context
@@ -57,17 +56,16 @@ def show(ctx: Context) -> list[str]:
 def new(ctx: Context, name: str, class_: str, race: str) -> list[str]:
     campaign = campaign_of(ctx)
     require_name(name)
-    sheet = srd()
+    sheet = srd.bundled()
     with refusing(CharacterError):
         built = characters.build(
-            sheet,
             name,
             canonical(sheet.races, race),
             canonical(sheet.classes, class_),
         )
     with refusing(RosterError):
         seated = roster.seat(
-            campaign_store(ctx.store), TEXT, campaign, ctx.sender, built
+            campaign_store(ctx.store), campaign, ctx.sender, built, policy=TEXT
         )
     if not seated:
         raise CommandError(

@@ -5,8 +5,7 @@ from types import SimpleNamespace
 import pytest
 from margrave import actions, rounds, table
 from margrave.characters import build
-from margrave.tests.support import CAMPAIGN, SRD, ScriptedRng
-from margrave.tests.test_actions import make
+from margrave.testing import ScriptedRng
 
 from camosur.brain import context, guard, llm
 from camosur.brain.config import Route
@@ -15,10 +14,12 @@ from camosur.brain.west_marches import gm
 from camosur.brain.west_marches.commands import TEXT
 from camosur.brain.west_marches.store import campaign_store
 from camosur.brain.west_marches.tests.support import (
+    CAMPAIGN,
     ScriptedBedrock,
     away,
     calls,
     hire,
+    make,
     open_campaign,
     says,
 )
@@ -192,9 +193,9 @@ def test_a_dying_hireling_saves_only_when_its_hirer_speaks(store, speaker, saves
         campaign_store(store),
         CAMPAIGN,
         exp,
-        ScriptedRng(12),
-        0.0,
-        frozenset({speaker}),
+        rng=ScriptedRng(12),
+        now=0.0,
+        actors=frozenset({speaker}),
         policy=TEXT,
     )
     _, made = rounds.death_saves(board)
@@ -210,9 +211,9 @@ def test_a_turn_mark_left_when_the_fight_ends_closes_no_round(store):
         campaign_store(store),
         CAMPAIGN,
         exp,
-        Random(1),
-        0.0,
-        frozenset({"ada"}),
+        rng=Random(1),
+        now=0.0,
+        actors=frozenset({"ada"}),
         policy=TEXT,
     )
     fallen = replace(board.pcs["bob"], hp=0, status="dying")
@@ -231,9 +232,9 @@ def test_the_turn_that_ends_the_expedition_keeps_what_happened_to_the_hireling(s
         campaign_store(store),
         CAMPAIGN,
         exp,
-        ScriptedRng(),
-        0.0,
-        frozenset({"ada"}),
+        rng=ScriptedRng(),
+        now=0.0,
+        actors=frozenset({"ada"}),
         policy=TEXT,
     )
     hurt = replace(board.pcs["hire:1"], hp=1)
@@ -250,7 +251,7 @@ def test_the_turn_that_ends_the_expedition_keeps_what_happened_to_the_hireling(s
 
 def party_of(**members):
     return {
-        handle: build(SRD, handle.title(), race, class_)
+        handle: build(handle.title(), race, class_)
         for handle, (race, class_) in members.items()
     }
 

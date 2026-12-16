@@ -1,7 +1,6 @@
 """the nearest contracts and what clearing their sites pays"""
 
 from margrave import table, town
-from margrave.table import srd
 
 from camosur.brain.commands.registry import PLAYER, Context
 from camosur.brain.west_marches.commands import DND_REGISTRY, typed_as
@@ -10,7 +9,7 @@ from camosur.brain.west_marches.store import campaign_store
 
 
 def _contract_line(n: int, contract: town.Contract) -> str:
-    paid = town.bounty(srd(), contract.hex)
+    paid = town.bounty(contract.hex)
     return (
         f"{n}. {contract.site} {contract.bearing}: {town.bounty_text(paid)}; "
         f"{typed_as('expedition', 'accept', n)}"

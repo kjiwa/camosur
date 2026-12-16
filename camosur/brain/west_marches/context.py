@@ -5,9 +5,9 @@ No life notes or directives: the GM knows the party, the map and the expedition'
 
 from collections.abc import Mapping, Sequence
 
-from margrave import hexmap, sites, town
+from margrave import hexmap, sites, srd, town
 from margrave.characters import ALIVE, DYING, Character
-from margrave.table import Table, srd
+from margrave.table import Table
 
 from camosur.brain import context, outbox
 from camosur.brain.limits import LIMITS
@@ -192,7 +192,9 @@ def _contract(table: Table) -> str:
     q, r = exp.target
     site = sites.site(table.seed, q, r)
     assert site is not None  # a contract's target is a hex with a site
-    return f"Contract target: {site.name} at {q},{r}, {town.terms(srd(), exp.target, exp.hex)}."
+    return (
+        f"Contract target: {site.name} at {q},{r}, {town.terms(exp.target, exp.hex)}."
+    )
 
 
 def _hex(table: Table, at: tuple) -> str:
@@ -215,7 +217,7 @@ def _foes(table: Table) -> str:
         return "Foes: none standing."
     lines = []
     for foe in table.expedition.foes:
-        monster = srd().monsters[foe["name"]]
+        monster = srd.bundled().monsters[foe["name"]]
         attacks = ", ".join(a["name"] for a in monster["attacks"])
         lines.append(
             f"- {foe['id']}: {foe['name']} hp {foe['hp']}/{foe['hp_max']}, "
@@ -235,7 +237,7 @@ def _character(c: Character, pcs: Mapping[str, Character]) -> str:
         f"{c.name}, {hired}{c.class_} level {c.level}, "
         f"hp {c.hp}/{c.hp_max}, AC {c.ac}, {scores}"
     ]
-    parts.append(f"hit dice {c.hit_dice}d{srd().classes[c.class_]['hit_die']}")
+    parts.append(f"hit dice {c.hit_dice}d{srd.bundled().classes[c.class_]['hit_die']}")
     if c.status != ALIVE:
         parts.append(_condition(c))
     if c.slots:

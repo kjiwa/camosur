@@ -3,11 +3,11 @@
 from datetime import datetime
 from urllib.parse import quote
 
-from margrave import campaigns, expedition, hexmap, journal, sites, town
+from margrave import campaigns, expedition, hexmap, journal, sites, srd, town
 from margrave.actions import REST
 from margrave.characters import DEAD, DYING, STABLE, Character
 from margrave.expedition import ACTIVE, DONE, PROPOSED, Expedition
-from margrave.table import Table, srd
+from margrave.table import Table
 
 from camosur.brain.commands.registry import display_summary
 from camosur.brain.config import Config
@@ -180,7 +180,7 @@ def _afield(gs: CampaignStore, campaign: str, exp: Expedition) -> str:
 def _castable(pc: Character, effect: str) -> str | None:
     """The first spell known with the effect and a slot to cast it."""
     for name in pc.spells:
-        spell = srd().spells[name]
+        spell = srd.bundled().spells[name]
         level = spell["level"]
         slot = level == 0 or (level <= len(pc.slots) and pc.slots[level - 1] > 0)
         if effect in spell and slot:
@@ -261,7 +261,7 @@ def after_turn(store: Store, board: Table, handle: str, offline: bool) -> str:
         return next_step(store, board.campaign, handle, offline)
     ended = campaign_store(store).expedition(board.campaign, board.expedition.id)
     assert ended is not None  # the turn that ended it saved it
-    return expedition.summary(srd(), ended)
+    return expedition.summary(ended)
 
 
 def _campaign_line(
@@ -304,7 +304,7 @@ def target_line(gs: CampaignStore, campaign: str, exp: Expedition) -> str | None
     stage = item["stage"] if item else 0
     site = sites.site(gs.campaign(campaign)["seed"], q, r)
     assert site is not None  # a contract's target is a hex with a site
-    paid = town.bounty(srd(), exp.target)
+    paid = town.bounty(exp.target)
     return (
         f"Target: {site.name} at {q},{r}, {hexmap.bearing(exp.target, exp.hex)}, "
         f"stage {stage}/{len(sites.KINDS)}, {town.bounty_text(paid)}."
@@ -339,9 +339,7 @@ def _last_expedition(
     last = max(done, key=_id)
     assert last.ended is not None  # every way to `DONE` sets it
     returned = datetime.fromtimestamp(last.ended, config.zone).strftime("%Y-%m-%d")
-    return (
-        f"Your last expedition: {expedition.summary(srd(), last)} Returned {returned}."
-    )
+    return f"Your last expedition: {expedition.summary(last)} Returned {returned}."
 
 
 def _player_lines(

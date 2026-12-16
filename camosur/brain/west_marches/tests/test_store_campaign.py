@@ -1,16 +1,13 @@
 from dataclasses import replace
 
 import pytest
-from margrave import campaigns, expedition, journal
+from margrave import expedition, journal, testing
 from margrave.characters import build
-from margrave.srd import SRD_DIR, Srd
 
 from camosur.brain.west_marches.commands import TEXT
 from camosur.brain.west_marches.store import CampaignStore, campaign_pk
-from camosur.brain.west_marches.tests.support import discover_hex
+from camosur.brain.west_marches.tests.support import discover_hex, propose_in, put
 from camosur.shared.keys import person_pk
-
-SRD = Srd.load(SRD_DIR)
 
 
 @pytest.fixture
@@ -60,20 +57,15 @@ HOUR = 3600.0
 
 
 def sheet(name="Ada"):
-    return build(SRD, name, "Human", "Fighter")
+    return build(name, "Human", "Fighter")
 
 
-def proposed(store, *party):
-    exp = expedition.propose("", party[0], "find the tower", [], policy=TEXT)
-    for handle in party[1:]:
-        exp = expedition.join(exp, handle, [])
-    return campaigns.create_expedition(store, CAMP, exp)
+def proposed(store, *party, campaign=CAMP):
+    return propose_in(store, party[0], *party[1:], campaign=campaign)
 
 
-def started(store, *party, now=1000.0):
-    exp = proposed(store, *party)
-    pcs = {h: sheet(h) for h in party}
-    return expedition.start(exp, pcs, now)
+def logged(exp, *lines):
+    return replace(exp, log=(*exp.log, *lines))
 
 
 def test_discover_hex_writes_once(store):
@@ -89,9 +81,7 @@ def test_forget_player_deletes_pcs_pointers_and_leaves_open_expeditions(store, d
     store.create_pc("shut", "ada", sheet().item())
     store.create_pc(CAMP, "bob", sheet("Bob").item())
     exp = proposed(store, "ada", "bob")
-    solo = campaigns.create_expedition(
-        store, "shut", expedition.propose("", "ada", "x", [], policy=TEXT)
-    )
+    solo = proposed(store, "ada", campaign="shut")
     store.forget_player("ada")
     assert store.pc(CAMP, "ada") == {}
     assert store.pc("shut", "ada") == {}
@@ -109,9 +99,8 @@ def test_forget_player_with_no_characters_is_quiet(store):
 def test_forget_player_scrubs_the_handle_from_logs_journal_and_hexes(store, db):
     store.create_pc(CAMP, "ada", sheet().item())
     store.create_pc(CAMP, "bob", sheet("Bob").item())
-    exp = expedition.add_log(proposed(store, "ada", "bob"), "ada hp 3/12")
-    exp = expedition.add_log(exp, "the party rests")
-    campaigns.save_expedition(store, CAMP, exp, {})
+    exp = logged(proposed(store, "ada", "bob"), "ada hp 3/12", "the party rests")
+    put(store, CAMP, exp)
     store.add_journal(CAMP, 1.0, journal.entry("ada", "mine", None, policy=TEXT))
     store.add_journal(
         CAMP, 2.0, journal.entry("bob", "adagio is not ada", None, policy=TEXT)
@@ -128,13 +117,10 @@ def test_forget_player_scrubs_the_handle_from_logs_journal_and_hexes(store, db):
 def test_forget_player_scrubs_a_done_expedition_too(store):
     store.create_pc(CAMP, "ada", sheet().item())
     exp = proposed(store, "ada")
-    campaigns.save_expedition(
+    put(
         store,
         CAMP,
-        expedition.end(
-            expedition.Expedition(**{**exp.__dict__, "status": expedition.ACTIVE}), 5.0
-        ),
-        {},
+        replace(exp, status=expedition.DONE, ended=5.0),
     )
     store.forget_player("ada")
     done = store.expedition(CAMP, exp.id)
@@ -144,9 +130,8 @@ def test_forget_player_scrubs_a_done_expedition_too(store):
 def test_forget_player_scrubs_character_name_too(store):
     store.create_pc(CAMP, "erin", sheet("GraceVale").item())
     store.create_pc(CAMP, "bob", sheet("Bob").item())
-    exp = expedition.add_log(proposed(store, "erin", "bob"), "GraceVale hp 5/12")
-    exp = expedition.add_log(exp, "Bob keeps watch")
-    campaigns.save_expedition(store, CAMP, exp, {})
+    exp = logged(proposed(store, "erin", "bob"), "GraceVale hp 5/12", "Bob keeps watch")
+    put(store, CAMP, exp)
     store.add_journal(
         CAMP,
         1.0,
@@ -171,11 +156,9 @@ def test_forget_player_removes_their_hirelings_and_scrubs_the_names(store):
     store.create_pc(CAMP, "ada", sheet().item())
     store.create_pc(CAMP, "bob", sheet("Bob").item())
     exp = proposed(store, "ada", "bob")
-    exp = expedition.hire(exp, replace(sheet("Bram"), hirer="ada"), set())
-    exp = expedition.hire(exp, replace(sheet("Dane"), hirer="bob"), set())
-    exp = expedition.add_log(exp, "Bram keeps watch")
-    exp = expedition.add_log(exp, "Dane keeps watch")
-    campaigns.save_expedition(store, CAMP, exp, {})
+    exp = testing.hired(store, CAMP, exp, "Bram", "ada", "hire:1")
+    exp = testing.hired(store, CAMP, exp, "Dane", "bob", "hire:2")
+    put(store, CAMP, logged(exp, "Bram keeps watch", "Dane keeps watch"))
     store.add_journal(
         CAMP, 1.0, journal.entry("Bob", "Bram found tracks", None, policy=TEXT)
     )
@@ -197,15 +180,9 @@ def test_forget_player_removes_their_hirelings_and_scrubs_the_names(store):
 def test_forget_player_removes_their_hirelings_from_every_expedition(store):
     store.create_pc(CAMP, "ada", sheet().item())
     store.create_pc("shut", "ada", sheet().item())
-    first = expedition.hire(
-        proposed(store, "ada"), replace(sheet("Bram"), hirer="ada"), set()
-    )
-    campaigns.save_expedition(store, CAMP, first, {})
-    second = campaigns.create_expedition(
-        store, "shut", expedition.propose("", "ada", "x", [], policy=TEXT)
-    )
-    second = expedition.hire(second, replace(sheet("Cora"), hirer="ada"), set())
-    campaigns.save_expedition(store, "shut", second, {})
+    first = testing.hired(store, CAMP, proposed(store, "ada"), "Bram", "ada")
+    second = proposed(store, "ada", campaign="shut")
+    second = testing.hired(store, "shut", second, "Cora", "ada")
     store.forget_player("ada")
     assert store.expedition(CAMP, first.id).hirelings == {}
     assert store.expedition("shut", second.id).hirelings == {}

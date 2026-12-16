@@ -3,9 +3,8 @@ from dataclasses import replace
 
 import pytest
 from botocore.exceptions import ClientError
-from margrave import campaigns, characters, expedition
+from margrave import characters, expedition, roster
 from margrave.characters import Character, build
-from margrave.tests.support import CAMPAIGN, SRD
 
 from camosur.brain import llm
 from camosur.brain.activities import activities
@@ -21,9 +20,12 @@ from camosur.brain.west_marches.activity import WEST_MARCHES
 from camosur.brain.west_marches.commands import TEXT
 from camosur.brain.west_marches.store import campaign_store
 from camosur.brain.west_marches.tests.support import (
+    CAMPAIGN,
     ScriptedBedrock,
     away,
     open_campaign,
+    propose_in,
+    put,
     says,
 )
 from camosur.brain.west_marches.tests.test_turn import (
@@ -375,7 +377,7 @@ def test_tick_ends_a_timed_out_expedition_and_brings_the_party_home(app, here, c
         assert back.xp == 150
     (entry,) = gs.journal("west", 10)
     assert entry["author"] == "camosur"
-    assert entry["text"] == expedition.summary(SRD, done)
+    assert entry["text"] == expedition.summary(done)
     assert entry["expedition"] == exp.id
 
 
@@ -389,10 +391,10 @@ def test_a_dying_solo_pc_at_timeout_is_ready_for_a_new_expedition(app, here, clo
     gs.put_pc("west", "ada", dying.item())
     WEST_MARCHES.tick(session(app))
     back = Character.from_item(gs.pc("west", "ada"))
-    again = expedition.propose(
-        "0002", "ada", "again", gs.expeditions("west").values(), policy=TEXT
-    )
-    assert expedition.start(again, {"ada": back}, clock.now)[0].status == "active"
+    assert back.expedition is None
+    again = propose_in(gs, "ada", goal="again")
+    started = roster.start(gs, "west", again, now=clock.now, policy=TEXT)
+    assert started is not None and started.status == expedition.ACTIVE
 
 
 def test_the_tick_uses_the_campaign_pace(app, here, clock):
@@ -417,9 +419,7 @@ def test_a_recent_party_turn_holds_chat(app, here, clock):
     open_campaign(app.store)
     exp = away(app.store, clock.now - HOUR)
     gs = campaign_store(app.store)
-    assert campaigns.save_expedition(
-        gs, "west", replace(exp, last_turn=clock.now - 60), {}
-    )
+    put(gs, "west", replace(exp, last_turn=clock.now - 60))
     assert WEST_MARCHES.holds(session(app))
 
 
@@ -463,10 +463,8 @@ def test_forget_brings_home_a_party_the_handle_was_alone_in(app, here, clock):
 def test_forget_ends_and_reports_a_proposal_the_handle_was_alone_in(app, here):
     open_campaign(app.store)
     gs = campaign_store(app.store)
-    gs.create_pc("west", "ada", build(SRD, "Ada", "Human", "Fighter").item())
-    campaigns.create_expedition(
-        gs, "west", expedition.propose("", "ada", "find the tower", [], policy=TEXT)
-    )
+    gs.create_pc("west", "ada", build("Ada", "Human", "Fighter").item())
+    propose_in(gs, "ada")
     assert WEST_MARCHES.forget(app.store, "ada") == [
         "ended expedition 0001 in west: nobody else was in it",
         "deleted character Ada in west",

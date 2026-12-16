@@ -2,11 +2,10 @@ from dataclasses import replace
 
 import pytest
 from margrave import actions, hexmap, sites
-from margrave.tests.test_actions import KOBOLD, make, pc
 
 from camosur.brain.limits import LIMITS
 from camosur.brain.west_marches import context, gm
-from camosur.brain.west_marches.commands import TEXT
+from camosur.brain.west_marches.tests.support import KOBOLD, make, pc, proposal
 
 HEARD = [
     {
@@ -263,14 +262,12 @@ def test_gm_prompts_include_identity_and_west_marches_but_exclude_chat_style(per
 
 
 def test_no_gm_prompt_or_table_line_carries_a_dnd_placeholder(persona):
-    from margrave import expedition
-
     from camosur.brain.west_marches import guide
 
     board = make()
     opening = context.build_opening(persona, board, "Oakhaven", ["wolves"])
     turn = context.build(persona, board, HEARD, TALK, "camosur")
-    exp = expedition.propose("0001", "ada", "find the tower", [], policy=TEXT)
+    exp = proposal()
     texts = [
         opening[0],
         opening[1][0]["content"],

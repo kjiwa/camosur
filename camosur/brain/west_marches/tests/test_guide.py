@@ -3,17 +3,26 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
-from margrave import actions, campaigns, expedition, hexmap, sites
+from margrave import actions, expedition, hexmap, sites
 from margrave.characters import Character, build
-from margrave.tests.support import CAMPAIGN, SRD
 
 import camosur.brain.commands  # noqa: F401 - populates command registry
 from camosur.brain.commands import run
 from camosur.brain.west_marches import guide
-from camosur.brain.west_marches.commands import TEXT, run_dnd
+from camosur.brain.west_marches.commands import run_dnd
 from camosur.brain.west_marches.store import campaign_store
+from camosur.brain.west_marches.tests.support import (
+    CAMPAIGN,
+    SRD,
+    ask,
+    away,
+    hire,
+    open_campaign,
+    proposal,
+    propose_in,
+    put,
+)
 from camosur.brain.west_marches.tests.support import GAME_CONFIG as CONFIG
-from camosur.brain.west_marches.tests.support import ask, away, hire, open_campaign
 
 LA = ZoneInfo("America/Los_Angeles")
 NOW = datetime(2026, 11, 24, 18, 45, tzinfo=LA)
@@ -49,7 +58,7 @@ def test_guide_steps_lead_with_the_board_and_status_before_propose():
 
 
 def test_expedition_started_points_at_status_and_the_board():
-    exp = expedition.propose("0001", "ada", "Clear the Hollow Shrine", [], policy=TEXT)
+    exp = proposal(goal="Clear the Hollow Shrine")
     lines = guide.expedition_started(exp, "Oakby", ("Ada",))
     assert "!dnd status" in lines[-1]
     assert "!dnd board" in lines[-1]
@@ -57,9 +66,7 @@ def test_expedition_started_points_at_status_and_the_board():
 
 
 def test_expedition_started_names_the_target_when_given_one():
-    exp = expedition.propose(
-        "0001", "ada", "Clear it", [], target=SITE_HEX, policy=TEXT
-    )
+    exp = proposal(goal="Clear it", target=SITE_HEX)
     line = (
         "Target: Hollow Shrine at -1,1, 1 hex sw, stage 0/3, bounty 200 xp and 700 cp."
     )
@@ -130,11 +137,8 @@ def test_expedition_start_posts_to_campaign_channel(store):
 def test_expedition_start_post_names_the_hirelings(store):
     open_campaign(store)
     gs = campaign_store(store)
-    assert gs.create_pc(
-        CAMPAIGN, "ada", build(SRD, "Mira Vale", "Human", "Fighter").item()
-    )
-    exp = expedition.propose("", "ada", "Scout the ruins", [], policy=TEXT)
-    hire(store, campaigns.create_expedition(gs, CAMPAIGN, exp))
+    assert gs.create_pc(CAMPAIGN, "ada", build("Mira Vale", "Human", "Fighter").item())
+    hire(store, propose_in(gs, "ada", goal="Scout the ruins"))
     started = run_dnd(store, CONFIG, NOW, "expedition start", sender="ada")
     assert started.ok, started.lines
     assert "Party: Mira Vale, Bram (hired)." in started.posts[0].lines[0]
@@ -208,24 +212,14 @@ def test_chat_prompt_includes_table_note_when_campaign_is_idle_and_omits_when_ac
 
 
 def _store_pc(store, handle, status=None):
-    item = build(SRD, handle.title(), "Human", "Fighter").item()
+    item = build(handle.title(), "Human", "Fighter").item()
     if status:
         item["status"] = status
     assert campaign_store(store).create_pc(CAMPAIGN, handle, item)
 
 
 def _propose(store, leader, *joined):
-    gs = campaign_store(store)
-    exp = expedition.propose(
-        "",
-        leader,
-        "find the tower",
-        list(gs.expeditions(CAMPAIGN).values()),
-        policy=TEXT,
-    )
-    for handle in joined:
-        exp = expedition.join(exp, handle, [])
-    return campaigns.create_expedition(gs, CAMPAIGN, exp)
+    return propose_in(campaign_store(store), leader, *joined)
 
 
 def _next(store, handle):
@@ -312,7 +306,11 @@ def test_next_step_for_a_member_waits_for_the_leader_by_character_name(store):
 def test_next_step_for_a_member_whose_leader_has_no_character_says_the_leader(store):
     open_campaign(store)
     _store_pc(store, "bob")
-    _propose(store, "ghost", "bob")
+    put(
+        campaign_store(store),
+        CAMPAIGN,
+        replace(proposal("ghost"), party=("ghost", "bob")),
+    )
     assert _next(store, "bob") == (
         "Next: wait for the leader to run !dnd expedition start | !dnd expedition leave"
     )
@@ -331,7 +329,7 @@ def test_a_finished_expedition_leaves_the_player_in_town(store, clock):
     open_campaign(store)
     exp = away(store, clock.now, party=("ada",))
     gs = campaign_store(store)
-    campaigns.save_expedition(gs, CAMPAIGN, expedition.end(exp, clock.now), {})
+    put(gs, CAMPAIGN, replace(exp, status=expedition.DONE, ended=clock.now))
     assert _commands(_next(store, "ada")) == [
         "!dnd board",
         "!dnd expedition propose <goal...>",
@@ -339,7 +337,9 @@ def test_a_finished_expedition_leaves_the_player_in_town(store, clock):
 
 
 SITE_HEX = (-1, 1)
-SITE_NAME = sites.site(7, *SITE_HEX).name
+_SITE = sites.site(7, *SITE_HEX)
+assert _SITE
+SITE_NAME = _SITE.name
 FAR_HEX = (2, -1)
 
 
@@ -351,7 +351,7 @@ def _afield(store, clock, hex_=(0, 0), target=None, foes=(), done=False, stages=
         item = hexmap.hex_item(7, q, r, "2026-11-20", exp.id)
         gs.put_hex(CAMPAIGN, q, r, {**item, "stage": stage})
     moved = replace(exp, hex=hex_, target=target, foes=tuple(foes), done=done)
-    assert campaigns.save_expedition(gs, CAMPAIGN, moved, {})
+    put(gs, CAMPAIGN, moved)
     return moved
 
 
@@ -449,9 +449,9 @@ def test_foes_come_before_the_site_and_the_site_before_going_home(store, clock):
     assert "attack goblin-1" in _next(store, "ada")
     gs = campaign_store(store)
     exp = gs.expedition(CAMPAIGN, "0001")
-    campaigns.save_expedition(gs, CAMPAIGN, replace(exp, foes=()), {})
+    put(gs, CAMPAIGN, replace(exp, foes=()))
     assert f"explore the {SITE_NAME}" in _next(store, "ada")
-    campaigns.save_expedition(gs, CAMPAIGN, replace(exp, foes=(), hex=(1, 0)), {})
+    put(gs, CAMPAIGN, replace(exp, foes=(), hex=(1, 0)))
     assert "!dnd expedition end" in _next(store, "ada")
 
 
@@ -507,11 +507,7 @@ def test_a_proposed_contract_has_no_target_line_until_it_starts(store):
     open_campaign(store)
     _store_pc(store, "ada")
     gs = campaign_store(store)
-    campaigns.create_expedition(
-        gs,
-        CAMPAIGN,
-        expedition.propose("", "ada", "Clear it", [], target=FAR_HEX, policy=TEXT),
-    )
+    propose_in(gs, "ada", goal="Clear it", target=FAR_HEX)
     assert not any(
         line.startswith("Target:")
         for line in guide.status(store, CONFIG, CAMPAIGN, "ada", "efnet")
@@ -531,7 +527,7 @@ def test_the_longest_afield_lines_fit_one_irc_line():
         foes,
         f"Next: !dnd explore the {site}",
         f"Target: {site} at -99,-99, 99 hexes nw, stage 3/3, bounty 99999 xp and 99999 cp.",
-        f"Your last expedition: {expedition.summary(SRD, replace(expedition.propose('0001', 'ada', 'x' * expedition.GOAL_MAX, [], policy=TEXT), party=('a',) * 60, target=(9, 9), done=True, xp=99999))} Returned 2026-11-20.",
+        f"Your last expedition: {expedition.summary(replace(proposal(goal='x' * expedition.GOAL_MAX), party=('a',) * 60, target=(9, 9), done=True, xp=99999))} Returned 2026-11-20.",
     ]
     assert all(len(line.encode()) < 400 for line in lines)
 
@@ -549,11 +545,10 @@ def test_following_the_travel_direction_reaches_any_target_in_its_distance(
                 continue
             here, steps = (0, 0), 0
             while here != target:
-                campaigns.save_expedition(
+                put(
                     gs,
                     CAMPAIGN,
                     replace(gs.expedition(CAMPAIGN, exp.id), hex=here, target=target),
-                    {},
                 )
                 heading = _commands(_next(store, "ada"))[0].removeprefix("!dnd go ")
                 dq, dr = hexmap.DIRECTIONS[heading]

@@ -1,9 +1,9 @@
 """A play command's words as one tool call, with the choices named when one is unknown."""
 
-from margrave import hexmap, intent, rules, sites
+from margrave import hexmap, intent, sites, srd
 from margrave.characters import DEAD, Character
 from margrave.rounds import Act, hit_dice_to_spend, weapons
-from margrave.table import Table, srd
+from margrave.table import Table
 
 from camosur.brain.commands.parse import split
 from camosur.brain.commands.registry import PLAYER, CommandError
@@ -130,8 +130,8 @@ def _healed(board: Table, word: str) -> str:
 
 def _aim(board: Table, name: str, target: str) -> dict:
     """The tool arguments that name what the spell is aimed at."""
-    spell = srd().spells[name]
-    effect = next((k for k in rules.EFFECTS if k in spell), None)
+    spell = srd.bundled().spells[name]
+    effect = next((k for k in srd.EFFECTS if k in spell), None)
     if effect == "heal":
         return {"target": _healed(board, target)} if target else {}
     if effect == "damage" or "save" in spell:

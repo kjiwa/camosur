@@ -6,9 +6,9 @@ from dataclasses import replace
 from pathlib import Path
 
 from margrave import actions
-from margrave.tests.test_actions import make
 
 from camosur.brain.west_marches import log_failure
+from camosur.brain.west_marches.tests.support import make
 
 GAME = Path(__file__).resolve().parents[1]
 

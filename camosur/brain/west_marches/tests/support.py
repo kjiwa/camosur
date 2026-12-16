@@ -1,9 +1,13 @@
 """The game on camosur's test doubles: a config with the game's route, a campaign in the
 store, and a scripted Bedrock."""
 
+import re
 from dataclasses import replace
 
-from margrave.tests.support import CAMPAIGN, away_in, hire_in
+from margrave import roster, srd, testing
+from margrave.expedition import Expedition
+from margrave.memory import MemoryRepository
+from margrave.text import TextPolicy
 
 from camosur.brain.config import Route
 from camosur.brain.testing import CONFIG, LOCAL
@@ -12,6 +16,40 @@ from camosur.brain.west_marches import ROUTE
 from camosur.brain.west_marches.store import HEX_PREFIX, campaign_pk, campaign_store
 
 CHANNEL = "efnet##lobby"
+CAMPAIGN = "west"
+SRD = srd.bundled()
+KOBOLD = {"id": "kobold-1", "name": "Kobold", "hp": 5, "hp_max": 5}
+_IDENTIFIER = re.compile(r"@|\d[\d -]{6,}\d")
+
+
+def _typed(noun: str, verb: str = "", *values: object) -> str:
+    return " ".join(str(p) for p in ("!dnd", noun, verb, *values) if p != "")
+
+
+TEXT = TextPolicy(lambda text: _IDENTIFIER.search(text) is not None, _typed)
+pc = testing.character
+
+
+def memory_repository():
+    """An in-memory repository holding a campaign named `CAMPAIGN`."""
+    repo = MemoryRepository()
+    assert repo.create_campaign(CAMPAIGN, 7)
+    return repo
+
+
+def make(*args, **changes):
+    """`testing.table_with` under the game's text policy."""
+    return replace(testing.table_with(*args, **changes), policy=TEXT)
+
+
+def away_in(gs, started, party=("ada", "bob"), classes=None, xp=300):
+    """`testing.party_away` in `CAMPAIGN`."""
+    return testing.party_away(gs, CAMPAIGN, started, party, classes, xp)
+
+
+def hire_in(gs, exp, *args, **changes):
+    """`testing.hired` in `CAMPAIGN`."""
+    return testing.hired(gs, CAMPAIGN, exp, *args, **changes)
 
 
 def with_game_route(config, model="model.a", max_output_tokens=400):
@@ -91,3 +129,25 @@ class ScriptedBedrock:
         if isinstance(response, Exception):
             raise response
         return response
+
+
+def put(repo, campaign, exp, pcs=None):
+    """Stores the expedition and the characters as they are, with none of `roster`'s checks."""
+    repo.put_expedition(campaign, exp)
+    for handle, sheet in (pcs or {}).items():
+        repo.put_pc(campaign, handle, sheet.item())
+
+
+def proposal(leader="ada", goal="find the tower", id_="0001", **changes):
+    """A proposed expedition that no repository holds."""
+    return Expedition(id_, leader, (leader,), goal, **changes)
+
+
+def propose_in(repo, leader, *joined, goal="find the tower", campaign=CAMPAIGN, **kw):
+    """The stored proposal of `leader` that `joined` have joined; each handle already
+    has a character in `campaign`."""
+    exp = roster.propose(repo, campaign, leader, goal, policy=TEXT, **kw)
+    for handle in joined:
+        assert roster.join(repo, campaign, exp, handle)
+        exp = repo.expeditions(campaign)[exp.id]
+    return exp

@@ -39,9 +39,9 @@ def _board(ctx: Context, campaign: str) -> table.Table:
         campaign_store(ctx.store),
         campaign,
         exp,
-        ctx.rng or Random(),
-        ctx.clock.timestamp(),
-        frozenset((ctx.sender,)),
+        rng=ctx.rng or Random(),
+        now=ctx.clock.timestamp(),
+        actors=frozenset((ctx.sender,)),
         policy=TEXT,
         on_failure=log_failure,
     )
@@ -57,7 +57,7 @@ def _play(ctx: Context, build: Builder, words: str) -> list[str]:
     results = gm.results(calls)
     if not results:
         raise CommandError(refused[0])
-    if not table.settle(campaign_store(ctx.store), table.stamp(board), bot_nick(ctx)):
+    if not table.settle(campaign_store(ctx.store), board, author=bot_nick(ctx)):
         raise CommandError(changed())
     after = guide.after_turn(ctx.store, board, ctx.sender, ctx.config.offline)
     return [*results, *refused, after]

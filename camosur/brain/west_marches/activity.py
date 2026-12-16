@@ -246,11 +246,11 @@ class WestMarches:
         limit = expedition.idle_limit(meta)
         timed_out = roster.upkeep(
             gs,
-            TEXT,
             campaign,
-            session.now,
-            session.nick,
+            now=session.now,
             closed=budget_status(session) == "hard",
+            author=session.nick,
+            policy=TEXT,
         )
         for exp in timed_out:
             post.say(
@@ -285,7 +285,9 @@ class WestMarches:
         with store.transaction():
             for campaign in gs.pc_campaigns(handle):
                 name = gs.pc(campaign, handle).get("name", handle)
-                for exp in roster.abandon(gs, TEXT, campaign, handle, store.clock()):
+                for exp in roster.abandon(
+                    gs, campaign, handle, now=store.clock(), policy=TEXT
+                ):
                     lines.append(
                         f"ended expedition {exp.id} in {campaign}: nobody else was in it"
                     )
