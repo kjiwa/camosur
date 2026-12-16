@@ -188,21 +188,13 @@ class Db:
             ).fetchall()
         return {source: sk for source, sk in rows if source}
 
-    def said(self) -> list[dict]:
-        """Every line said in a channel or a private message."""
+    def conversation_events(self) -> list[dict]:
+        """Every stored event of a channel or a private message."""
         with self.lock:
             rows = self.conn.execute(
                 "SELECT pk, sk, body FROM items WHERE sk >= ? AND sk < ? "
-                "AND (pk LIKE ? OR pk LIKE ?) "
-                "AND json_extract(body, '$.kind') IN (?, ?)",
-                (
-                    EVENT_PREFIX,
-                    EVENT_END,
-                    f"{CHAN_PREFIX}%",
-                    f"{PRIV_PREFIX}%",
-                    SAY,
-                    ACT,
-                ),
+                "AND (pk LIKE ? OR pk LIKE ?)",
+                (EVENT_PREFIX, EVENT_END, f"{CHAN_PREFIX}%", f"{PRIV_PREFIX}%"),
             ).fetchall()
         return [_item(row) for row in rows]
 

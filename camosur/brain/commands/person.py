@@ -22,7 +22,10 @@ from camosur.brain.commands.records import (
 )
 from camosur.brain.commands.registry import CommandError, Context, command
 from camosur.brain.config import Owner
+from camosur.brain.lines import HUMAN_KINDS
+from camosur.brain.transport import display_name as nick_of
 from camosur.brain.transport import fold as casefold
+from camosur.brain.turn.people import seen_snippet
 from camosur.shared.keys import GUEST_PREFIX, MASK, PRIV_PREFIX, split_id, split_pk
 
 FORGOTTEN = "notes, follow-ups, stats, characters and the lines they said"
@@ -145,54 +148,65 @@ def rm(ctx: Context, found: str) -> list[str]:
         raise CommandError(
             f'{found} is the owner; "person forget {found}" clears {FORGOTTEN}'
         )
+    events = _events_of(ctx, found)
     with ctx.store.transaction():
-        removed = [*_forget_lines(ctx, found), *_forget_all(ctx, found)]
+        removed = [*_forget_lines(ctx, events), *_forget_all(ctx, found)]
         keys = [{"pk": i["pk"], "sk": i["sk"]} for i in ctx.store.person_items(found)]
         keys += [{"pk": MASK, "sk": i["sk"]} for i in mask_ids(ctx, found).values()]
         ctx.store.delete_items(keys)
     return [f"removed {found} and everything stored about them", *removed]
 
 
-def _forget_lines(ctx: Context, found: str) -> list[str]:
-    """Deletes what `found` said and what `!seen` quotes of it; needs their masks in place."""
-    lines = _lines_of(ctx, found)
-    ctx.store.delete_items(lines)
-    for line in lines:
-        ctx.store.delete_channel_seen(line["pk"], identity.nick_of(line["source"]))
-    return [f"deleted {_plural(len(lines), 'line')} they said"] if lines else []
+def _events_of(ctx: Context, found: str) -> list[dict]:
+    """The stored events whose source resolves to `found` as certain, on each one's network.
 
+    Read before the command's transaction: it scans every kept line.
+    """
+    by_network: dict[str, tuple[Owner, dict[str, list[str]]]] = {}
 
-def _lines_of(ctx: Context, found: str) -> list[dict]:
-    """The stored lines whose source resolves to `found` as certain, on each line's network."""
-    masks = ctx.store.mask_items()
-    owners: dict[str, Owner] = {}
-
-    def is_theirs(line: dict) -> bool:
-        network = split_pk(line["pk"])[0]
-        if network not in owners:
-            owners[network] = identity.effective_owner(
+    def known(network: str) -> tuple[Owner, dict[str, list[str]]]:
+        if network not in by_network:
+            masks: dict[str, list[str]] = {}
+            for item in ctx.store.mask_items():
+                if item.get("network", ctx.config.default_network) == network:
+                    masks.setdefault(item["handle"], []).append(item["mask"])
+            owned_by = identity.effective_owner(
                 ctx.config, ctx.store.runtime(), ctx.store.auth(network), network
             )
-        here = [
-            m["mask"]
-            for m in masks
-            if m["handle"] == found
-            and m.get("network", ctx.config.default_network) == network
-        ]
+            by_network[network] = owned_by, masks
+        return by_network[network]
+
+    def is_theirs(event: dict) -> bool:
+        network = split_pk(event["pk"])[0]
+        owned_by, masks = known(network)
         who = identity.resolve(
-            line["source"],
-            owners[network],
-            {found: here},
+            event.get("source", ""),
+            owned_by,
+            masks,
             {},
             ctx.clock.timestamp(),
             network,
-            account=line.get("account"),
+            account=event.get("account"),
         )
         return who == identity.Identity(found, identity.CERTAIN)
 
     return [
-        line for line in ctx.store.said() if not line.get("self") and is_theirs(line)
+        e
+        for e in ctx.store.conversation_events()
+        if "!" in e.get("source", "") and not e.get("self") and is_theirs(e)
     ]
+
+
+def _forget_lines(ctx: Context, events: list[dict]) -> list[str]:
+    """Deletes the lines among `events` and each last-seen record that quotes one of them."""
+    lines = [e for e in events if e.get("kind") in HUMAN_KINDS]
+    ctx.store.delete_items(lines)
+    for event in events:
+        who = nick_of(event["source"])
+        quoted = ctx.store.channel_seen(event["pk"], who).get("text")
+        if quoted and quoted == seen_snippet(event.get("text", "")):
+            ctx.store.delete_channel_seen(event["pk"], who)
+    return [f"deleted {_plural(len(lines), 'line')} they said"] if lines else []
 
 
 def _forget_all(ctx: Context, found: str) -> list[str]:
@@ -211,6 +225,7 @@ def _forget_all(ctx: Context, found: str) -> list[str]:
     types=(handle,),
 )
 def forget(ctx: Context, found: str) -> list[str]:
+    events = _events_of(ctx, found)
     with ctx.store.transaction():
-        removed = [*_forget_lines(ctx, found), *_forget_all(ctx, found)]
+        removed = [*_forget_lines(ctx, events), *_forget_all(ctx, found)]
     return [f"cleared notes, follow-ups, stats and characters for {found}", *removed]

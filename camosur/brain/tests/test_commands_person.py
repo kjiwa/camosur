@@ -299,3 +299,37 @@ def test_forgetting_the_owner_finds_their_lines_by_account(store):
 
     assert "deleted 1 line they said" in ask(store, "person forget erin")
     assert _texts(store) == {"logged out"}
+
+
+def test_forgetting_a_person_keeps_the_lines_of_someone_a_broader_mask_matches(store):
+    add_person(store, "carol", "*!~carol@198.51.100.7")
+    add_person(store, "dan", "*!*@198.51.100.*")
+    _said(store, "CHAN#efnet##den", 1, "carol!~carol@198.51.100.7", "carol's")
+    _said(store, "CHAN#efnet##den", 2, "dan!~dan@198.51.100.8", "dan's")
+
+    assert "deleted 1 line they said" in ask(store, "person forget dan")
+    assert _texts(store) == {"carol's"}
+
+
+def test_forgetting_a_person_keeps_the_record_of_whoever_has_their_old_nick_now(store):
+    _bob_has_talked(store)
+    taken = {"nick": "bob", "kind": "say", "text": "a different bob"}
+    store.put_channel_seen("CHAN#efnet##den", "bob", taken)
+
+    ask(store, "person forget bob")
+
+    assert store.channel_seen("CHAN#efnet##den", "bob") == taken
+
+
+def test_forgetting_a_person_deletes_a_quit_message_seen_quotes(store):
+    _bob_has_talked(store)
+    _said(
+        store, "CHAN#efnet##den", 9, "bob!~bob@198.51.100.7", "off to bed", kind="QUIT"
+    )
+    store.put_channel_seen(
+        "CHAN#efnet##den", "bob", {"nick": "bob", "kind": "quit", "text": "off to bed"}
+    )
+
+    ask(store, "person forget bob")
+
+    assert store.channel_seen("CHAN#efnet##den", "bob") == {}

@@ -545,3 +545,19 @@ def test_an_opener_addressed_to_an_absent_nick_is_not_open_to_the_room():
 
     assert audience_of(event, recent) == ROOM
     assert not answers(event, recent)
+
+
+def test_a_nick_prefix_addresses_even_after_a_bare_mention_of_the_same_nick():
+    event = line("ada", "i thought eve had left. eve: you there?", 5, 2)
+
+    assert audience_of(event, [joined("eve", 300, 1)]) == other("eve")
+
+
+def test_a_bare_mention_of_a_speaker_under_their_new_nick_is_for_them():
+    renamed = {**line("bo", "", 40, 2), "kind": "NICK", "new_nick": "bo_"}
+    seen = {**line("bo_", "", 30, 3), "kind": "JOIN"}
+    recent = [line("bo", "long day", 60, 1), renamed, seen]
+
+    assert audience_of(line("ada", "what do you reckon bo_?", 5, 4), recent) == other(
+        "bo_"
+    )

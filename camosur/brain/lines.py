@@ -60,8 +60,17 @@ def names(text: str, nicks: tuple[str, ...]) -> bool:
 
 
 def _find(text: str, nick: str) -> re.Match | None:
-    pattern = rf"(?<![{NICK_CHARS}]){re.escape(nick)}(?![{NICK_CHARS}])"
-    return re.search(pattern, text, re.IGNORECASE)
+    return re.search(_as_word(nick), text, re.IGNORECASE)
+
+
+def _mention(text: str, nick: str) -> re.Match | None:
+    """The first place `text` writes `nick:` or `nick,`, else the first place it names `nick`."""
+    found = list(re.finditer(_as_word(nick), text, re.IGNORECASE))
+    return next((m for m in found if _prefixed(m, text)), found[0] if found else None)
+
+
+def _as_word(nick: str) -> str:
+    return rf"(?<![{NICK_CHARS}]){re.escape(nick)}(?![{NICK_CHARS}])"
 
 
 def _prefixed(match: re.Match, text: str) -> bool:
@@ -107,14 +116,25 @@ class _History(NamedTuple):
     humans: list[dict]
     seen: tuple[str, ...]
     has_spoken: HasSpoken
+    renamed: dict[str, str]
 
     def addresses(self, match: re.Match, line: dict, nick: str) -> bool:
         """A bare mention of a nick that has never spoken is talk about it, not to it."""
         return _prefixed(match, line["text"]) or self._spoke(nick, sk_of(line))
 
     def _spoke(self, nick: str, before_sk: str) -> bool:
-        in_window = any(_by(e, nick) and e["sk"] < before_sk for e in self.humans)
-        return in_window or self.has_spoken(nick, before_sk)
+        return any(
+            self.has_spoken(name, before_sk)
+            or any(_by(e, name) and e["sk"] < before_sk for e in self.humans)
+            for name in self._names_of(nick)
+        )
+
+    def _names_of(self, nick: str) -> list[str]:
+        """`nick` and the nicks it was changed from."""
+        chain = [casefold(nick)]
+        while (old := self.renamed.get(chain[-1])) and old not in chain:
+            chain.append(old)
+        return chain
 
 
 def asks_room(event: dict, recent: list[dict], has_spoken: HasSpoken) -> bool:
@@ -130,7 +150,7 @@ def _singles_out(line: dict, history: _History) -> bool:
     """True when the line has a `nick:` prefix or addresses a nick of `history.seen`."""
     text = line["text"].strip()
     return bool(NICK_PREFIX.match(text)) or any(
-        (m := _find(line["text"], n)) and history.addresses(m, line, n)
+        (m := _mention(line["text"], n)) and history.addresses(m, line, n)
         for n in history.seen
     )
 
@@ -193,7 +213,12 @@ def answers_room_question(
 def _history(event: dict, recent: list[dict], has_spoken: HasSpoken) -> _History:
     before = sorted((e for e in recent if e["sk"] < event["sk"]), key=sk_of)
     humans = [e for e in before if e["kind"] in HUMAN_KINDS]
-    return _History(humans, seen_nicks(before), has_spoken)
+    renamed = {
+        casefold(e["new_nick"]): casefold(nick_of(e["source"]))
+        for e in before
+        if e["kind"] == "NICK" and e.get("new_nick")
+    }
+    return _History(humans, seen_nicks(before), has_spoken, renamed)
 
 
 def _open_to_room(line: dict, history: _History) -> bool:
@@ -219,7 +244,7 @@ def _addressee(
     found = [
         (not _prefixed(m, text), m.start(), n)
         for n in candidates
-        if (m := _find(text, n)) and history.addresses(m, line, n)
+        if (m := _mention(text, n)) and history.addresses(m, line, n)
     ]
     return Audience(OTHER, min(found)[2]) if found else None
 

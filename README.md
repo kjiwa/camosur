@@ -157,7 +157,7 @@ Rules and play: SRD 5.1 rules core (Fighter, Rogue, Cleric, Wizard to level 5; f
 
 ### What is kept
 
-Lines said in a channel are kept until a person is forgotten. Private messages, joins, parts, quits and nick changes expire after 30 days. `person forget <handle>` and `person rm <handle>` delete the lines that person said, in channels and in private, along with what `!seen` quotes of them; lines in which others quote or name them stay. A deleted line remains in any backup of the database until that backup expires.
+Lines said in a channel are kept until a person is forgotten. Private messages, joins, parts, quits and nick changes expire after 30 days. `person forget <handle>` and `person rm <handle>` delete the lines that person said, in channels and in private, along with what `!seen` quotes of them; lines in which others quote or name them stay. A flag keeps its copy of the lines around it until `flag rm` removes it, and a deleted line remains in any backup of the database until that backup expires.
 
 ### Owner commands
 
