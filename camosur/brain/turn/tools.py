@@ -27,14 +27,20 @@ class Asked(NamedTuple):
 
 
 def loop(ask: Ask, messages: Sequence[llm.Turn | dict], tools: Tools) -> Asked:
-    """Asks until the model answers without a tool call. At most `ROUNDS` calls are run,
-    and the tool calls of the reply after that are ignored."""
+    """Asks until the model answers. At most `ROUNDS` tool calls are run, counting those
+    already in `messages`, so a redraft has what its first draft left. A reply past that
+    which only calls a tool is refused and asked for once more."""
     messages = list(messages)
-    used = 0
+    used = sum(len(m.tool_results) for m in messages if isinstance(m, llm.Turn))
+    refused = False
     while True:
         reply = ask(messages)
-        if reply is None or reply.filtered or not reply.tool_uses or used >= ROUNDS:
+        if reply is None or reply.filtered or not reply.tool_uses:
             return Asked(reply, messages)
+        if used >= ROUNDS:
+            if refused or reply.text.strip():
+                return Asked(reply, messages)
+            refused = True
         answers = tuple(
             tools.run(use)
             if used + i < ROUNDS

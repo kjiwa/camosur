@@ -177,7 +177,7 @@ def _retry_converse(
 ) -> list[outbox.Line] | None:
     # The tools stay declared: the messages may hold calls to them.
     retry_messages = redraft_messages(messages, prior_text, reason)
-    result = _call(session, output, system, retry_messages, tools)
+    result, _ = _draw(session, output, system, retry_messages, tools)
     if result is None:
         return None
     if result.filtered:

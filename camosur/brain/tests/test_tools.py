@@ -69,15 +69,52 @@ def test_the_last_round_is_told_there_are_no_more():
     assert asked[2][-1].text == "no more"
 
 
-def test_a_model_that_never_stops_searching_gets_the_cap_and_one_last_call():
+def test_a_model_that_never_stops_searching_is_asked_once_more_and_no_further():
     asked, ran = [], []
-    replies = [_searches("a"), _searches("b"), _searches("c"), _says("unreached")]
+    replies = [_searches(x) for x in "abcd"] + [_says("unreached")]
 
     result = tools.loop(_ask(replies, asked), START, _tools(ran))
 
     assert ran == ["a", "b"]
-    assert len(asked) == tools.ROUNDS + 1
-    assert result.reply.tool_uses[0].id == "c"
+    assert len(asked) == tools.ROUNDS + 2
+    assert result.reply.tool_uses[0].id == "d"
+
+
+def test_a_search_past_the_cap_is_refused_and_the_model_can_still_answer():
+    asked, ran = [], []
+    replies = [_searches("a"), _searches("b"), _searches("c"), _says("no idea")]
+
+    result = tools.loop(_ask(replies, asked), START, _tools(ran))
+
+    refused = asked[3][-1].tool_results
+    assert [(r.id, r.text, r.ok) for r in refused] == [("c", "no more", False)]
+    assert result.reply.text == "no idea"
+
+
+def test_words_beside_a_search_past_the_cap_are_the_answer():
+    asked, ran = [], []
+    both = _searches("c")._replace(text="no idea", raw_text="no idea")
+
+    result = tools.loop(
+        _ask([_searches("a"), _searches("b"), both], asked), START, _tools(ran)
+    )
+
+    assert result.reply.text == "no idea"
+    assert len(asked) == 3
+
+
+def test_calls_already_in_the_messages_count_against_the_cap():
+    asked, ran = [], []
+    first = tools.loop(
+        _ask([_searches("a"), _searches("b"), _says("draft")], asked),
+        START,
+        _tools(ran),
+    )
+
+    redraft = [*first.messages, {"role": "user", "content": "again"}]
+    tools.loop(_ask([_searches("c"), _says("redrafted")], asked), redraft, _tools(ran))
+
+    assert ran == ["a", "b"]
 
 
 def test_calls_past_the_cap_in_one_reply_are_answered_without_running():

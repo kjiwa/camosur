@@ -377,7 +377,8 @@ def stop_line(case: Case) -> dict | None:
 
 def search_for(case: Case) -> recall.Recall | None:
     """The log search production offers this case's turn, over its log and transcript;
-    None for a turn that is offered none."""
+    None for a turn that is offered none. A private message is taken to be from a known
+    person."""
     if not case.speaks or case.activity_route or case.cue:
         return None
     focus = focus_of(case)

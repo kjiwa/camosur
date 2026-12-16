@@ -8,7 +8,7 @@ from camosur.brain import biography, context, guard, llm, outbox
 from camosur.brain.activity import Output
 from camosur.brain.chat import reply as chat_reply
 from camosur.brain.store import LockBusy
-from camosur.brain.testing import ALICE, PK, Feed, logged, put_state
+from camosur.brain.testing import ALICE, BOB, PK, Feed, logged, put_state
 from camosur.brain.testing import outbox as read_outbox
 from camosur.brain.tests.test_handler import SESSION_STATE, app, clock, feed, here
 from camosur.brain.turn import reply as shared
@@ -508,10 +508,10 @@ def _searches(words):
     return llm.Reply("", 10, 5, "tool_use", (use,), "")
 
 
-def _asked_about_the_past(app, feed, replies, pk=PK, **kwargs):
+def _asked_about_the_past(app, feed, replies, pk=PK, source=ALICE, **kwargs):
     put_state(app.store, SESSION_STATE)
     feed.line(pk, ALICE, "lunch was leek and potato", ago=40 * 86400)
-    asked = feed.line(pk, ALICE, "camosur what was lunch that time", ago=5)
+    asked = feed.line(pk, source, "camosur what was lunch that time", ago=5)
     session = open_session(app, pk, BACKLOG_SECONDS, BACKLOG_EVENTS)
     model = _ToolModel(replies)
     llm.use(model)
@@ -596,6 +596,18 @@ def test_without_a_model_no_search_is_offered(app, feed):
     assert [c[3] for c in model.calls] == [[]] * len(model.calls)
 
 
+def test_someone_else_using_the_nick_is_not_offered_the_private_log(app, feed):
+    _, _, model = _asked_about_the_past(
+        app,
+        feed,
+        [_says("no idea"), _says("KEEP")],
+        pk="PRIV#efnet#alice",
+        source="alice!~mallory@198.51.100.99",
+    )
+
+    assert [c[3] for c in model.calls] == [[], []]
+
+
 def test_a_private_message_searches_only_itself(app, feed):
     feed.line(PK, ALICE, "lunch in the channel was ramen", ago=86400)
     _, _, model = _asked_about_the_past(
@@ -622,3 +634,36 @@ def test_a_turn_that_lost_its_lock_makes_no_further_call(app, feed):
         chat_reply.converse(session, [asked], directed=True)
 
     assert model.calls == []
+
+
+def test_a_known_person_on_another_persons_nick_finds_none_of_their_private_log(
+    app, feed, db
+):
+    db.put("MASK", "bob#1", {"handle": "bob", "mask": "*!*bob@198.51.100.7"})
+    pk = "PRIV#efnet#bob"
+    feed.line(pk, BOB, "lunch was with my oncologist", ago=9 * 86400)
+    feed.line(pk, "camosur", "hope lunch helped, bob", own=True, ago=9 * 86400 - 5)
+
+    _, _, model = _asked_about_the_past(
+        app,
+        feed,
+        [_searches(["lunch"]), _says("no idea"), _says("KEEP")],
+        pk=pk,
+        source="bob!~alice@203.0.113.5",
+    )
+
+    result = model.banter()[1][2][-1].tool_results[0]
+    assert "oncologist" not in result.text
+    assert "hope lunch helped" not in result.text
+
+
+def test_a_private_search_finds_camosurs_answers_to_the_asker(app, feed):
+    pk = "PRIV#efnet#alice"
+    feed.line(pk, ALICE, "what goes with leeks", ago=9 * 86400)
+    feed.line(pk, "camosur", "thyme, always", own=True, ago=9 * 86400 - 5)
+
+    _, _, model = _asked_about_the_past(
+        app, feed, [_searches(["leeks"]), _says("thyme"), _says("KEEP")], pk=pk
+    )
+
+    assert "thyme, always" in model.banter()[1][2][-1].tool_results[0].text

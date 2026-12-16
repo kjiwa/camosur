@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime
+from functools import partial
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
@@ -18,11 +19,12 @@ from camosur.brain.chat.marks import (
     mark_hushed,
     mark_session,
 )
+from camosur.brain.identity import CERTAIN, Identity
 from camosur.brain.lines import any_names, sk_of
 from camosur.brain.transport import display_name as nick_of
 from camosur.brain.turn import reply as shared
 from camosur.brain.turn.marks import mark_answered
-from camosur.brain.turn.people import build_people
+from camosur.brain.turn.people import build_people, resolve
 from camosur.brain.turn.reply import Scene
 from camosur.brain.turn.session import Heard, Session
 from camosur.brain.turn.transcript import transcript_for
@@ -160,18 +162,42 @@ def converse(
 
 def _search(session: Session, focus: list[dict]) -> recall.Recall | None:
     """The log search for a reply to `focus`, over the lines before them; None without
-    a model to call it."""
+    a model to call it, or in a private message from someone not known for certain."""
     if not focus or session.app.config.offline:
         return None
     store, pk = session.store, session.pk
+    load = partial(store.chat_lines, pk)
+    if session.is_dm:
+        who = _who(session, focus[-1])
+        if who.confidence != CERTAIN:
+            return None
+        load = partial(_with_person, session, who.handle)
     zone, _, _ = _channel_time_and_observances(session)
     return recall.Recall(
-        lambda: store.chat_lines(pk),
+        load,
         session.nick,
         session.ignore_prefixes,
         zone,
         before=focus[0]["sk"],
     )
+
+
+def _who(session: Session, event: dict) -> Identity:
+    return resolve(session, event["source"], account=event.get("account"))
+
+
+def _with_person(session: Session, handle: str) -> list[dict]:
+    """The lines of a private log that `handle` said, and camosur's answers to them. The
+    log is kept under a nick, so it may hold other people's."""
+    kept: list[dict] = []
+    theirs = False
+    for event in session.store.chat_lines(session.pk):
+        if not event.get("self"):
+            who = _who(session, event)
+            theirs = who.confidence == CERTAIN and who.handle == handle
+        if theirs:
+            kept.append(event)
+    return kept
 
 
 def _output(cue: str | None, directed: bool) -> Output:
