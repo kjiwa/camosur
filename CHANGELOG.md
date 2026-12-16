@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.0
+
+- Added: the West Marches game returns as a built-in activity, in `camosur/brain/west_marches`: the `!dnd` commands, the `campaign` owner commands, the campaign pages, the `west_marches` route and its eval cases. `pip install camosur` plays it with no extra.
+- Changed: camosur depends on `margrave>=0.3.0,<0.4`, the rules engine of the game, which is pure Python with no dependencies of its own. The game's code and tests call margrave's public API only.
+- Moving from 0.18: remove `margrave[camosur]` from the requirements; the `west_marches` entry point is camosur's own again, and margrave 0.3 has no adapter. The persona key `[activities.west_marches] camp` is `paused`; a persona that keeps `camp` closes the table with its `signoff` lines. Stored campaigns, expeditions and characters are untouched.
+
 ## 0.18.0
 
 - Breaking: the West Marches game moved to its own package, [margrave](https://github.com/kjiwa/margrave). camosur no longer carries the `!dnd` commands, the `campaign` owner commands, the campaign pages, the SRD data, the `west_marches` route or its eval cases. `pip install 'margrave[camosur]'` beside camosur brings the game back through the `camosur.activities` entry point; stored campaigns, expeditions and characters are untouched. A config that sets `routes.west_marches` is an unknown-route error until margrave is installed, and a `botlist_commands` that lists `!dnd` advertises a command that no longer answers.

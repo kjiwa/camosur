@@ -14,7 +14,7 @@ With [uv](https://docs.astral.sh/uv/), one command starts a bot:
 uvx camosur run irc.example.org/#channel --nick demo
 ```
 
-camosur needs Python 3.13 or later (`uvx --python 3.13` asks for it) and has no dependencies until you name a provider extra. `pip install camosur` installs the same `camosur` command.
+camosur needs Python 3.13 or later (`uvx --python 3.13` asks for it). Its one dependency is [margrave](https://github.com/kjiwa/margrave), the rules engine of `!dnd`, which is pure Python with no dependencies of its own; a model needs a provider extra, and `!dnd` by command needs none. `pip install camosur` installs the same `camosur` command.
 
 The network is a bare host (TLS, port 6697) or an `ircs://` or `irc://` URL, with or without channels. With none, claim the bot and send `/msg demo channel join #name`. `--nick` is needed unless a `persona.toml` names the bot. The run seeds its channels and an always-on schedule in `camosur.db`, turns disclosure on (`AI bot - https://camosur.com`) and opens by printing the network, nick, channels, model, status page address and, until someone owns the bot, a one-time `/msg demo claim <code>` command. Chat is paced like a person's, so a first reply can take a few minutes.
 
