@@ -2,12 +2,13 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import cached_property
 from typing import NamedTuple
 
 from camosur.brain import budget, identity
 from camosur.brain.app import App
 from camosur.brain.config import Owner
-from camosur.brain.lines import effective_nicks, local_time
+from camosur.brain.lines import HasSpoken, effective_nicks, local_time, spoken_from
 from camosur.brain.rhythm import Rhythm, rhythm_of
 from camosur.brain.store import Store
 from camosur.brain.transport import IRC, TransportProfile
@@ -42,6 +43,11 @@ class Session:
     @property
     def store(self) -> Store:
         return self.app.store
+
+    @cached_property
+    def has_spoken(self) -> HasSpoken:
+        store, pk = self.app.store, self.pk
+        return spoken_from(lambda: store.first_lines(pk))
 
     @property
     def meter(self) -> budget.Meter:

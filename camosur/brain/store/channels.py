@@ -25,6 +25,9 @@ RECENT_EVENTS = 50
 
 
 class Channels(Base):
+    def first_lines(self, pk: str) -> dict[str, str]:
+        return self.db.first_lines(pk)
+
     def recent_events(
         self, pk: str, since_iso: str, limit: int = RECENT_EVENTS
     ) -> list[dict]:

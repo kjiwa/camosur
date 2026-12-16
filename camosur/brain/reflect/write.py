@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 
 from camosur.brain import identity
-from camosur.brain.lines import epoch_of, local_time
+from camosur.brain.lines import epoch_of, local_time, spoken_from
 from camosur.brain.reflect import stats
 from camosur.brain.reflect.model import Followup, Night, Revised, Revision, Speaker
 from camosur.brain.reflect.revise import MAX_LIFE_TOTAL
@@ -91,7 +91,14 @@ def _add_day_stats(
     stored = store.stats_item(handle, day, night.pk)
     fresh = [e for e in lines if e["sk"] > stored.get("through", "")]
     counts_ = (
-        stats.day(fresh, resolve, nicks, bot_nicks=bot_nicks, rhythm=rhythm)[handle]
+        stats.day(
+            fresh,
+            resolve,
+            nicks,
+            spoken_from(lambda: store.first_lines(night.pk)),
+            bot_nicks=bot_nicks,
+            rhythm=rhythm,
+        )[handle]
         if fresh
         else None
     )

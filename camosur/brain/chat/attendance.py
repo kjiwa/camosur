@@ -70,7 +70,8 @@ def landed(session: Session) -> bool:
         and not is_own(
             e, session.app.config, session.network, extra_nicks=session.nicks
         )
-        and audience(e, recent, session.nicks, session.rhythm).kind == SELF
+        and audience(e, recent, session.nicks, session.rhythm, session.has_spoken).kind
+        == SELF
         for e in recent
     )
 

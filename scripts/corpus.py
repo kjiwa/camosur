@@ -182,7 +182,7 @@ def predicted_addressee(events: list[dict | None], index: int, rhythm: Rhythm) -
     the previous `MENTION_WINDOW` lines."""
     event = events[index]
     recent = [e for e in events[max(index - MENTION_WINDOW, 0) : index] if e]
-    found = audience(event, recent, (), rhythm)
+    found = audience(event, recent, (), rhythm, lambda nick, sk: False)
     return found.nick if found.kind == OTHER else ""
 
 

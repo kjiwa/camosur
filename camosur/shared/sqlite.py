@@ -6,6 +6,7 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from camosur.shared.events import ACT, SAY
 from camosur.shared.keys import EVENT_END, EVENT_PREFIX
 
 SCHEMA = f"""
@@ -175,6 +176,17 @@ class Db:
                 (sk, limit),
             ).fetchall()
         return [_item(row) for row in rows]
+
+    def first_lines(self, pk: str) -> dict[str, str]:
+        """Each source that said a line under `pk`, with the sk of its first one."""
+        with self.lock:
+            rows = self.conn.execute(
+                "SELECT json_extract(body, '$.source'), MIN(sk) FROM items "
+                "WHERE pk = ? AND sk >= ? AND sk < ? "
+                "AND json_extract(body, '$.kind') IN (?, ?) GROUP BY 1",
+                (pk, EVENT_PREFIX, EVENT_END, SAY, ACT),
+            ).fetchall()
+        return {source: sk for source, sk in rows if source}
 
     def purge_expired(self, now: float) -> int:
         with self.lock:

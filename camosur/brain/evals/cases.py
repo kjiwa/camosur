@@ -247,7 +247,10 @@ def focus_of(case: Case) -> list[dict]:
 
 
 def _heard(case: Case, focus: list[dict]) -> list:
-    return [audience(e, case.transcript, (SELF_NICK,), PRIOR) for e in focus]
+    return [
+        audience(e, case.transcript, (SELF_NICK,), PRIOR, lambda nick, sk: False)
+        for e in focus
+    ]
 
 
 def stop_line(case: Case) -> dict | None:

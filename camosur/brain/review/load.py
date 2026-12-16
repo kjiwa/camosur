@@ -4,7 +4,7 @@ import re
 from datetime import timedelta
 from pathlib import Path
 
-from camosur.brain.lines import HUMAN_KINDS, chat_events
+from camosur.brain.lines import HUMAN_KINDS, chat_events, spoken_from
 from camosur.brain.review.detect import Window
 from camosur.brain.review.share import SHARE_SECONDS
 from camosur.brain.rhythm import rhythm_of
@@ -62,4 +62,5 @@ def _window(db: Db, pk: str, start: str) -> Window:
     turns = db.between(pk, f"{TURN_PREFIX}{start}", f"{TURN_PREFIX}~")
     nicks = tuple(sorted({nick_of(e["source"]) for e in events if e.get("self")}))
     rhythm = rhythm_of(db.get(pk, "STATE") or {})
-    return Window(*split_pk(pk), events, turns, nicks, rhythm)
+    spoken = spoken_from(lambda: db.first_lines(pk))
+    return Window(*split_pk(pk), events, turns, nicks, rhythm, spoken)
