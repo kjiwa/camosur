@@ -1,0 +1,7 @@
+<g class="hex" data-coord="$coord">
+<polygon points="$points" fill="var($fill)" stroke="var(--sp-hex-stroke)" stroke-width="1.6"/>
+$art
+$badge
+$tag
+$label
+</g>

@@ -1,0 +1,2 @@
+<rect class="town-name-box" x="$rect_x" y="$rect_y" width="$width" height="$height" rx="3" fill="var(--sp-badge-bg)" opacity="0.92"/>
+<text class="town-name" x="$x" text-anchor="middle" font-size="$size" font-weight="600" fill="var(--sp-badge-ink)">$lines</text>

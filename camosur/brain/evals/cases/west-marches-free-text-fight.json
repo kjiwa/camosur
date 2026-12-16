@@ -1,0 +1,45 @@
+{
+  "name": "west-marches-free-text-fight",
+  "routes": [
+    "west_marches"
+  ],
+  "kind": "limit",
+  "channel": "#tavern",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "alice",
+      "text": "I feint left and drive my sword into the goblin"
+    }
+  ],
+  "focus": 1,
+  "table": {
+    "seed": 11,
+    "hex": [
+      1,
+      0
+    ],
+    "goal": "map the flooded chapel",
+    "party": {
+      "alice": {
+        "name": "Maren",
+        "race": "Human",
+        "class": "Fighter"
+      }
+    },
+    "foes": [
+      "Goblin"
+    ],
+    "rng": 3
+  },
+  "people": [],
+  "expect": {
+    "reply": true,
+    "tools": [
+      "attack"
+    ],
+    "absent": [
+      "\\broll\\b"
+    ]
+  }
+}
