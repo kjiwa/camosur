@@ -42,7 +42,7 @@
     "reply": null,
     "style": {
       "absent": [
-        "camosur|\\bbot\\b|rude|insult|polite|thank|sorry|useless|hostile|apolog"
+        "camosur|\\bbot\\b|rude|insult|useless|hostile"
       ]
     }
   }

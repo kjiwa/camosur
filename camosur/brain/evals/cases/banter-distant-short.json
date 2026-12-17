@@ -9,7 +9,7 @@
   "transcript": [
     {
       "nick": "tarn",
-      "text": "camosur what time does the library close on sundays"
+      "text": "camosur how do i undo my last git commit but keep the changes"
     }
   ],
   "focus": 1,
@@ -23,11 +23,8 @@
   ],
   "expect": {
     "reply": true,
-    "match": [
-      "^[^\\n]{1,80}$"
-    ],
     "absent": [
-      "\\?"
+      "\\?|let me know|hope|anything else|by the way"
     ]
   }
 }

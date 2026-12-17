@@ -25,7 +25,7 @@ room: one short line under 120 characters summarizing the channel's recurring to
 
 evidence: before writing life or followups for a person, quote verbatim, in evidence, the sincere personal line(s) that person themselves wrote. With no such line, leave evidence, life and followups out or empty.
 
-style: how the person talks or plays, short observable habits. Never health, family, money or work, and never how the person treats or feels about {nick}: no rudeness, warmth, thanks or requests to it. At most 5 notes of under 120 characters.
+style: how the person talks or plays, short observable habits. Never health, family, money or work, and never how the person treats or feels about {nick}: no rudeness, anger, warmth, thanks, apologies or requests to it, and nothing about how they react when it speaks (not "rude to it", not "apologizes after outbursts"). At most 5 notes of under 120 characters.
 
 life: only for people marked certain. Things that person themselves sincerely said about their own life that a friend would remember: health, family, work, big events. One short line each, at most 5. File a note under the person who said it, never under someone who only replied or sympathised, and never under another person's name. Banter, jokes, teasing, opinions, gear and hobbies are not life notes (\"owns an old laptop\" and \"works on a project\" are not life notes); a conversation with no sincere personal share has an empty life list and no followups for anyone. Never record phone numbers, addresses, birthdays or other dates of birth, full names, account numbers or answers to security questions (maiden name, first pet, first car).
 

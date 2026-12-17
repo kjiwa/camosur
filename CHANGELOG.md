@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.22.0
+
+- Added: camosur forms a regard for people from how they treat it. Each line for camosur is appraised as a put-down, a stop, an apology, warmth or ordinary talk; the verdicts decay with a 14-day half-life into two readings, welcome and warmth. A person camosur is keeping its distance from is not answered unless they name it, and gets short answers with no questions back. A person it is sore at may be needled dryly, never insulted. Life notes, follow-ups and shared moments are withheld from either. Chatting again or apologising eases it; a stop or put-down also leaves the person alone for the rest of the session. The owner commands are `regard list`, `regard show <handle>`, `regard rm <handle> <n>` and `regard clear <handle>`; `person show` has a `regard:` line and `person forget` deletes it. The turn log carries `stance=`, and the rules `distant` and `unwelcome` are new.
+- Changed: the stop check is the appraisal, and runs on every line for camosur before camosur decides, so a line it does not answer is judged too. An unnamed line from a distant person is for the room, even straight after an exchange with camosur.
+- Changed: reflection never writes a style note about how someone treats camosur, and drops one that names it. A moment's first date is the day of its earliest supporting line.
+- Fixed: a review that flags a moment an earlier review already flagged adds nothing, so one moment is no longer counted twice. `review` counts open checks of every run in its header.
+- Added: the brain logs `reply silent directed=1` when a reply to a line for camosur comes back empty.
+- For eval cases: `expect.hush` is `expect.appraisal`, a verdict or a list of acceptable verdicts; a person takes `"stance": ["distant", "wry"]`. For code that imports camosur: `guard.told_to_stop` and `guard.STOP` are `appraise.appraise` and `appraise.PROMPT`.
+
 ## 0.21.0
 
 - Added: asked about something said before, camosur can search the kept lines of the channel it is in and answer from them, or say it does not remember. A reply to a line for camosur that asks about the past is offered a `search_log` tool, at most two searches, and the brain logs `recall searches=<n> hits=<lines>`. A private search reads only the lines of the person asking, who must be identified for certain.

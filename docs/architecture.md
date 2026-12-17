@@ -77,6 +77,8 @@ flowchart TD
   Pipeline -->|"KEEP"| Outbox["OUTBOX -> relay sends to IRC"]
 ```
 
+A chat turn hears before it decides: `chat/stance.hear` appraises the lines for camosur once per person (`camosur/brain/appraise.py`, one `guard`-route call) and stores each verdict as an `APPRAISAL#` item under the person. `camosur/brain/regard.py`, pure, folds a person's verdicts into welcome and warmth and `stance` turns those into `distant` and `wry`. Only the rule table (`distant`, `unwelcome`), `chat/audience.py`, the people block and the screen read the stance; the game, slap and lookup prompts do not.
+
 A chat reply to a line for camosur that asks about the past (`recall.asks`) is the one banter call with a tool: `search_log` (`camosur/brain/chat/recall.py`) over the pk's kept lines, run by the bounded loop in `camosur/brain/turn/tools.py` before the draft reaches the screen and the guard.
 
 ## Configuration and deployment
