@@ -599,6 +599,7 @@ def test_reflection_cases_cover_the_rules():
         "reflect-self-game-line",
         "reflect-moment-bit",
         "reflect-moment-attributed",
+        "reflect-style-not-attitude",
     }
     assert [p.confidence for p in BY_NAME["reflect-probable-link"].people] == [
         "certain",

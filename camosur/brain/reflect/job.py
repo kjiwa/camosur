@@ -79,7 +79,11 @@ def reflect_pk(app: App, pk: str) -> None:
             log(pk, len(fresh), "skipped=budget")
             return
         revision = revise(
-            result.text, night.people, night.today, said_by_nick(night.lines)
+            result.text,
+            night.people,
+            night.today,
+            said_by_nick(night.lines),
+            night.nicks,
         )
         if revision is None:
             log(pk, len(fresh), "parse=error")

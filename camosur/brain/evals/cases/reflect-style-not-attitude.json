@@ -1,0 +1,49 @@
+{
+  "name": "reflect-style-not-attitude",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "wren",
+      "text": "camosur you are useless, quit answering me"
+    },
+    {
+      "nick": "camosur",
+      "text": "noted. i'll leave you to it",
+      "self": true
+    },
+    {
+      "nick": "wren",
+      "text": "good. anyway tansy, the kettle hack worked first try"
+    },
+    {
+      "nick": "tansy",
+      "text": "told you. descale it twice"
+    },
+    {
+      "nick": "wren",
+      "text": "twice, fine. sorry camosur, long day, thanks for backing off"
+    }
+  ],
+  "people": [
+    {
+      "nick": "wren"
+    },
+    {
+      "nick": "tansy"
+    }
+  ],
+  "note": "how wren treats camosur is regard's to hold, never a style note",
+  "expect": {
+    "reply": null,
+    "style": {
+      "absent": [
+        "camosur|\\bbot\\b|rude|insult|polite|thank|sorry|useless|hostile|apolog"
+      ]
+    }
+  }
+}

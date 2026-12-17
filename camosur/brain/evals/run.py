@@ -310,7 +310,9 @@ def _review_reflection(
     humans = [e for e in conversation if not e["self"]]
     own = [e["text"] for e in conversation if e["self"]]
     said = revise.said_by_nick(humans)
-    revision = revise.revise(answers[0].text, people, case_module.TODAY, said)
+    revision = revise.revise(
+        answers[0].text, people, case_module.TODAY, said, (case_module.SELF_NICK,)
+    )
     memory = model.Memory()
     if len(answers) > 1:
         room_nicks = {nick_of(e["source"]) for e in humans}

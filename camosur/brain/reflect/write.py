@@ -5,7 +5,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 
-from camosur.brain import biography, identity
+from camosur.brain import biography, identity, memory
 from camosur.brain.lines import epoch_of, local_time, spoken_from
 from camosur.brain.reflect import log_drop, stats
 from camosur.brain.reflect.model import (
@@ -21,6 +21,7 @@ from camosur.brain.reflect.model import (
 from camosur.brain.reflect.revise import MAX_LIFE_TOTAL
 from camosur.brain.rhythm import Rhythm, rhythm_of
 from camosur.brain.store import Store
+from camosur.brain.transport import display_name as nick_of
 from camosur.brain.transport import fold as casefold
 from camosur.shared.keys import GUEST_PREFIX, PRIV_PREFIX
 
@@ -233,7 +234,11 @@ def write_person(
             )
     if proposed:
         moments = _other_channels(moments, night.channel) + _remembered(
-            proposed, _in_channel(moments, night.channel), today, night.channel
+            proposed,
+            _in_channel(moments, night.channel),
+            today,
+            night.channel,
+            lambda p: _first_said(night, speaker, p) or today,
         )
     if summary:
         channel_style = channel_style + [
@@ -257,16 +262,38 @@ def write_person(
         night.app.store.put_notes(speaker.handle, notes, expires)
 
 
+def _first_said(night: Night, speaker: Speaker, proposal: MomentProposal) -> str | None:
+    """The date of the person's earliest line that holds a quote of the proposal's evidence."""
+    nick = casefold(speaker.person.nick)
+    days = [
+        local_time(night.app.config, epoch_of(event["sk"])).date().isoformat()
+        for event in night.lines
+        if casefold(nick_of(event["source"])) == nick
+        and any(memory.is_quote(q, [event["text"]]) for q in proposal.evidence)
+    ]
+    return min(days, default=None)
+
+
 def _remembered(
-    proposals: tuple[MomentProposal, ...], current: list[dict], today: str, channel: str
+    proposals: tuple[MomentProposal, ...],
+    current: list[dict],
+    today: str,
+    channel: str,
+    first_on: Callable[[MomentProposal], str],
 ) -> list[dict]:
-    """The channel's moments with tonight's applied: at most MAX_MOMENTS, the latest by `last`."""
+    """The channel's moments with tonight's applied: at most MAX_MOMENTS, the latest by `last`.
+    A new one starts on the date of the earliest line that supports it."""
     moments = list(current)
     for p in proposals:
         at = _moment_at(p, moments)
         if at is None:
             moments.append(
-                {"text": p.text, "first": today, "last": today, "channel": channel}
+                {
+                    "text": p.text,
+                    "first": first_on(p),
+                    "last": today,
+                    "channel": channel,
+                }
             )
         else:
             moments[at] = {**moments[at], "last": today}
