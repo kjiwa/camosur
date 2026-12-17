@@ -112,10 +112,14 @@ def _import(app: App, document: dict) -> None:
     cases = {c["name"]: c for c in document.get("cases", ())}
     slips: list[Item] = []
     checks: list[Item] = []
+    flagged = {_moment_key(f) for f in store.flags()}
     for finding in document["findings"]:
         status = finding.get("status")
         if status not in (calibrate.SLIP, calibrate.CHECK):
             continue
+        if _moment_key(finding) in flagged:
+            continue
+        flagged.add(_moment_key(finding))
         moment = local_time(app.config, epoch_of(finding["anchor_sk"]))
         item = partial(Item, finding["property"], finding["channel"], f"{moment:%H:%M}")
         if status == calibrate.SLIP:
@@ -148,6 +152,11 @@ def _import(app: App, document: dict) -> None:
             "review_stale": True,
         }
     )
+
+
+def _moment_key(item: dict) -> tuple:
+    """What makes two findings one: the same property on the same moment of a channel."""
+    return item["channel"], item["anchor_sk"], item.get("property")
 
 
 def _facts(document: dict) -> dict:

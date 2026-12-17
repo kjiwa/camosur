@@ -255,6 +255,16 @@ def test_review_lists_every_open_check_with_the_live_count(store):
     ]  # fmt: skip
 
 
+def test_review_header_counts_every_open_check_not_only_the_latest_runs(store):
+    seed_run(store)
+    seed_open_check(store, run="2026-12-13T0900Z")
+
+    got = ask(store, "review")
+
+    assert got[0] == f"{HEADER}, 0 slips saved, 1 to check"
+    assert len([x for x in got if x.startswith("check ")]) == 1
+
+
 def test_review_no_removes_the_check_from_review(store):
     seed_run(store)
     first = seed_open_check(store)

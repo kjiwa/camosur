@@ -154,6 +154,8 @@ def converse(
     )
     if search and search.searches:
         LOG.info("recall searches=%d hits=%d", search.searches, search.hits)
+    if out == [] and directed:
+        LOG.info("reply silent directed=1")
     if out is not None:
         mark_asked(session, out)
         if out:

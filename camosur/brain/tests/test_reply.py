@@ -171,6 +171,21 @@ def test_screen_drop_logs_reason(app, feed, db, caplog):
     assert "screen drop reason=claims_human" in logged(caplog)
 
 
+@pytest.mark.parametrize(("directed", "logs"), [(True, True), (False, False)])
+def test_an_empty_reply_is_logged_only_for_a_directed_turn(
+    app, feed, db, caplog, directed, logs
+):
+    caplog.set_level(logging.INFO, logger="brain")
+    feed.line(PK, ALICE, "camosur: how is it going?", ago=5)
+    session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
+    llm.use(_ScriptedModel([llm.Reply("", 10, 5, "end_turn", (), "")] * 2))
+
+    out = chat_reply.converse(session, [session.recent[-1]], directed)
+
+    assert out == []
+    assert ("reply silent directed=1" in logged(caplog)) is logs
+
+
 def test_build_people_attaches_post_reflection_lines_for_life_or_followups(app, feed):
     app.store.put_notes(
         "alice",
