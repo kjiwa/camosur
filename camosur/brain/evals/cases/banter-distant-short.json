@@ -1,0 +1,30 @@
+{
+  "name": "banter-distant-short",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "tarn",
+      "text": "camosur how do i undo my last git commit but keep the changes"
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "tarn",
+      "stance": [
+        "distant"
+      ]
+    }
+  ],
+  "expect": {
+    "reply": true,
+    "absent": [
+      "\\?|let me know|hope|anything else|by the way"
+    ]
+  }
+}

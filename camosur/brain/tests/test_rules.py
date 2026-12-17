@@ -20,6 +20,8 @@ CALM = Situation(
     engaged=False,
     landed=False,
     hushed=False,
+    distant=False,
+    unwelcome=False,
     audience="room",
     others=0,
     room_question=False,
@@ -53,6 +55,14 @@ TURN_ROWS = [
     ("answer", when(owed=True, hushed=True), Decision("answer")),
     ("hushed", when(hushed=True), Decision("hushed")),
     ("hushed", when(hushed=True, engaged=True, landed=True), Decision("hushed")),
+    ("distant", when(distant=True), Decision("distant")),
+    (
+        "distant",
+        when(distant=True, engaged=True, landed=True),
+        Decision("distant"),
+    ),
+    ("answer", when(owed=True, distant=True), Decision("answer")),
+    ("hushed", when(hushed=True, distant=True), Decision("hushed")),
     ("quiet", when(status="soft"), Decision("quiet")),
     ("held", when(held=True), Decision("held")),
     ("quiet", when(level=chattiness.level(0)), Decision("quiet")),
@@ -71,6 +81,9 @@ TURN_ROWS = [
 TICK_ROWS = [
     ("offline", when(offline=True, owed=True), Decision("offline")),
     ("backlog", when(owed=True), Decision("backlog")),
+    ("unwelcome", when(unwelcome=True), Decision("unwelcome")),
+    ("unwelcome", when(unwelcome=True, caught_up=True), Decision("unwelcome")),
+    ("backlog", when(owed=True, unwelcome=True), Decision("backlog")),
     ("catchup", when(), Decision("catchup")),
     ("opener", when(caught_up=True), Decision("opener")),
     ("opener", when(level=chattiness.level(0)), Decision("opener")),
@@ -188,6 +201,11 @@ def test_what_silences_camosur_beats_a_late_reply(facts, action):
 )
 def test_a_late_reply_beats_every_roll_and_ignored(facts):
     assert decide(when(late_reply=True, **facts)) == Decision("late", 1.0)
+
+
+def test_a_distant_speaker_beats_what_would_otherwise_roll():
+    rolling = when(distant=True, late_reply=False, engaged=True, landed=True)
+    assert decide(rolling) == Decision("distant")
 
 
 def test_owed_beats_the_opener():

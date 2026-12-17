@@ -138,7 +138,7 @@ def test_check_numbers_are_unique_across_runs(store):
         store,
         [
             run_of(finding(TALKED_OVER, "check", 100), run="2026-12-13"),
-            run_of(finding(TALKED_OVER, "check", 100), run="2026-12-14"),
+            run_of(finding(TALKED_OVER, "check", 200), run="2026-12-14"),
         ],
     )
 
@@ -147,6 +147,51 @@ def test_check_numbers_are_unique_across_runs(store):
     first, second = store.digests()
     numbers = [d["lines"][1].split(":")[0] for d in (first, second)]
     assert len(set(numbers)) == 2
+
+
+def test_a_moment_an_earlier_run_flagged_is_not_flagged_again(store):
+    app = make_app(
+        store,
+        [
+            run_of(
+                finding(TALKED_OVER, "check", 100),
+                finding(ANSWERED_OTHER, "slip", 200),
+                run="2026-12-13",
+            ),
+            run_of(
+                finding(TALKED_OVER, "check", 100),
+                finding(ANSWERED_OTHER, "slip", 200),
+                finding(TALKED_OVER, "check", 300),
+                run="2026-12-14",
+            ),
+        ],
+    )
+
+    inbox.import_new(app)
+
+    flags = store.flags()
+    assert [(f["run"], f["property"]) for f in flags] == [
+        ("2026-12-13", TALKED_OVER),
+        ("2026-12-13", ANSWERED_OTHER),
+        ("2026-12-14", TALKED_OVER),
+    ]
+    assert len(store.cases()) == 1
+
+
+def test_one_property_on_one_moment_is_flagged_for_each_property(store):
+    app = make_app(
+        store,
+        [
+            run_of(
+                finding(TALKED_OVER, "check", 100),
+                finding(ANSWERED_OTHER, "check", 100),
+            )
+        ],
+    )
+
+    inbox.import_new(app)
+
+    assert len(store.flags()) == 2
 
 
 def test_a_run_that_fails_is_skipped_and_the_later_runs_import(store, caplog):

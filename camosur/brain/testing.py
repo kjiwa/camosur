@@ -132,7 +132,7 @@ class FakeBedrock:
         self.calls = []
         self.text = "yo"
         self.guard_text = "KEEP"
-        self.stop_text = "NO"
+        self.stop_text = "talk"
         self.stop_calls = []
         self.guard_calls = []
         self.guard_error = None

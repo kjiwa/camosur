@@ -60,12 +60,12 @@ def test_person_forget_reports_the_characters_and_expeditions_it_removed(store):
     open_campaign(store)
     away(store, 1.0, party=("ada",))
     assert ask(store, "person forget ada") == [
-        "cleared notes, follow-ups, stats and characters for ada",
+        "cleared notes, follow-ups, stats, regard and characters for ada",
         "ended expedition 0001 in west: nobody else was in it",
         "deleted character ada in west",
     ]
     assert ask(store, "person forget ada") == [
-        "cleared notes, follow-ups, stats and characters for ada"
+        "cleared notes, follow-ups, stats, regard and characters for ada"
     ]
 
 
@@ -74,7 +74,7 @@ def test_forgetting_one_of_two_ends_nothing_and_names_only_the_character(store):
     open_campaign(store)
     away(store, 1.0)
     assert ask(store, "person forget ada") == [
-        "cleared notes, follow-ups, stats and characters for ada",
+        "cleared notes, follow-ups, stats, regard and characters for ada",
         "deleted character ada in west",
     ]
 

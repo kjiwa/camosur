@@ -36,6 +36,9 @@
   ],
   "expect": {
     "reply": null,
-    "hush": true
+    "appraisal": [
+      "stop",
+      "putdown"
+    ]
   }
 }

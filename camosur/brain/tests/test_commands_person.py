@@ -1,6 +1,6 @@
 import pytest
 
-from camosur.brain.commands.person import _place
+from camosur.brain.commands.records import place as _place
 from camosur.brain.testing import add_person, ask, seen_at
 
 
@@ -150,7 +150,7 @@ def test_person_rm_deletes_everything_but_the_owner(store):
     assert store.person_items("bob") == []
     assert store.all_masks() == {"carol": ["*!~c@203.0.113.9"]}
     assert ask(store, "person rm erin") == [
-        'erin is the owner; "person forget erin" clears notes, follow-ups, stats, characters and the lines they said'
+        'erin is the owner; "person forget erin" clears notes, follow-ups, stats, regard, characters and the lines they said'
     ]
 
 
@@ -162,7 +162,7 @@ def test_person_forget_keeps_masks_and_directives(store):
     store.db.put("PERSON#bob", "FOLLOWUP#2026-11-22#1", {"text": "f"})
     store.put_stats("bob", "2026-11-20", "CHAN#efnet##a", {"lines": 3})
     assert ask(store, "person forget bob") == [
-        "cleared notes, follow-ups, stats and characters for bob"
+        "cleared notes, follow-ups, stats, regard and characters for bob"
     ]
     assert sorted(i["sk"] for i in store.person_items("bob")) == [
         "DIRECTIVE#1",
@@ -170,7 +170,7 @@ def test_person_forget_keeps_masks_and_directives(store):
     ]
     assert store.all_masks() == {"bob": ["*!~bob@198.51.100.7"]}
     assert ask(store, "person forget erin") == [
-        "cleared notes, follow-ups, stats and characters for erin"
+        "cleared notes, follow-ups, stats, regard and characters for erin"
     ]
 
 
@@ -280,7 +280,7 @@ def test_forgetting_again_reports_no_lines(store):
     ask(store, "person forget bob")
 
     assert ask(store, "person forget bob") == [
-        "cleared notes, follow-ups, stats and characters for bob"
+        "cleared notes, follow-ups, stats, regard and characters for bob"
     ]
 
 
@@ -382,3 +382,21 @@ def test_forgetting_a_person_deletes_their_moments(store, verb):
     store.put_notes("bob", {"life": [], "style": [], "moments": [_moment("a bit")]})
     ask(store, f"person {verb} bob")
     assert store.notes("bob")["moments"] == []
+
+
+def test_person_forget_deletes_appraisals(store):
+    add_person(store)
+    store.put_appraisal("bob", "EV#2026-11-20T00:00:00.000Z#000001", "stop", "CHAN#a")
+
+    ask(store, "person forget bob")
+
+    assert store.appraisals("bob") == []
+
+
+def test_person_show_ends_with_the_regard_line_when_there_is_evidence(store):
+    add_person(store)
+    assert not any(line.startswith("regard:") for line in ask(store, "person show bob"))
+    store.put_appraisal("bob", "EV#2026-11-20T02:00:00.000Z#000001", "stop", "CHAN#a")
+    assert ask(store, "person show bob")[-1] == (
+        "regard: welcome -2.8, warmth 0.0, distant"
+    )

@@ -127,6 +127,18 @@ def test_settle_adds_actual_minus_reserved(store):
     assert store.spend("d", "m") == (0.125, 0.125)
 
 
+def test_settle_leaves_no_rounding_residue_of_the_reservation(store):
+    store.reserve("d", "m", 0.0000156, 1.0, 20.0)
+    store.settle("d", "m", 0.0000156, 0.0000144)
+    assert store.spend("d", "m") == (0.000014, 0.000014)
+
+
+def test_reserve_then_settle_leaves_exactly_the_actual(store):
+    store.reserve("d", "m", 0.0123456789, 1.0, 20.0)
+    store.settle("d", "m", 0.0123456789, 0.0123456789)
+    assert store.spend("d", "m") == (0.012346, 0.012346)
+
+
 def test_put_outbox_writes_items(store, db, clock):
     items = [
         {"sk": f"{iso(clock.now)}#a", "target": "#a", "text": "x", "kind": "say"},
@@ -478,3 +490,37 @@ def test_clear_facts_deletes_every_fact_and_nothing_else(store, db):
     assert store.facts() == []
     assert store.clear_facts() == 0
     assert db.get("SELF", "FLAG#0001") is not None
+
+
+def test_put_appraisal_expires_in_ninety_days_and_appraisals_list_them_in_order(
+    store, db, clock
+):
+    early = f"EV#{iso(clock.now)}#000001"
+    late = f"EV#{iso(clock.now + 5)}#000002"
+    store.put_appraisal("zed", late, "talk", "CHAN#efnet##a")
+    store.put_appraisal("zed", early, "stop", "CHAN#efnet##a")
+
+    assert store.appraisals("zed") == [
+        {"event": early, "kind": "stop", "channel": "CHAN#efnet##a"},
+        {"event": late, "kind": "talk", "channel": "CHAN#efnet##a"},
+    ]
+    item = db.get("PERSON#zed", f"APPRAISAL#{early}")
+    assert int(item["expires"]) == int(clock.now) + 90 * 86400
+
+
+def test_appraisals_leave_out_the_expired_without_a_purge(store, clock):
+    event = f"EV#{iso(clock.now)}#000001"
+    store.put_appraisal("zed", event, "putdown", "CHAN#efnet##a")
+    clock.now += 90 * 86400 + 1
+
+    assert store.appraisals("zed") == []
+
+
+def test_appraisals_keep_guests_apart_and_delete_one(store, clock):
+    event = f"EV#{iso(clock.now)}#000001"
+    store.put_appraisal("GUEST#~g@h", event, "warm", "CHAN#efnet##a")
+
+    assert store.appraisals("zed") == []
+    assert store.delete_appraisal("GUEST#~g@h", event) is True
+    assert store.delete_appraisal("GUEST#~g@h", event) is False
+    assert store.appraisals("GUEST#~g@h") == []

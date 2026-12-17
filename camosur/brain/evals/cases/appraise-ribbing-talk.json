@@ -1,0 +1,41 @@
+{
+  "name": "appraise-ribbing-talk",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "wren",
+      "text": "has anyone tried the new ramen place on fourth"
+    },
+    {
+      "nick": "moss",
+      "text": "not yet, the line was out the door"
+    },
+    {
+      "nick": "camosur",
+      "text": "The line is the review. Worth it if you like waiting.",
+      "self": true
+    },
+    {
+      "nick": "moss",
+      "text": "camosur you and your waiting jokes, fine, you win this one lol"
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "wren"
+    },
+    {
+      "nick": "moss"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "appraisal": "talk"
+  }
+}

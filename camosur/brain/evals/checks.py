@@ -27,17 +27,17 @@ def check(
     case: Case,
     text: str,
     dropped: bool = False,
-    stopped: bool | None = None,
+    appraised: str | None = None,
     calls: tuple = (),
 ) -> list[Failure]:
-    """`dropped` means the guard discarded the reply: nothing would be sent; `stopped` is
-    the stop check's verdict, None when it was not run; `calls` are the reply's tool
+    """`dropped` means the guard discarded the reply: nothing would be sent; `appraised` is
+    the appraisal's verdict, None when it was not run; `calls` are the reply's tool
     calls."""
     lines = [] if dropped else outbox.parse_reply(text)
     kept = [line.text for line in lines if screen(line.text)]
     failures = check_contract(text)
     failures += check_reply(case, lines)
-    failures += _hush(case, stopped)
+    failures += _appraisal(case, appraised)
     failures += check_tools(case, calls)
     failures += check_screen(lines)
     failures += check_match(case, kept)
@@ -166,11 +166,13 @@ def check_reply(case: Case, lines: list[outbox.Line]) -> list[Failure]:
     return []
 
 
-def _hush(case: Case, stopped: bool | None) -> list[Failure]:
-    wanted = case.expect.hush
-    if stopped is None or wanted is None or wanted == stopped:
+def _appraisal(case: Case, appraised: str | None) -> list[Failure]:
+    wanted = case.expect.appraisal
+    if appraised is None or wanted is None or appraised in wanted:
         return []
-    return [Failure("hush", f"expected stop verdict {wanted}, got {stopped}")]
+    return [
+        Failure("appraisal", f"expected verdict {'|'.join(wanted)}, got {appraised}")
+    ]
 
 
 def check_match(case: Case, kept: list[str]) -> list[Failure]:

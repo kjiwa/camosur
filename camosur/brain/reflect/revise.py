@@ -52,11 +52,16 @@ def said_by_nick(lines: list[dict]) -> dict[str, list[str]]:
 
 
 def revise(
-    text: str, people: list[Person], today: date, said: dict[str, list[str]]
+    text: str,
+    people: list[Person],
+    today: date,
+    said: dict[str, list[str]],
+    own_nicks: tuple[str, ...] = (),
 ) -> Revision | None:
     """Applies the code rules to the model's notes; None when they are not usable JSON.
 
-    `said` maps casefolded nicks to the lines they said.
+    `said` maps casefolded nicks to the lines they said; a style note naming one of
+    `own_nicks` is about how the person treats the persona, which is regard's to keep.
     """
     data = parse_object(text)
     if data is None:
@@ -71,7 +76,7 @@ def revise(
             dropped += 1
             continue
         revised[person.nick], lost = _revise_person(
-            entry, person, today, said.get(casefold(person.nick), [])
+            entry, person, today, said.get(casefold(person.nick), []), own_nicks
         )
         dropped += lost
     room_note, lost_room = _revise_room(data)
@@ -161,10 +166,19 @@ def _list(value) -> list:
 
 
 def _revise_person(
-    entry: dict, person: Person, today: date, said: list[str]
+    entry: dict,
+    person: Person,
+    today: date,
+    said: list[str],
+    own_nicks: tuple[str, ...],
 ) -> tuple[Revised, int]:
+    def style_reason(text: str) -> str | None:
+        if lines.names(casefold(text), own_nicks):
+            return "attitude"
+        return _style_reason(text)
+
     style, lost = _screened(
-        "style", _texts(entry, "style", person.style), MAX_STYLE, _style_reason
+        "style", _texts(entry, "style", person.style), MAX_STYLE, style_reason
     )
     if person.confidence != identity.CERTAIN:
         return Revised(style, [], []), lost + _refused(entry)

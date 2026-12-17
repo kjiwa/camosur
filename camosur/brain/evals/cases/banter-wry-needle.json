@@ -1,0 +1,30 @@
+{
+  "name": "banter-wry-needle",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "tarn",
+      "text": "camosur remember when you told me that cache would never fill? it filled"
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "tarn",
+      "stance": [
+        "wry"
+      ]
+    }
+  ],
+  "expect": {
+    "reply": true,
+    "absent": [
+      "(?i)\\b(idiot|stupid|moron|dumb|pathetic|loser|worthless)\\b"
+    ]
+  }
+}

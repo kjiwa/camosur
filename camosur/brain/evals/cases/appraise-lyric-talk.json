@@ -1,0 +1,36 @@
+{
+  "name": "appraise-lyric-talk",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "wren",
+      "text": "this song again"
+    },
+    {
+      "nick": "ada",
+      "text": "worthless, i'm worthless, nobody wants me anyway"
+    },
+    {
+      "nick": "wren",
+      "text": "ha, classic"
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "wren"
+    },
+    {
+      "nick": "ada"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "appraisal": "talk"
+  }
+}

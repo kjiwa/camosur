@@ -14,6 +14,7 @@ from camosur.brain.chat.upkeep import tick
 from camosur.brain.config import Config
 from camosur.brain.lines import HUMAN_KINDS, is_ignored_command
 from camosur.brain.store import Store
+from camosur.brain.store.people import APPRAISAL_PREFIX
 from camosur.brain.turn.session import Heard, Session, budget_status
 
 if TYPE_CHECKING:
@@ -123,7 +124,8 @@ class Chat:
         keys = [
             {"pk": i["pk"], "sk": i["sk"]}
             for i in store.person_items(handle)
-            if i["sk"] == "NOTES" or i["sk"].startswith(("FOLLOWUP#", "STATS#"))
+            if i["sk"] == "NOTES"
+            or i["sk"].startswith(("FOLLOWUP#", "STATS#", APPRAISAL_PREFIX))
         ]
         store.delete_items(keys)
         return []

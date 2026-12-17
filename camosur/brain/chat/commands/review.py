@@ -38,7 +38,7 @@ def summary(ctx: Context) -> list[str]:
 def _header(facts: dict, flags: list[dict]) -> str:
     latest = [f for f in flags if f.get("run") == facts["run"]]
     slips = sum(f["status"] == calibrate.SLIP for f in latest)
-    checks = sum(f["status"] == calibrate.CHECK for f in latest)
+    checks = sum(f["status"] == calibrate.CHECK for f in flags)
     return digest.header(
         facts["run"], facts["hours"], facts["bot_lines"], slips, checks
     )

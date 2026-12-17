@@ -12,6 +12,7 @@ class Spend(Base):
         self, day: str, month: str, amount: float, day_cap: float, month_cap: float
     ) -> bool:
         """Adds `amount` to both counters unless either would pass its cap."""
+        amount = round(amount, 6)
         if amount > day_cap or amount > month_cap:
             return False
         with self.db.transaction():
@@ -24,7 +25,7 @@ class Spend(Base):
         return True
 
     def settle(self, day: str, month: str, reserved: float, actual: float) -> None:
-        delta = actual - reserved
+        delta = actual - round(reserved, 6)
         with self.db.transaction():
             self._add(f"SPEND#{day}", delta)
             self._add(f"SPEND#{month}", delta)

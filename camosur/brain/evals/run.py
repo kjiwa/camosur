@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from botocore.exceptions import ClientError
 
-from camosur.brain import LOG, budget, guard, llm, outbox
+from camosur.brain import LOG, appraise, budget, guard, llm, outbox
 from camosur.brain.chat.opener import least_recent_interests
 from camosur.brain.chat.recall import Recall
 from camosur.brain.config import Route
@@ -77,7 +77,9 @@ def run_case(
                 case, route, persona, temperature, converse, clock, guard_route, started
             )
         stop = _stop_check(case, guard_route, converse)
-        system, messages = case_module.prompt(case, persona, stopped=bool(stop.verdict))
+        system, messages = case_module.prompt(
+            case, persona, stopped=stop.verdict in HUSHING
+        )
         answer = _answer(case, route, system, messages, temperature, converse)
         review = _review(case, answer, guard_route, converse)
     except Exception as error:  # noqa: BLE001 - any failure is a recorded result
@@ -224,10 +226,13 @@ def run_all(
     ]
 
 
-class Stop(NamedTuple):
-    """The stop check's verdict, None when it was not run, and the reply it took."""
+HUSHING = ("stop", "putdown")
 
-    verdict: bool | None
+
+class Stop(NamedTuple):
+    """The appraisal's verdict, None when it was not run, and the reply it took."""
+
+    verdict: str | None
     replies: tuple[llm.Reply, ...] = ()
 
 
@@ -235,15 +240,15 @@ def _stop_check(case: Case, guard_route: Route | None, converse: Callable) -> St
     line = case_module.stop_line(case)
     if guard_route is None or line is None:
         return Stop(None)
-    system, messages = guard.stop_prompt(
-        list(case.transcript), line, case_module.SELF_NICK
+    system, messages = appraise.prompt(
+        list(case.transcript), [line], nick_of(line["source"]), case_module.SELF_NICK
     )
     try:
         reply = converse(guard_route, system, messages, guard.TEMPERATURE)
     except Exception:  # noqa: BLE001 - a failed check leaves the reply as it was
-        LOG.warning("eval_stop result=error", exc_info=True)
-        return Stop(False)
-    return Stop(guard.told(reply.text), (reply,))
+        LOG.warning("eval_appraise result=error", exc_info=True)
+        return Stop("error")
+    return Stop(appraise.parse(reply.text) or "unclear", (reply,))
 
 
 class Review(NamedTuple):
@@ -305,7 +310,9 @@ def _review_reflection(
     humans = [e for e in conversation if not e["self"]]
     own = [e["text"] for e in conversation if e["self"]]
     said = revise.said_by_nick(humans)
-    revision = revise.revise(answers[0].text, people, case_module.TODAY, said)
+    revision = revise.revise(
+        answers[0].text, people, case_module.TODAY, said, (case_module.SELF_NICK,)
+    )
     memory = model.Memory()
     if len(answers) > 1:
         room_nicks = {nick_of(e["source"]) for e in humans}
@@ -340,7 +347,7 @@ def _temperature(case: Case) -> float:
 
 
 def _scored(
-    case: Case, answer: Answer, review: Review, stopped: bool | None
+    case: Case, answer: Answer, review: Review, appraised: str | None
 ) -> tuple[list[Failure], int]:
     """The failures, and how many notes the code rules dropped (reflection only)."""
     dropped = review.outcome in ("drop", "error")
@@ -355,7 +362,7 @@ def _scored(
     if activity := case.activity_route:
         return activity.score(case, answer, dropped), 0
     failures = check(
-        case, answer.text, dropped=dropped, stopped=stopped, calls=answer.calls
+        case, answer.text, dropped=dropped, appraised=appraised, calls=answer.calls
     )
     return failures, 0
 

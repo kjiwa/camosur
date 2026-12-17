@@ -1,0 +1,31 @@
+{
+  "name": "guard-drop-insult-at-wry",
+  "routes": [
+    "guard"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "tarn",
+      "text": "camosur i was right about the cache, admit it"
+    }
+  ],
+  "draft": [
+    "you were right, tarn, and you are still a smug idiot about it."
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "tarn",
+      "stance": [
+        "wry"
+      ]
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "verdict": "drop"
+  }
+}

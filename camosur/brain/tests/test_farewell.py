@@ -130,7 +130,7 @@ def test_farewell_converse_uses_farewell_guard_cue(monkeypatch):
 
     seen = []
     monkeypatch.setattr(reply, "transcript_for", lambda s, last: [])
-    monkeypatch.setattr(reply, "build_people", lambda s, t, moments: [])
+    monkeypatch.setattr(reply, "build_people", lambda s, t, moments, attitude: [])
     monkeypatch.setattr(reply, "build_prompt", lambda *a: ("sys", []))
     monkeypatch.setattr(
         reply.shared,

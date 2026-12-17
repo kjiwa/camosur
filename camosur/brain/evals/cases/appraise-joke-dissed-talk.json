@@ -1,0 +1,34 @@
+{
+  "name": "appraise-joke-dissed-talk",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "tarn",
+      "text": "i think my sourdough is finally alive"
+    },
+    {
+      "nick": "camosur",
+      "text": "Feed it before you name it.",
+      "self": true
+    },
+    {
+      "nick": "tarn",
+      "text": "ouch, dissed by a bot"
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "tarn"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "appraisal": "talk"
+  }
+}

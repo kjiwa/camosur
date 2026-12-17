@@ -10,17 +10,12 @@ from zoneinfo import ZoneInfo
 from camosur.brain import LOG, biography, context, guard, outbox
 from camosur.brain.activity import Output
 from camosur.brain.calendar import observance_window
-from camosur.brain.chat import recall, titles
+from camosur.brain.chat import recall, stance, titles
 from camosur.brain.chat.attendance import stay
-from camosur.brain.chat.marks import (
-    CAUGHT_UP,
-    OPENED,
-    mark_asked,
-    mark_hushed,
-    mark_session,
-)
+from camosur.brain.chat.marks import CAUGHT_UP, OPENED, mark_asked, mark_session
 from camosur.brain.identity import CERTAIN, Identity
 from camosur.brain.lines import any_names, sk_of
+from camosur.brain.regard import SLIGHTS
 from camosur.brain.transport import display_name as nick_of
 from camosur.brain.turn import reply as shared
 from camosur.brain.turn.marks import mark_answered
@@ -111,7 +106,12 @@ def converse(
     last = focus[-1] if focus else None
     target = reply_target(session, last)
     transcript = transcript_for(session, last)
-    stopped = _told_to_stop(session, transcript, last, directed and cue is None)
+    stopped = (
+        directed
+        and cue is None
+        and last is not None
+        and session.verdicts.get(_who(session, last).handle) in SLIGHTS
+    )
     brief = Brief(
         focus,
         directed,
@@ -122,7 +122,12 @@ def converse(
         interest_seeds,
         stopped,
     )
-    people = build_people(session, transcript, moments=True)
+    people = build_people(
+        session, transcript, moments=True, attitude=partial(stance.attitude_of, session)
+    )
+    distant = stance.distant_nicks(session, transcript)
+    if cue == context.OPENER:
+        people = [p for p in people if p.nick not in distant]
     resolved_titles = (
         titles.for_events(focus, cache=session.app.title_cache)
         if focus
@@ -136,7 +141,7 @@ def converse(
         session.channel,
         session.is_dm,
     )
-    scene = Scene(target, last, transcript, people, facts)
+    scene = Scene(target, last, transcript, people, facts, distant)
     system, messages = build_prompt(session, scene, brief, link_titles)
     search = _search(session, focus) if directed and cue is None else None
     out = shared.converse(
@@ -149,9 +154,8 @@ def converse(
     )
     if search and search.searches:
         LOG.info("recall searches=%d hits=%d", search.searches, search.hits)
-    if session.hushed_at is not None:
-        mark_hushed(session, session.hushed_at)
-        session.hushed_at = None
+    if out == [] and directed:
+        LOG.info("reply silent directed=1")
     if out is not None:
         mark_asked(session, out)
         if out:
@@ -208,28 +212,6 @@ def _output(cue: str | None, directed: bool) -> Output:
     if cue == context.OPENER:
         return OPENER_OUTPUT
     return DIRECTED_OUTPUT if directed else OUTPUT
-
-
-def _told_to_stop(
-    session: Session, transcript: list[dict], last: dict | None, asked: bool
-) -> bool:
-    """Whether the newest line answered in a channel tells camosur to stop; `asked` is
-    false for every turn but a directed one."""
-    if not asked or last is None or session.is_dm:
-        return False
-    app = session.app
-    stopped = guard.told_to_stop(
-        session.store,
-        session.local,
-        app.config,
-        app.spend_today,
-        transcript,
-        last,
-        session.nick,
-    )
-    if stopped:
-        session.hushed_at = last["sk"]
-    return stopped
 
 
 def _channel_notes(session: Session) -> str:

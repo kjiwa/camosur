@@ -25,6 +25,8 @@ class Situation:
     engaged: bool
     landed: bool
     hushed: bool
+    distant: bool
+    unwelcome: bool
     audience: str
     others: int
     room_question: bool
@@ -72,6 +74,11 @@ TURN = (
         "camosur backed off this session and no line has named it since: do not roll",
         lambda s: s.hushed,
     ),
+    Rule(
+        "distant",
+        "the newest line is from someone camosur keeps its distance from and does not name it: do not roll",
+        lambda s: s.distant,
+    ),
     Rule("quiet", "the budget is soft", lambda s: s.status != "normal"),
     Rule("held", "another activity keeps camosur in the channel", lambda s: s.held),
     Rule("quiet", "the level is 0", lambda s: not s.level.chime),
@@ -114,6 +121,11 @@ TICK = (
         lambda s: s.offline,
     ),
     Rule("backlog", "lines are owed to camosur: answer them", lambda s: s.owed),
+    Rule(
+        "unwelcome",
+        "everyone who spoke in the window is someone camosur keeps its distance from: no catch-up and no opener",
+        lambda s: s.unwelcome,
+    ),
     Rule(
         "catchup",
         "the budget is normal, nothing holds camosur, it is not hushed and the level chimes in: once per session, a roll can remark on what was said while it was away",

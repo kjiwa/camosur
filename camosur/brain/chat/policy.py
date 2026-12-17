@@ -3,7 +3,7 @@
 from collections.abc import Callable
 
 from camosur.brain import outbox
-from camosur.brain.chat import chattiness
+from camosur.brain.chat import chattiness, stance
 from camosur.brain.chat.attendance import (
     can_summon,
     engaged,
@@ -12,6 +12,7 @@ from camosur.brain.chat.attendance import (
     landed,
     summon,
 )
+from camosur.brain.chat.audience import audience_of
 from camosur.brain.chat.log import Turn, record_turn
 from camosur.brain.chat.marks import CAUGHT_UP, done
 from camosur.brain.chat.reply import answer
@@ -21,10 +22,8 @@ from camosur.brain.lines import (
     OTHER,
     ROOM,
     SELF,
-    Audience,
     answers_room_question,
     asks_room,
-    audience,
     chat_events,
     is_own,
     last_self_sk,
@@ -50,6 +49,7 @@ OFFLINE_NOTICE = (
 
 
 def respond(session: Session, heard: list[Heard]) -> None:
+    stance.hear(session, _for_self(session, heard))
     situation = situate(session, heard)
     turn = act(session, heard, decide(situation))
     kind = "dm" if session.is_dm else "channel"
@@ -61,6 +61,7 @@ def respond(session: Session, heard: list[Heard]) -> None:
         turn,
         situation.others,
         newest_sk(heard),
+        stance.label(stance.speaker_stance(session, heard[-1].event)) if heard else "",
     )
 
 
@@ -73,7 +74,7 @@ def situate(session: Session, heard: list[Heard]) -> Situation:
     line addressed to camosur summons it, and the widened window adds backlog alone."""
     here = is_here(session)
     addressed = len(_for_self(session, heard))
-    audiences = [_audience(session, h.event).kind for h in heard]
+    audiences = [audience_of(session, h.event).kind for h in heard]
     is_engaged = engaged(session)
     return Situation(
         offline=session.app.config.offline,
@@ -87,10 +88,16 @@ def situate(session: Session, heard: list[Heard]) -> Situation:
         engaged=is_engaged,
         landed=is_engaged and landed(session),
         hushed=hushed(session),
+        distant=bool(heard)
+        and audiences[-1] != SELF
+        and stance.speaker_stance(session, heard[-1].event).distant,
+        unwelcome=stance.unwelcome(session),
         audience=audiences[-1] if audiences else ROOM,
         others=audiences.count(OTHER),
         room_question=bool(heard) and room_question(session, heard[-1].event),
-        late_reply=bool(heard) and _answers_room_question(session, heard[0].event),
+        late_reply=bool(heard)
+        and not stance.speaker_stance(session, heard[0].event).distant
+        and _answers_room_question(session, heard[0].event),
         caught_up=done(session, CAUGHT_UP),
         level=chattiness.level(session.chattiness),
     )
@@ -148,7 +155,7 @@ def _roll(session: Session, focus: list[Heard], decision: Decision) -> Turn:
     if session.app.rng.random() >= decision.chance:
         return Turn("pass", decision.chance)
     newest = focus[-1].event
-    other = _audience(session, newest).nick if decision.action == OTHER else ""
+    other = audience_of(session, newest).nick if decision.action == OTHER else ""
     said = answer(session, focus, directed=False, other=other)
     return Turn(decision.action, decision.chance, said)
 
@@ -200,25 +207,12 @@ def _unanswered(session: Session, wanted: Callable[[str], bool]) -> list[dict]:
         and not is_own(
             e, session.app.config, session.network, extra_nicks=session.nicks
         )
-        and wanted(_audience(session, e).kind)
+        and wanted(audience_of(session, e).kind)
     ]
 
 
 def _for_self(session: Session, heard: list[Heard]) -> list[Heard]:
-    return [h for h in heard if _audience(session, h.event).kind == SELF]
-
-
-def _audience(session: Session, event: dict) -> Audience:
-    """Every line of a private message is for camosur."""
-    if session.is_dm:
-        return Audience(SELF)
-    return audience(
-        event,
-        chat_events(session.recent, session.ignore_prefixes),
-        session.nicks,
-        session.rhythm,
-        session.has_spoken,
-    )
+    return [h for h in heard if audience_of(session, h.event).kind == SELF]
 
 
 def _answers_room_question(session: Session, event: dict) -> bool:

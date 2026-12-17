@@ -19,6 +19,8 @@ from camosur.brain.commands.records import (
     ensure_unique_mask,
     mask_ids,
     mask_lines,
+    place,
+    regard_line,
 )
 from camosur.brain.commands.registry import CommandError, Context, command
 from camosur.brain.config import Owner
@@ -26,9 +28,9 @@ from camosur.brain.lines import HUMAN_KINDS
 from camosur.brain.transport import display_name as nick_of
 from camosur.brain.transport import fold as casefold
 from camosur.brain.turn.people import seen_snippet
-from camosur.shared.keys import GUEST_PREFIX, MASK, PRIV_PREFIX, split_id, split_pk
+from camosur.shared.keys import GUEST_PREFIX, MASK, split_id, split_pk
 
-FORGOTTEN = "notes, follow-ups, stats, characters and the lines they said"
+FORGOTTEN = "notes, follow-ups, stats, regard, characters and the lines they said"
 
 
 def _note(note: dict) -> str:
@@ -40,11 +42,6 @@ def _moment(moment: dict) -> str:
     where = split_id(moment["channel"])[1]
     span = f"{moment['first'][5:]}..{moment['last'][5:]}"
     return f"moment: {moment['text']} ({where}, {span})"
-
-
-def _place(pk: str) -> str:
-    """A channel name, or `private`, for a stored conversation key."""
-    return "private" if pk.startswith(PRIV_PREFIX) else split_pk(pk)[1]
 
 
 def _plural(count: int, noun: str) -> str:
@@ -61,14 +58,14 @@ def _seen_line(ctx: Context, found: str) -> str:
     if "seen_at" not in seen:
         return f"{label(ctx, found)}: never seen"
     at = datetime.fromtimestamp(float(seen["seen_at"]), ctx.clock.tzinfo)
-    place = f" in {_place(seen['channel'])}" if seen.get("channel") else ""
+    where = f" in {place(seen['channel'])}" if seen.get("channel") else ""
     seen_nick = nick(seen)
     alias = (
         f" as {seen_nick}"
         if seen_nick and casefold(seen_nick) != casefold(found)
         else ""
     )
-    return f"{label(ctx, found)}: seen {at:%m-%d %H:%M}{place}{alias}"
+    return f"{label(ctx, found)}: seen {at:%m-%d %H:%M}{where}{alias}"
 
 
 @command("person", "list", "", "handles with last seen time and place", default=True)
@@ -104,7 +101,17 @@ def show(ctx: Context, found: str) -> list[str]:
         )
     )
     header = f"{label(ctx, found)}: {counts}"
-    return [header, *masks, *directives, *note_lines, *moment_lines, *followups]
+    felt = regard_line(ctx, found)
+    regard = [f"regard: {felt}"] if felt else []
+    return [
+        header,
+        *masks,
+        *directives,
+        *note_lines,
+        *moment_lines,
+        *followups,
+        *regard,
+    ]
 
 
 @command(
@@ -236,4 +243,7 @@ def forget(ctx: Context, found: str) -> list[str]:
     events = _events_of(ctx, found)
     with ctx.store.transaction():
         removed = [*_forget_lines(ctx, events), *_forget_all(ctx, found)]
-    return [f"cleared notes, follow-ups, stats and characters for {found}", *removed]
+    return [
+        f"cleared notes, follow-ups, stats, regard and characters for {found}",
+        *removed,
+    ]

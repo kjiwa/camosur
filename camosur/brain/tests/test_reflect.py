@@ -1374,6 +1374,32 @@ def drops(caplog):
 
 
 @pytest.mark.parametrize(
+    "note",
+    ["is rude to camosur", "thanks Camosur_ a lot", "talks to camosur: every day"],
+)
+def test_a_style_note_naming_the_persona_is_dropped(note, caplog):
+    text = json.dumps(entry(style=[note, "terse"]))
+    kept = revising.revise(
+        text, [person()], TODAY, {"alice": [SHARE]}, ("camosur", "camosur_")
+    )
+    assert kept.people["alice"].style == ["terse"]
+    assert drops(caplog) == ["reflect drop list=style reason=attitude"]
+
+
+def test_a_style_note_may_name_other_words_that_hold_the_nick(caplog):
+    text = json.dumps(entry(style=["likes camosurf boards"]))
+    kept = revising.revise(text, [person()], TODAY, {"alice": [SHARE]}, ("camosur",))
+    assert kept.people["alice"].style == ["likes camosurf boards"]
+
+
+def test_the_notes_prompt_keeps_attitude_out_of_style():
+    style = next(
+        line for line in prompts.PROMPT.splitlines() if line.startswith("style:")
+    )
+    assert "treats or feels about {nick}" in style
+
+
+@pytest.mark.parametrize(
     ("reply", "who", "expected"),
     [
         (entry(style=["has a chronic illness"]), person(), ["style reason=life-topic"]),
@@ -1549,6 +1575,20 @@ def test_a_new_moment_is_dated_with_the_night(app, feed, bedrock, store):
             "channel": CHANNEL,
         }
     ]
+
+
+def test_a_new_moment_is_first_dated_with_its_earliest_quoted_line(
+    app, feed, bedrock, store
+):
+    store.put_notes("alice", {"life": [], "style": [], "moments": []})
+    feed.line(ALICE, BIT, ago=20 * 3600)
+    feed.line(ALICE, BIT)
+    feed.line(OWN, TOLD, ago=500, own=True)
+    bedrock.texts = ["{}", moments_reply(moment())]
+    run(app)
+
+    (kept,) = store.notes("alice")["moments"]
+    assert (kept["first"], kept["last"]) == ("2026-11-19", "2026-11-20")
 
 
 def test_again_moves_last_on_the_moment_numbered_within_the_channel(

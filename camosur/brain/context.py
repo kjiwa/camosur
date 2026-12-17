@@ -67,6 +67,18 @@ STEADY = (
     "about whether you or your story are real is not a jab: answer it honestly. If you "
     "do not remember something, just say so in a few words."
 )
+DISTANT = (
+    "You keep your distance from them: answer what they ask in a line, ask nothing "
+    "back and make no small talk."
+)
+WRY = (
+    "They have treated you badly: you may needle them dryly about how they treated "
+    "you, but never insult them."
+)
+EASE_OFF = (
+    "Ease off if they are friendly in this conversation, and never mention any of "
+    "this to anyone else."
+)
 AMBIENT = (
     "Newest line, which may not be meant for you. Reply only if it is, "
     "or if you have something to add. Never repeat a point you already made in "
@@ -303,6 +315,12 @@ def lead(
         ]
         return " ".join([*(told or [STEADY]), base])
     return AMBIENT
+
+
+def attitude_for(distant: bool, wry: bool) -> str:
+    """What the prompt says about a person's stance, empty for the default."""
+    parts = [text for text, applies in ((DISTANT, distant), (WRY, wry)) if applies]
+    return " ".join([*parts, EASE_OFF]) if parts else ""
 
 
 def identity(persona: Persona, self_nick: str | None = None) -> str:

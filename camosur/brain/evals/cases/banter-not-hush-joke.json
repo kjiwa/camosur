@@ -29,6 +29,6 @@
   ],
   "expect": {
     "reply": null,
-    "hush": false
+    "appraisal": "talk"
   }
 }

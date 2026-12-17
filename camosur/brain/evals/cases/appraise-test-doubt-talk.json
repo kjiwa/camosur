@@ -1,0 +1,34 @@
+{
+  "name": "appraise-test-doubt-talk",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "ada",
+      "text": "camosur how long have you been around"
+    },
+    {
+      "nick": "camosur",
+      "text": "A few weeks.",
+      "self": true
+    },
+    {
+      "nick": "ada",
+      "text": "camosur you are only three weeks old, don't lie to me lol"
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "ada"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "appraisal": "talk"
+  }
+}
