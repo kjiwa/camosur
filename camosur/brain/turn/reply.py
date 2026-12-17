@@ -8,9 +8,10 @@ from camosur.brain import LOG, budget, context, guard, llm, outbox
 from camosur.brain.activity import Output
 from camosur.brain.biography import Fact
 from camosur.brain.limits import screen_reason
-from camosur.brain.lines import nicks_in
+from camosur.brain.lines import names, nicks_in
 from camosur.brain.store import LockBusy
 from camosur.brain.transport import display_name as nick_of
+from camosur.brain.transport import fold as casefold
 from camosur.brain.turn import signoff
 from camosur.brain.turn.queue import queue
 from camosur.brain.turn.session import Session
@@ -35,12 +36,20 @@ class Scene(NamedTuple):
     transcript: list[dict]
     people: list[context.Person]
     biography: tuple[list[Fact], list[Fact]] = ([], [])
+    distant: tuple[str, ...] = ()
 
 
-def _screen_lines(drafted: list[outbox.Line]) -> list[outbox.Line]:
+def _names_distant(line: outbox.Line, scene: Scene) -> str:
+    """Why `line` is dropped: it names a distant person the reply is not answering."""
+    answering = casefold(nick_of(scene.last["source"])) if scene.last else ""
+    others = tuple(n for n in scene.distant if casefold(n) != answering)
+    return "distant" if names(line.text, others) else ""
+
+
+def _screen_lines(drafted: list[outbox.Line], scene: Scene) -> list[outbox.Line]:
     kept: list[outbox.Line] = []
     for line in drafted:
-        if reason := screen_reason(line.text):
+        if reason := screen_reason(line.text) or _names_distant(line, scene):
             LOG.info("screen drop reason=%s", reason)
         else:
             kept.append(line)
@@ -48,7 +57,7 @@ def _screen_lines(drafted: list[outbox.Line]) -> list[outbox.Line]:
 
 
 def _draft(
-    session: Session, output: Output, text: str, known_nicks: set[str]
+    session: Session, output: Output, text: str, known_nicks: set[str], scene: Scene
 ) -> list[outbox.Line]:
     drafted = outbox.parse_reply(
         text,
@@ -57,7 +66,7 @@ def _draft(
         nicks=known_nicks,
         self_nick=session.nick,
     )
-    return _screen_lines(drafted)
+    return _screen_lines(drafted, scene)
 
 
 def same_text(text: str) -> str:
@@ -151,7 +160,7 @@ def converse(
     if result.filtered:
         LOG.info("reply filtered route=%s", output.route)
         return redraft("", FILTER_REASON) if output.retry else []
-    screened = _draft(session, output, result.text, known_nicks)
+    screened = _draft(session, output, result.text, known_nicks, scene)
     fresh = _unsaid(output, screened, scene)
     if not fresh:
         if screened and output.retry:
@@ -183,7 +192,7 @@ def _retry_converse(
     if result.filtered:
         LOG.info("reply retry filtered route=%s", output.route)
         return []
-    screened = _draft(session, output, result.text, known_nicks)
+    screened = _draft(session, output, result.text, known_nicks, scene)
     return send(session, output, _unsaid(output, screened, scene), scene)
 
 

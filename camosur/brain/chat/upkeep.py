@@ -22,14 +22,8 @@ def tick(session: Session) -> None:
 
 def serve_pending(session: Session) -> None:
     decision = decide(situate(session, []), TICK)
-    if not decision or decision.action == "offline":
-        return
-    if decision.action == "backlog":
-        _answer_backlog(session)
-    elif decision.action == "catchup":
-        catch_up(session)
-    else:
-        open_conversation(session)
+    if decision and (serve := SERVES.get(decision.action)):
+        serve(session)
 
 
 def _answer_backlog(session: Session) -> None:
@@ -43,3 +37,10 @@ def _answer_backlog(session: Session) -> None:
         Turn("answer", said=said),
         anchor_sk=newest_sk(pending),
     )
+
+
+SERVES = {
+    "backlog": _answer_backlog,
+    "catchup": catch_up,
+    "opener": open_conversation,
+}

@@ -6,6 +6,7 @@ from camosur.brain.chat.log import Turn, record_turn
 from camosur.brain.chat.marks import CAUGHT_UP, mark_session
 from camosur.brain.chat.policy import missed, room_question
 from camosur.brain.chat.reply import PENDING_LINES, converse
+from camosur.brain.chat.stance import speaker_stance
 from camosur.brain.config import CatchUp
 from camosur.brain.lines import epoch_of
 from camosur.brain.transport import display_name as nick_of
@@ -16,7 +17,7 @@ from camosur.brain.turn.session import Session
 def catch_up(session: Session) -> None:
     """Rolls once to remark on the best-scored line missed while away; the roll is never repeated."""
     mark_session(session, CAUGHT_UP)
-    lines = missed(session)
+    lines = [e for e in missed(session) if not speaker_stance(session, e).distant]
     if not lines:
         return
     index, value = best(lines, session.now, session.app.config.catchup)

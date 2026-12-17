@@ -804,3 +804,29 @@ def test_a_moment_sits_in_the_persons_notes_with_its_age():
     notes = message.split("<notes_data>")[1].split("</notes_data>")[0]
     alice = notes.split("alice:")[1].split("bob:")[0]
     assert "- between you (3 days ago): called every soup a stew, as a bit" in alice
+
+
+def test_a_distant_attitude_says_what_to_do_and_when_to_ease_off():
+    text = context.attitude_for(True, False)
+
+    assert "in a line" in text and "ask nothing back" in text
+    assert text.endswith(context.EASE_OFF)
+    assert "friendly" in context.EASE_OFF and "anyone else" in context.EASE_OFF
+
+
+def test_a_wry_attitude_allows_a_dry_needle_and_never_an_insult():
+    text = context.attitude_for(False, True)
+
+    assert "dryly" in text and "never insult" in text
+    assert text.endswith(context.EASE_OFF)
+
+
+def test_both_stances_share_one_ending():
+    text = context.attitude_for(True, True)
+
+    assert context.DISTANT in text and context.WRY in text
+    assert text.count(context.EASE_OFF) == 1
+
+
+def test_no_stance_is_no_attitude():
+    assert context.attitude_for(False, False) == ""

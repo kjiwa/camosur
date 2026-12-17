@@ -384,10 +384,14 @@ def test_farewells_are_not_screened_for_repeats():
 STOP_MARK = "You read an IRC channel"
 
 
-def _converse(app, feed, texts, line="camosur pipe down", pk=PK, **kwargs):
+def _converse(
+    app, feed, texts, line="camosur pipe down", pk=PK, verdict=None, **kwargs
+):
     put_state(app.store, SESSION_STATE)
     asked = feed.line(pk, ALICE, line, ago=5)
     session = open_session(app, pk, BACKLOG_SECONDS, BACKLOG_EVENTS)
+    if verdict:
+        session.verdicts["alice"] = verdict
     model = _ScriptedModel([llm.Reply(t, 10, 5, "end_turn", (), t) for t in texts])
     llm.use(model)
     focus = [asked] if kwargs.pop("focus", True) else []
@@ -399,85 +403,77 @@ def _stop_calls(model):
     return [c for c in model.calls if STOP_MARK in c[1]]
 
 
-def test_a_directed_channel_turn_asks_the_stop_check_once_before_the_reply(app, feed):
-    asked, _, model = _converse(app, feed, ["talk", "sure", "KEEP"], directed=True)
-
-    assert STOP_MARK in model.calls[0][1]
-    assert len(_stop_calls(model)) == 1
-    assert "Lines from alice" in model.calls[0][2][0]["content"]
-    assert "camosur pipe down" in model.calls[0][2][0]["content"]
-
-
-def test_a_stop_check_that_says_yes_marks_the_line_and_leads_the_reply(app, feed):
-    asked, session, model = _converse(
-        app, feed, ["stop", "alright, alright", "KEEP"], directed=True
+@pytest.mark.parametrize("verdict", ["stop", "putdown"])
+def test_a_stop_or_putdown_verdict_of_the_turn_leads_the_reply(app, feed, verdict):
+    _, _, model = _converse(
+        app, feed, ["alright, alright", "KEEP"], verdict=verdict, directed=True
     )
 
-    assert session.hushed_at is None
-    assert app.store.pk_state(PK)["hushed"]["sk"] == asked["sk"]
-    assert context.STOPPED in model.calls[1][2][0]["content"]
+    assert context.STOPPED in model.calls[0][2][0]["content"]
+    assert _stop_calls(model) == []
 
 
-@pytest.mark.parametrize("verdict", ["NO", "no.", "maybe", ""])
-def test_a_stop_check_that_does_not_say_yes_leaves_the_reply_prompt_alone(
-    app, feed, verdict
-):
-    _, session, model = _converse(app, feed, [verdict, "sure", "KEEP"], directed=True)
+@pytest.mark.parametrize("verdict", [None, "talk", "warm", "sorry"])
+def test_any_other_verdict_leaves_the_reply_prompt_alone(app, feed, verdict):
+    _, _, model = _converse(app, feed, ["sure", "KEEP"], verdict=verdict, directed=True)
 
-    assert session.hushed_at is None
-    assert "hushed" not in app.store.pk_state(PK)
-    assert context.STOPPED not in model.calls[1][2][0]["content"]
-
-
-def test_a_failed_stop_check_leaves_the_reply_prompt_alone(app, feed, monkeypatch):
-    def broken(*args, **kwargs):
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(guard, "ask", broken)
-    _, session, model = _converse(app, feed, ["sure", "KEEP"], directed=True)
-
-    assert session.hushed_at is None
     assert context.STOPPED not in model.calls[0][2][0]["content"]
 
 
-def test_a_stop_check_without_budget_leaves_the_reply_prompt_alone(
-    app, feed, monkeypatch
-):
-    monkeypatch.setattr(guard, "ask", lambda *args, **kwargs: None)
-    _, session, model = _converse(app, feed, ["sure", "KEEP"], directed=True)
+def test_a_verdict_leads_only_a_directed_answer(app, feed):
+    _, _, model = _converse(app, feed, ["sure", "KEEP"], verdict="stop", directed=False)
 
-    assert session.hushed_at is None
     assert context.STOPPED not in model.calls[0][2][0]["content"]
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"directed": False},
-        {"directed": False, "other": "bob"},
-        {"directed": True, "cue": context.OPENER, "focus": False},
-        {"directed": True, "cue": context.FAREWELL, "focus": False},
-    ],
-)
-def test_no_other_chat_turn_asks_the_stop_check(app, feed, kwargs):
-    _, session, model = _converse(app, feed, ["sure", "KEEP", "sure"], **kwargs)
+def test_converse_never_asks_the_stop_check_itself(app, feed):
+    _, _, model = _converse(app, feed, ["sure", "KEEP"], directed=True)
 
     assert _stop_calls(model) == []
-    assert session.hushed_at is None
 
 
-def test_a_private_message_never_asks_the_stop_check(app, feed):
-    _, session, model = _converse(
-        app,
-        feed,
-        ["sure", "KEEP"],
-        line="shut up",
-        pk="PRIV#efnet#alice",
-        directed=True,
+def test_a_distant_nick_is_dropped_from_a_line_that_names_it_to_someone_else(
+    app, feed, db
+):
+    feed.line(PK, ALICE, "morning", ago=60)
+    asked = feed.line(PK, BOB, "camosur: who was up early", ago=5)
+    session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
+    scene = shared.Scene(
+        session.target, asked, session.recent, [], distant=("alice",)
     )
+    llm.use(_ScriptedModel([_says("alice was, ask her"), _says("KEEP")]))
 
-    assert _stop_calls(model) == []
-    assert session.hushed_at is None
+    out = shared.converse(session, chat_reply.DIRECTED_OUTPUT, "sys", [], scene)
+
+    assert out == []
+    assert read_outbox(db) == []
+
+
+def test_a_reply_that_answers_the_distant_person_may_name_them(app, feed, db):
+    asked = feed.line(PK, ALICE, "camosur: what time is it", ago=5)
+    session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
+    scene = shared.Scene(
+        session.target, asked, session.recent, [], distant=("alice",)
+    )
+    llm.use(_ScriptedModel([_says("alice: nine"), _says("KEEP")]))
+
+    out = shared.converse(session, chat_reply.DIRECTED_OUTPUT, "sys", [], scene)
+
+    assert [line.text for line in out] == ["alice: nine"]
+
+
+def test_the_drop_of_a_line_naming_a_distant_nick_is_logged(app, feed, caplog):
+    feed.line(PK, ALICE, "morning", ago=60)
+    asked = feed.line(PK, BOB, "camosur: who was up early", ago=5)
+    session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
+    scene = shared.Scene(
+        session.target, asked, session.recent, [], distant=("alice",)
+    )
+    llm.use(_ScriptedModel([_says("alice was, ask her")]))
+
+    shared.converse(session, chat_reply.OUTPUT, "sys", [], scene)
+
+    assert "screen drop reason=distant" in logged(caplog)
 
 
 class _ToolModel:
@@ -525,7 +521,6 @@ def test_a_line_for_camosur_is_answered_with_a_search_of_the_log(app, feed, capl
         app,
         feed,
         [
-            _says("NO"),
             _searches(["lunch"]),
             _says("leek and potato, wasn't it"),
             _says("KEEP"),
@@ -543,7 +538,7 @@ def test_a_line_for_camosur_is_answered_with_a_search_of_the_log(app, feed, capl
 
 def test_a_reply_that_needs_no_search_is_one_call_and_logs_none(app, feed, caplog):
     _, _, model = _asked_about_the_past(
-        app, feed, [_says("NO"), _says("no idea"), _says("KEEP")]
+        app, feed, [_says("no idea"), _says("KEEP")]
     )
 
     assert len(model.banter()) == 1
@@ -555,7 +550,6 @@ def test_a_redraft_keeps_the_search_and_offers_the_tool(app, feed):
         app,
         feed,
         [
-            _says("NO"),
             _searches(["lunch"]),
             _says("you eat like a pig"),
             _says("DROP: insult"),
@@ -588,12 +582,12 @@ def test_a_line_for_camosur_that_is_not_about_the_past_is_offered_no_search(app,
     put_state(app.store, SESSION_STATE)
     asked = feed.line(PK, ALICE, "camosur you around?", ago=5)
     session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
-    model = _ToolModel([_says("NO"), _says("yeah"), _says("KEEP")])
+    model = _ToolModel([_says("yeah"), _says("KEEP")])
     llm.use(model)
 
     chat_reply.converse(session, [asked], directed=True)
 
-    assert [c[3] for c in model.calls] == [[], [], []]
+    assert [c[3] for c in model.calls] == [[], []]
 
 
 def test_without_a_model_no_search_is_offered(app, feed):
@@ -603,7 +597,7 @@ def test_without_a_model_no_search_is_offered(app, feed):
     }
     app.config = replace(app.config, routes=routes)
 
-    _, _, model = _asked_about_the_past(app, feed, [_says("NO"), _says("...")] * 3)
+    _, _, model = _asked_about_the_past(app, feed, [_says("...")] * 3)
 
     assert [c[3] for c in model.calls] == [[]] * len(model.calls)
 

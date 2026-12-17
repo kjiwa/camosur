@@ -9,6 +9,7 @@ from camosur.brain import budget, identity
 from camosur.brain.app import App
 from camosur.brain.config import Owner
 from camosur.brain.lines import HasSpoken, effective_nicks, local_time, spoken_from
+from camosur.brain.regard import Stance
 from camosur.brain.rhythm import Rhythm, rhythm_of
 from camosur.brain.store import Store
 from camosur.brain.transport import IRC, TransportProfile
@@ -38,7 +39,8 @@ class Session:
     held: bool = False
     transport: TransportProfile = IRC
     active_nick: str | None = None
-    hushed_at: str | None = None
+    verdicts: dict[str, str] = field(default_factory=dict)
+    stances: dict[str, Stance] = field(default_factory=dict)
 
     @property
     def store(self) -> Store:

@@ -271,3 +271,18 @@ def test_catchup_keeps_quiet_room_context_up_to_twelve_hours(app, feed, bedrock,
     (call,) = catchup_calls(bedrock)
     prompt = call["messages"][0]["content"][0]["text"]
     assert "Oklahoma has no emissions testing" in prompt
+
+
+def test_it_remarks_on_nothing_a_distant_speaker_said_while_away(
+    app, feed, bedrock, store, clock, away, caplog
+):
+    from camosur.shared.keys import event_sk
+
+    store.put_appraisal("alice", event_sk(clock.now - 2 * 86400, 1), "stop", PK)
+    feed.line(PK, BOB, "the game starts at nine", ago=900)
+    feed.line(PK, ALICE, "such a good goal", ago=300)
+
+    tick(app)
+
+    chance = chattiness.level(3).chime * 0.5 ** (900 / (12 * 3600))
+    assert f"heard=1 addressed=0 action=catchup chance={chance:.2f}" in logged(caplog)

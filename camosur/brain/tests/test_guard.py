@@ -126,3 +126,24 @@ def test_prompt_keeps_the_answered_line_outside_the_window():
     )
 
     assert "<bob> !weather 73834" in messages[0]["content"]
+
+
+def test_the_guard_is_told_the_writers_attitude_toward_a_person_who_has_one():
+    people = [
+        context.Person(
+            nick="carol",
+            attitude=context.attitude_for(True, False),
+            directives=[],
+            style=[],
+            life=[],
+            followups=[],
+        ),
+        PEOPLE[0]._replace(nick="dave", life=[], followups=[]),
+    ]
+
+    _, messages = guard.prompt(["fine"], people, TRANSCRIPT, "camosur")
+
+    content = messages[0]["content"]
+    given = f"- carol, the writer's attitude toward them: {people[0].attitude}"
+    assert given in content
+    assert "dave, the writer's attitude" not in content

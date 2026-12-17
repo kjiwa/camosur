@@ -5,19 +5,18 @@ from zoneinfo import ZoneInfo
 from camosur.brain import LOG, outbox
 from camosur.brain.app import App
 from camosur.brain.chat import presence
-from camosur.brain.chat.marks import HUSHED
+from camosur.brain.chat.audience import audience_of
+from camosur.brain.chat.marks import live_hush, named_since
 from camosur.brain.chat.presence import PresenceState
 from camosur.brain.chat.store import chat_store
 from camosur.brain.lines import (
     HUMAN_KINDS,
     SELF,
-    audience,
     chat_events,
     is_own,
     last_self_epoch,
     last_self_sk,
     local_time,
-    names,
 )
 from camosur.brain.turn.session import (
     BACKLOG_EVENTS,
@@ -70,27 +69,15 @@ def landed(session: Session) -> bool:
         and not is_own(
             e, session.app.config, session.network, extra_nicks=session.nicks
         )
-        and audience(e, recent, session.nicks, session.rhythm, session.has_spoken).kind
-        == SELF
+        and audience_of(session, e).kind == SELF
         for e in recent
     )
 
 
 def hushed(session: Session) -> bool:
     """True when camosur backed off in this session and no line has named it since."""
-    mark = session.pk_state.get(HUSHED)
-    since = session.store.presence(session.network).get("since")
-    if session.is_dm or not mark or mark.get("since") != since:
-        return False
-    return not any(
-        e["sk"] > mark["sk"]
-        and e["kind"] in HUMAN_KINDS
-        and not is_own(
-            e, session.app.config, session.network, extra_nicks=session.nicks
-        )
-        and names(e["text"], session.nicks)
-        for e in chat_events(session.recent, session.ignore_prefixes)
-    )
+    mark = live_hush(session)
+    return mark is not None and not named_since(session, mark["sk"])
 
 
 def can_summon(session: Session) -> bool:

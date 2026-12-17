@@ -95,6 +95,10 @@ def verdict(text: str) -> bool:
 def _given(people: list[context.Person], self_nick: str) -> str:
     lines = []
     for person in people:
+        if person.attitude:
+            lines.append(
+                f"- {person.nick}, the writer's attitude toward them: {person.attitude}"
+            )
         lines += [f"- {person.nick}, life note: {n}" for n in person.life]
         lines += [f"- {person.nick}, check in on: {f}" for f in person.followups]
         lines += [

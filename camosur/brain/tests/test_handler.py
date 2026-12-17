@@ -2132,6 +2132,7 @@ def test_a_told_to_stop_verdict_marks_the_channel_and_still_sends_the_reply(
     assert store.pk_state(PK)["hushed"] == {
         "since": SESSION_STATE["since"],
         "sk": told["sk"],
+        "by": "alice",
     }
 
 
