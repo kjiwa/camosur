@@ -1,5 +1,6 @@
 """Searching the kept lines of one channel or private message, as a tool for a reply."""
 
+import re
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from functools import cache
@@ -46,8 +47,22 @@ LAST_CALL = (
     "say you don't remember."
 )
 NOTHING = "Nothing found."
+# A model offered a tool answers lines that need none differently (terser, or not at
+# all), so the search is offered only for lines that may be about the past.
+PAST = re.compile(
+    r"\b(?:remember|recall|forgot|forget|blanked|blanking|first (?:thing|time)|ever"
+    r"|said|told|mention(?:ed)?|last (?:time|week|month|year|night)|earlier|ago"
+    r"|that time|the other (?:day|night)|what (?:was|were)|(?:what|when|who|which) did"
+    r"|did (?:i|we|you)|end(?:ed)? up|look (?:it|that) up|logs?|history)\b",
+    re.IGNORECASE,
+)
 # Lines shown either side of a match: what answers a line is rarely worded like it.
 AROUND = 2
+
+
+def asks(focus: Sequence[dict]) -> bool:
+    """Whether any of the lines being answered may be about something said before."""
+    return any(PAST.search(event.get("text", "")) for event in focus)
 
 
 class Query(NamedTuple):

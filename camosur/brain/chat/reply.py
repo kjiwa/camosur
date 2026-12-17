@@ -161,9 +161,10 @@ def converse(
 
 
 def _search(session: Session, focus: list[dict]) -> recall.Recall | None:
-    """The log search for a reply to `focus`, over the lines before them; None without
-    a model to call it, or in a private message from someone not known for certain."""
-    if not focus or session.app.config.offline:
+    """The log search for a reply to `focus`, over the lines before them; None when they
+    do not ask about the past, without a model to call it, or in a private message from
+    someone not known for certain."""
+    if not recall.asks(focus) or session.app.config.offline:
         return None
     store, pk = session.store, session.pk
     load = partial(store.chat_lines, pk)

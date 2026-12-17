@@ -584,6 +584,18 @@ def test_no_other_chat_turn_is_offered_the_search(app, feed, kwargs):
     assert [c[3] for c in model.calls] == [[]] * len(model.calls)
 
 
+def test_a_line_for_camosur_that_is_not_about_the_past_is_offered_no_search(app, feed):
+    put_state(app.store, SESSION_STATE)
+    asked = feed.line(PK, ALICE, "camosur you around?", ago=5)
+    session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
+    model = _ToolModel([_says("NO"), _says("yeah"), _says("KEEP")])
+    llm.use(model)
+
+    chat_reply.converse(session, [asked], directed=True)
+
+    assert [c[3] for c in model.calls] == [[], [], []]
+
+
 def test_without_a_model_no_search_is_offered(app, feed):
     routes = {
         **app.config.routes,
@@ -624,7 +636,7 @@ def test_a_private_message_searches_only_itself(app, feed):
 
 def test_a_turn_that_lost_its_lock_makes_no_further_call(app, feed):
     put_state(app.store, SESSION_STATE)
-    asked = feed.line("PRIV#efnet#alice", ALICE, "what was lunch", ago=5)
+    asked = feed.line("PRIV#efnet#alice", ALICE, "evening", ago=5)
     session = open_session(app, "PRIV#efnet#alice", BACKLOG_SECONDS, BACKLOG_EVENTS)
     session.holder = "someone-who-lost-it"
     model = _ToolModel([_says("sure")])

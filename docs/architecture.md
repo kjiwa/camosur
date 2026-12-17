@@ -77,7 +77,7 @@ flowchart TD
   Pipeline -->|"KEEP"| Outbox["OUTBOX -> relay sends to IRC"]
 ```
 
-A chat reply to a line for camosur is the one banter call with a tool: `search_log` (`camosur/brain/chat/recall.py`) over the pk's kept lines, run by the bounded loop in `camosur/brain/turn/tools.py` before the draft reaches the screen and the guard.
+A chat reply to a line for camosur that asks about the past (`recall.asks`) is the one banter call with a tool: `search_log` (`camosur/brain/chat/recall.py`) over the pk's kept lines, run by the bounded loop in `camosur/brain/turn/tools.py` before the draft reaches the screen and the guard.
 
 ## Configuration and deployment
 

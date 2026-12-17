@@ -2,7 +2,7 @@
 
 ## 0.21.0
 
-- Added: asked about something said before, camosur can search the kept lines of the channel it is in and answer from them, or say it does not remember. A reply to a line for camosur is offered a `search_log` tool, at most two searches, and the brain logs `recall searches=<n> hits=<lines>`. A private search reads only the lines of the person asking, who must be identified for certain.
+- Added: asked about something said before, camosur can search the kept lines of the channel it is in and answer from them, or say it does not remember. A reply to a line for camosur that asks about the past is offered a `search_log` tool, at most two searches, and the brain logs `recall searches=<n> hits=<lines>`. A private search reads only the lines of the person asking, who must be identified for certain.
 - Fixed: a tool call that a model pads with blank text is sent back to Bedrock without the blank block, which Converse refuses.
 - For eval cases: `log` gives a banter case lines from earlier days to search, and `"tools": []` under `expect` fails a case that calls a tool.
 

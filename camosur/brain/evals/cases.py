@@ -382,7 +382,7 @@ def search_for(case: Case) -> recall.Recall | None:
     if not case.speaks or case.activity_route or case.cue:
         return None
     focus = focus_of(case)
-    if not focus:
+    if not recall.asks(focus):
         return None
     if not case.is_dm and not any(a.kind == SELF for a in _heard(case, focus)):
         return None

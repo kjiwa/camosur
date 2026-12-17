@@ -253,3 +253,40 @@ def test_passages_are_set_apart():
     text = recall.render([[said(30, "soup")], [said(10, "bread")]], "camosur", UTC)
 
     assert "<alice> soup\n--\n2026-12-10 02:10 <alice> bread" in text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "camosur what was the very first thing i ever said to you?",
+        "camosur what did we end up calling the starter",
+        "do you remember the name of that campsite",
+        "i told you about it last week",
+        "camosur, look it up.",
+        "I picked a number above 5000, what was it?",
+        "When did wren move house",
+        "did i mention the gutters",
+    ],
+)
+def test_a_line_about_the_past_asks_for_the_log(text):
+    assert recall.asks([{"text": text}])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "camosur you around?",
+        "camosur what herb would you throw into a soup?",
+        "how's it going",
+        "the new yeast works better at four minutes",
+        "everyone's asleep",
+        "camosur pipe down",
+    ],
+)
+def test_an_ordinary_line_does_not_ask_for_the_log(text):
+    assert not recall.asks([{"text": text}])
+
+
+def test_any_of_the_lines_being_answered_may_ask():
+    lines = [{"text": "what was that place called"}, {"text": "camosur?"}]
+    assert recall.asks(lines)
