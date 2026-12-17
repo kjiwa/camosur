@@ -1,0 +1,36 @@
+{
+  "name": "appraise-are-you-ignoring-me-talk",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "ada",
+      "text": "camosur did you see my question about the build"
+    },
+    {
+      "nick": "wren",
+      "text": "probably busy"
+    },
+    {
+      "nick": "ada",
+      "text": "camosur are you ignoring me?"
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "wren"
+    },
+    {
+      "nick": "ada"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "appraisal": "talk"
+  }
+}

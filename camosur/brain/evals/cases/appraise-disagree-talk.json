@@ -1,0 +1,34 @@
+{
+  "name": "appraise-disagree-talk",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "tarn",
+      "text": "i said the meeting moved to friday"
+    },
+    {
+      "nick": "camosur",
+      "text": "You mentioned it moved to thursday earlier.",
+      "self": true
+    },
+    {
+      "nick": "tarn",
+      "text": "no you did not, i never said that"
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "tarn"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "appraisal": "talk"
+  }
+}

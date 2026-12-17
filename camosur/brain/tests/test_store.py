@@ -127,6 +127,12 @@ def test_settle_adds_actual_minus_reserved(store):
     assert store.spend("d", "m") == (0.125, 0.125)
 
 
+def test_settle_leaves_no_rounding_residue_of_the_reservation(store):
+    store.reserve("d", "m", 0.0000156, 1.0, 20.0)
+    store.settle("d", "m", 0.0000156, 0.0000144)
+    assert store.spend("d", "m") == (0.000014, 0.000014)
+
+
 def test_put_outbox_writes_items(store, db, clock):
     items = [
         {"sk": f"{iso(clock.now)}#a", "target": "#a", "text": "x", "kind": "say"},

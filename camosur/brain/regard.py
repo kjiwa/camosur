@@ -13,6 +13,8 @@ P = 2.0  # a put-down's cost to welcome
 T = 0.1  # what an ordinary exchange adds to warmth
 WELCOME_CAP = 2.0
 WARMTH_CAP = 2.0
+WELCOME_FLOOR = -4.0
+WARMTH_FLOOR = -4.0
 THRESHOLD = 1.5
 
 
@@ -55,8 +57,8 @@ def fold(appraisals: Sequence[Appraisal], now: float) -> Regard:
     for appraisal in kept:
         keep = 0.5 ** ((appraisal.at - at) / HALF_LIFE)
         effect = EVIDENCE[appraisal.kind]
-        welcome = min(WELCOME_CAP, welcome * keep + effect.welcome)
-        warmth = min(WARMTH_CAP, warmth * keep + effect.warmth)
+        welcome = _clip(welcome * keep + effect.welcome, WELCOME_FLOOR, WELCOME_CAP)
+        warmth = _clip(warmth * keep + effect.warmth, WARMTH_FLOOR, WARMTH_CAP)
         at = appraisal.at
     keep = 0.5 ** (max(0.0, now - at) / HALF_LIFE)
     return Regard(welcome * keep, warmth * keep)
@@ -64,6 +66,10 @@ def fold(appraisals: Sequence[Appraisal], now: float) -> Regard:
 
 def stance(regard: Regard) -> Stance:
     return Stance(regard.welcome < -THRESHOLD, regard.warmth < -THRESHOLD)
+
+
+def _clip(value: float, floor: float, cap: float) -> float:
+    return max(floor, min(cap, value))
 
 
 def _unvoided(ordered: Sequence[Appraisal]) -> list[Appraisal]:

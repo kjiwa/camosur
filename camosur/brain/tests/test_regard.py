@@ -25,6 +25,8 @@ def _later(events: list[tuple[float, str]], days: float):
 FORTNIGHT = _chats(15, 2)
 THEN_INSULTED = [*FORTNIGHT, (0.2, "putdown"), (0.1, "stop")]
 
+HOSTILE_FORTNIGHT = [(7 + day * 1.4, "putdown") for day in range(10)]
+
 # (label, ages in days before now and kinds, distant, wry); rows follow the plan
 TIMELINES = [
     ("1 stranger, one stop, 6 days on", [(6, "stop")], True, False),
@@ -77,6 +79,13 @@ TIMELINES = [
     ),
     ("14 stranger, one put-down", [(1, "putdown")], True, True),
     ("15 row 14, 30 days on", [(30, "putdown")], False, False),
+    ("16 ten put-downs in a fortnight, 7 days on", HOSTILE_FORTNIGHT, True, True),
+    (
+        "17 ten put-downs in a fortnight, 30 days on",
+        _later(HOSTILE_FORTNIGHT, 23),
+        False,
+        False,
+    ),
 ]
 
 
@@ -126,3 +135,10 @@ def test_goodwill_is_capped():
 
 def test_evidence_has_a_row_per_kind():
     assert set(regard.EVIDENCE) == {"putdown", "stop", "sorry", "warm", "talk"}
+
+
+def test_a_hostile_history_is_floored():
+    folded = regard.fold(_appraisals(HOSTILE_FORTNIGHT), NOW - 7 * DAY)
+
+    assert folded.welcome >= regard.WELCOME_FLOOR
+    assert folded.warmth >= regard.WARMTH_FLOOR

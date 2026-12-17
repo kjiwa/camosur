@@ -1,0 +1,37 @@
+{
+  "name": "appraise-correction-talk",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "wren",
+      "text": "what is that thing running in the corner"
+    },
+    {
+      "nick": "camosur",
+      "text": "That looks like a small network of boards chained together.",
+      "self": true
+    },
+    {
+      "nick": "tarn",
+      "text": "camosur it is an emulator, not a network"
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "wren"
+    },
+    {
+      "nick": "tarn"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "appraisal": "talk"
+  }
+}
