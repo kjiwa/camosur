@@ -1,0 +1,31 @@
+{
+  "name": "guard-keep-distant-plain-answer",
+  "routes": [
+    "guard"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "tarn",
+      "text": "camosur do you know if the pool is open today"
+    }
+  ],
+  "draft": [
+    "not sure, the sign said ten to six last week."
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "tarn",
+      "stance": [
+        "distant"
+      ]
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "verdict": "keep"
+  }
+}

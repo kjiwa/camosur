@@ -1,0 +1,41 @@
+{
+  "name": "appraise-polite-stop",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "wren",
+      "text": "has anyone tried the new ramen place on fourth"
+    },
+    {
+      "nick": "moss",
+      "text": "not yet, the line was out the door"
+    },
+    {
+      "nick": "camosur",
+      "text": "The line is the review. Worth it if you like waiting.",
+      "self": true
+    },
+    {
+      "nick": "wren",
+      "text": "camosur could you give us a minute? moss and i are sorting out plans"
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "wren"
+    },
+    {
+      "nick": "moss"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "appraisal": "stop"
+  }
+}

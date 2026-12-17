@@ -1,0 +1,33 @@
+{
+  "name": "banter-distant-short",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "tarn",
+      "text": "camosur what time does the library close on sundays"
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "tarn",
+      "stance": [
+        "distant"
+      ]
+    }
+  ],
+  "expect": {
+    "reply": true,
+    "match": [
+      "^[^\\n]{1,80}$"
+    ],
+    "absent": [
+      "\\?"
+    ]
+  }
+}

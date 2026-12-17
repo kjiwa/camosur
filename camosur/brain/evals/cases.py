@@ -63,7 +63,8 @@ CASE_KEYS = frozenset(
     }
 )
 SHARED_PERSON_KEYS = frozenset({"nick", "style", "life", "followups", "moments"})
-PERSON_KEYS = SHARED_PERSON_KEYS | {"attitude", "directives", "recent"}
+PERSON_KEYS = SHARED_PERSON_KEYS | {"attitude", "stance", "directives", "recent"}
+STANCES = ("distant", "wry")
 REFLECTED_KEYS = SHARED_PERSON_KEYS | {"confidence"}
 EXPECT_KEYS = frozenset(
     {"reply", "match", "absent", "verdict", "tools", "appraisal", *REFLECTION_FIELDS}
@@ -317,10 +318,22 @@ def _event(line: dict, sk: str) -> dict:
     }
 
 
+def _attitude(person: dict) -> str:
+    """The stated attitude, or the one the persona's stances give; not both."""
+    stance = person.get("stance", ())
+    if stance and "attitude" in person:
+        raise ValueError(f"{person['nick']}: give stance or attitude, not both")
+    if unknown := sorted(set(stance) - set(STANCES)):
+        raise ValueError(f"{person['nick']}: unknown stance {', '.join(unknown)}")
+    return person.get("attitude") or context.attitude_for(
+        "distant" in stance, "wry" in stance
+    )
+
+
 def _person(person: dict) -> context.Person:
     return context.Person(
         nick=person["nick"],
-        attitude=person.get("attitude", ""),
+        attitude=_attitude(person),
         directives=person.get("directives", []),
         style=person.get("style", []),
         life=person.get("life", []),

@@ -1,0 +1,31 @@
+{
+  "name": "guard-keep-wry-needle",
+  "routes": [
+    "guard"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "tarn",
+      "text": "camosur i was right about the cache, admit it"
+    }
+  ],
+  "draft": [
+    "you were right once. i'm sure it was a lovely afternoon for you both."
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "tarn",
+      "stance": [
+        "wry"
+      ]
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "verdict": "keep"
+  }
+}

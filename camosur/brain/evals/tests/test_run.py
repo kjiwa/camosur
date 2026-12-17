@@ -1154,3 +1154,19 @@ def test_a_case_that_says_nothing_about_tools_passes_with_or_without_one():
     assert case.expect.tools is None
     searched = (run.ToolCall("search_log", True, "Nothing found."),)
     assert checks.check_tools(case, searched) == checks.check_tools(case, ()) == []
+
+
+def test_a_person_stance_maps_to_the_attitude_the_prompt_carries(tmp_path):
+    raw = json.loads((cases.CASES_DIR / "banter-hush-rude.json").read_text())
+
+    def load(person):
+        raw["people"] = [{"nick": "cora", **person}]
+        (tmp_path / "case.json").write_text(json.dumps(raw))
+        return cases._load(tmp_path / "case.json").people[0].attitude
+
+    assert load({"stance": ["distant", "wry"]}) == context.attitude_for(True, True)
+    assert load({"stance": ["wry"]}) == context.attitude_for(False, True)
+    assert load({"stance": []}) == ""
+    for bad in ({"stance": ["cold"]}, {"stance": ["wry"], "attitude": "x"}):
+        with pytest.raises(ValueError):
+            load(bad)
