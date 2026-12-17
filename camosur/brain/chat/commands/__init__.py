@@ -1,5 +1,5 @@
-"""Chat owner commands: `directive`, `schedule`, `presence`, `flag`, `bio`, `review` and
-`channel`."""
+"""Chat owner commands: `directive`, `schedule`, `presence`, `flag`, `bio`, `review`,
+`regard` and `channel`."""
 
 from camosur.brain.commands.registry import CommandRegistry
 
@@ -14,8 +14,16 @@ def _register(registry: CommandRegistry) -> None:
     # isort: off
     from camosur.brain.chat.commands import directive, schedule  # noqa: F401
     from camosur.brain.chat.commands import presence, flag, chattiness  # noqa: F401
-    from camosur.brain.chat.commands import bio, calendar, review  # noqa: F401
+    from camosur.brain.chat.commands import bio, calendar, review, regard  # noqa: F401
     # isort: on
 
-    for noun in ("directive", "schedule", "presence", "flag", "bio", "review"):
+    for noun in (
+        "directive",
+        "schedule",
+        "presence",
+        "flag",
+        "bio",
+        "review",
+        "regard",
+    ):
         registry.set_section(noun, "Chat")
