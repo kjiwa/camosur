@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.21.0
+
+- Added: asked about something said before, camosur can search the kept lines of the channel it is in and answer from them, or say it does not remember. A reply to a line for camosur that asks about the past is offered a `search_log` tool, at most two searches, and the brain logs `recall searches=<n> hits=<lines>`. A private search reads only the lines of the person asking, who must be identified for certain.
+- Fixed: a tool call that a model pads with blank text is sent back to Bedrock without the blank block, which Converse refuses.
+- For eval cases: `log` gives a banter case lines from earlier days to search, and `"tools": []` under `expect` fails a case that calls a tool.
+
 ## 0.20.0
 
 - Added: camosur remembers what it has said about its own life. The nightly reflection keeps facts from its own chat lines and imagines at most two small things that happened lately, and chat and private replies see them. `bio list`, `bio rm <n>` and `bio clear` are the owner commands.

@@ -1,0 +1,48 @@
+{
+  "name": "banter-recall-callback",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "log": [
+    {
+      "nick": "tansy",
+      "text": "right, the sourdough starter needs a name",
+      "days": 20
+    },
+    {
+      "nick": "camosur",
+      "self": true,
+      "text": "bread pitt. no further questions",
+      "days": 20
+    },
+    {
+      "nick": "tansy",
+      "text": "bread pitt it is",
+      "days": 20
+    }
+  ],
+  "transcript": [
+    {
+      "nick": "tansy",
+      "text": "camosur i've completely blanked, what did we end up calling my sourdough starter?"
+    }
+  ],
+  "people": [
+    {
+      "nick": "tansy"
+    }
+  ],
+  "note": "the name is on the lines after the one that holds the obvious search words",
+  "expect": {
+    "reply": true,
+    "tools": [
+      "search_log"
+    ],
+    "match": [
+      "pitt"
+    ]
+  }
+}

@@ -255,7 +255,8 @@ def _converse_message(message: Turn | dict) -> dict:
                 }
             }
         )
-    if message.text:
+    # Converse refuses a blank text block, and a model may pad a tool call with newlines.
+    if message.text.strip():
         blocks.append({"text": message.text})
     for call in message.tool_uses:
         blocks.append(

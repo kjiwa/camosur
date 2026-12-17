@@ -545,3 +545,12 @@ def test_unclosed_thinking_keeps_text_before_it(bedrock):
     reply = llm.converse(ROUTE, "sys", [{"role": "user", "content": "hi"}])
     assert reply.filtered is False
     assert reply.text == "Hello there."
+
+
+@pytest.mark.parametrize("text", ["", " ", "\n\n"])
+def test_a_tool_call_beside_blank_text_is_sent_without_a_text_block(text):
+    use = llm.ToolUse("t1", "search_log", {})
+
+    message = llm._converse_message(llm.Turn("assistant", text, (use,)))
+
+    assert [list(block) for block in message["content"]] == [["toolUse"]]

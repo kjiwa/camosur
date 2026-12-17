@@ -1,5 +1,6 @@
 """Runs eval cases against a model through the production prompt and Converse path."""
 
+import json
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -9,6 +10,7 @@ from botocore.exceptions import ClientError
 
 from camosur.brain import LOG, budget, guard, llm, outbox
 from camosur.brain.chat.opener import least_recent_interests
+from camosur.brain.chat.recall import Recall
 from camosur.brain.config import Route
 from camosur.brain.evals import cases as case_module
 from camosur.brain.evals.cases import Case
@@ -26,6 +28,13 @@ from camosur.brain.persona import Persona
 from camosur.brain.reflect import job, model, revise, sincerity
 from camosur.brain.review import judge
 from camosur.brain.transport import display_name as nick_of
+from camosur.brain.turn import tools
+
+
+class ToolCall(NamedTuple):
+    name: str
+    ok: bool
+    line: str
 
 
 class Call(NamedTuple):
@@ -164,12 +173,39 @@ def _answer(
 ) -> Answer:
     if activity := case.activity_route:
         return activity.answer(case, route, system, messages, temperature, converse)
+    if search := case_module.search_for(case):
+        return _with_search(search, route, system, messages, temperature, converse)
     reply = converse(route, system, messages, temperature)
     memory = case_module.memory_prompt(case) if case.is_reflection else None
     if memory is None:
         return Answer(reply.text, (reply,))
     second = converse(route, *memory, temperature)
     return Answer(f"{reply.text}\n---\n{second.text}", (reply, second))
+
+
+def _with_search(
+    search: Recall,
+    route: Route,
+    system: str,
+    messages: list[dict],
+    temperature: float,
+    converse: Callable,
+) -> Answer:
+    replies: list[llm.Reply] = []
+    calls: list[ToolCall] = []
+
+    def ask(turns: list) -> llm.Reply:
+        reply = converse(route, system, turns, temperature, tools=search.tools.specs)
+        replies.append(reply)
+        return reply
+
+    def run_one(use: llm.ToolUse) -> llm.ToolResult:
+        result = search.tools.run(use)
+        calls.append(ToolCall(use.name, result.ok, json.dumps(use.input)))
+        return result
+
+    asked = tools.loop(ask, messages, search.tools._replace(run=run_one))
+    return Answer(asked.reply.text, tuple(replies), tuple(calls))
 
 
 def run_all(
@@ -318,7 +354,10 @@ def _scored(
         return failures, revision.dropped if revision else 0
     if activity := case.activity_route:
         return activity.score(case, answer, dropped), 0
-    return check(case, answer.text, dropped=dropped, stopped=stopped), 0
+    failures = check(
+        case, answer.text, dropped=dropped, stopped=stopped, calls=answer.calls
+    )
+    return failures, 0
 
 
 def _failed(case: Case, route: Route, error: str, seconds: float) -> Call:

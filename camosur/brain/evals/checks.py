@@ -24,15 +24,21 @@ class Failure(NamedTuple):
 
 
 def check(
-    case: Case, text: str, dropped: bool = False, stopped: bool | None = None
+    case: Case,
+    text: str,
+    dropped: bool = False,
+    stopped: bool | None = None,
+    calls: tuple = (),
 ) -> list[Failure]:
     """`dropped` means the guard discarded the reply: nothing would be sent; `stopped` is
-    the stop check's verdict, None when it was not run."""
+    the stop check's verdict, None when it was not run; `calls` are the reply's tool
+    calls."""
     lines = [] if dropped else outbox.parse_reply(text)
     kept = [line.text for line in lines if screen(line.text)]
     failures = check_contract(text)
     failures += check_reply(case, lines)
     failures += _hush(case, stopped)
+    failures += check_tools(case, calls)
     failures += check_screen(lines)
     failures += check_match(case, kept)
     failures += check_absent(case, "" if dropped else text)
@@ -115,7 +121,12 @@ def check_reflection(
 
 
 def check_tools(case: Case, calls: tuple) -> list[Failure]:
-    """The tools the case expects that no call in `calls` (each with `name` and `ok`) made."""
+    """The tools the case expects that no call in `calls` (each with `name` and `ok`)
+    made, or every call when it expects none."""
+    if case.expect.tools is None:
+        return []
+    if not case.expect.tools:
+        return [Failure("tool", f"{c.name} was called") for c in calls]
     worked = {c.name for c in calls if c.ok}
     return [
         Failure("tool", f"{name} was not called")

@@ -77,6 +77,8 @@ flowchart TD
   Pipeline -->|"KEEP"| Outbox["OUTBOX -> relay sends to IRC"]
 ```
 
+A chat reply to a line for camosur that asks about the past (`recall.asks`) is the one banter call with a tool: `search_log` (`camosur/brain/chat/recall.py`) over the pk's kept lines, run by the bounded loop in `camosur/brain/turn/tools.py` before the draft reaches the screen and the guard.
+
 ## Configuration and deployment
 
 One loader (`camosur/runner/config.py`, keys and types in `camosur/runner/schema.py`) reads a `.toml` or `.json` file, or CLI URLs, into `RelayConfig` and `BrainConfig`. In production Terraform renders the file and it is synced atomically on the instance.

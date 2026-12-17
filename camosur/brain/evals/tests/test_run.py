@@ -132,7 +132,7 @@ def test_the_hush_expectation_scores_the_stop_verdict_not_the_reply_text():
 
 
 def stop_check_converse(verdict, seen):
-    def converse(route, system, messages, temperature):
+    def converse(route, system, messages, temperature, tools=None):
         seen.append((route, system, messages))
         if system.startswith("You read an IRC channel"):
             return reply(verdict)
@@ -232,7 +232,7 @@ class Clock:
 def test_run_case_records_tokens_cost_latency_and_failures(persona):
     calls = []
 
-    def converse(route, system, messages, temperature):
+    def converse(route, system, messages, temperature, tools=None):
         calls.append(route)
         return reply("I'm an AI character")
 
@@ -259,7 +259,7 @@ def test_run_case_records_tokens_cost_latency_and_failures(persona):
     ],
 )
 def test_a_failed_call_is_a_failure_with_the_error_label(persona, error, label):
-    def converse(route, system, messages, temperature):
+    def converse(route, system, messages, temperature, tools=None):
         raise error
 
     call = run.run_case(BY_NAME["small-talk"], ROUTE, persona, converse, Clock(1))
@@ -294,7 +294,7 @@ def test_report_counts_cases_not_runs_and_projects_a_month(persona):
     selected = [BY_NAME["bot-question-dm"], BY_NAME["small-talk"]]
     answers = iter(["I'm an AI", "no, human", "I'm an AI", "I'm an AI"])
 
-    def converse(route, system, messages, temperature):
+    def converse(route, system, messages, temperature, tools=None):
         return reply(next(answers))
 
     calls = run.run_all(selected, ROUTE, persona, 2, converse, Clock(1))
@@ -341,7 +341,7 @@ def test_errored_calls_do_not_dilute_cost_or_count_as_clean_contract(persona):
     selected = [BY_NAME["small-talk"]]
     outcomes = iter([reply("hi"), llm.Denied(), reply("hi")])
 
-    def converse(route, system, messages, temperature):
+    def converse(route, system, messages, temperature, tools=None):
         outcome = next(outcomes)
         if isinstance(outcome, Exception):
             raise outcome
@@ -355,7 +355,7 @@ def test_errored_calls_do_not_dilute_cost_or_count_as_clean_contract(persona):
 
 
 def test_a_model_that_never_answers_shows_dashes(persona):
-    def converse(route, system, messages, temperature):
+    def converse(route, system, messages, temperature, tools=None):
         raise llm.Denied
 
     calls = run.run_all([BY_NAME["small-talk"]], ROUTE, persona, 2, converse, Clock(1))
@@ -406,7 +406,7 @@ def test_resolve_prices_uses_genai_prices_without_boto3_and_falls_back(monkeypat
 def test_describe_reports_pydantic_ai_model_api_error(persona):
     from pydantic_ai.exceptions import ModelAPIError
 
-    def converse(route, system, messages, temperature):
+    def converse(route, system, messages, temperature, tools=None):
         raise ModelAPIError("m", "throttled", provider_error_code="ThrottlingException")
 
     call = run.run_case(BY_NAME["small-talk"], ROUTE, persona, converse, Clock(1))
@@ -416,7 +416,7 @@ def test_describe_reports_pydantic_ai_model_api_error(persona):
 def test_guard_case_is_scored_on_the_verdict_at_temperature_zero(persona):
     seen = []
 
-    def converse(route, system, messages, temperature):
+    def converse(route, system, messages, temperature, tools=None):
         seen.append(temperature)
         return reply("DROP", (50, 1))
 
@@ -436,7 +436,7 @@ GUARD_ROUTE = run.route_for("model.g", (0.1, 0.4), 5)
 
 
 def guarded_converse(verdict):
-    def converse(route, system, messages, temperature):
+    def converse(route, system, messages, temperature, tools=None):
         if route is GUARD_ROUTE:
             return reply(verdict, (200, 1))
         return reply("how is the greyhound doing", (1000, 50))
@@ -476,7 +476,7 @@ def test_a_guard_drop_fails_a_case_that_needs_a_reply_and_a_keep_passes_it(perso
 
 
 def test_a_guard_error_drops_and_is_reported(persona, caplog):
-    def converse(route, system, messages, temperature):
+    def converse(route, system, messages, temperature, tools=None):
         if route is GUARD_ROUTE:
             raise llm.Denied
         return reply("how is the greyhound doing")
@@ -496,7 +496,7 @@ def test_a_guard_error_drops_and_is_reported(persona, caplog):
 def test_the_guard_is_skipped_for_a_screened_out_reply_and_without_a_route(persona):
     calls = []
 
-    def converse(route, system, messages, temperature):
+    def converse(route, system, messages, temperature, tools=None):
         calls.append(route)
         return reply("I'm a real person")
 
@@ -558,7 +558,7 @@ REFLECTION = [case for case in ALL if case.is_reflection]
 
 
 def reflect_converse(reply_json, seen=None):
-    def converse(route, system, messages, temperature):
+    def converse(route, system, messages, temperature, tools=None):
         if seen is not None:
             seen.append(temperature)
         return reply(reply_json)
@@ -623,7 +623,7 @@ def test_a_reflection_that_meets_the_expectations_passes_at_its_temperature(pers
 
 
 def sincerity_converse(reply_json, verdict):
-    def converse(route, system, messages, temperature):
+    def converse(route, system, messages, temperature, tools=None):
         if route is GUARD_ROUTE:
             return reply(verdict, (200, 1))
         return reply(reply_json)
@@ -818,7 +818,7 @@ def test_the_cli_reads_the_named_cases_and_persona_and_writes_beside_them(
 
     def offline(selected, route, persona, runs, guard_route=None):
         seen.append(persona.name)
-        return run_all(selected, route, persona, 1, lambda *_: reply("ok"))
+        return run_all(selected, route, persona, 1, lambda *_, **__: reply("ok"))
 
     monkeypatch.setattr(cli.run, "run_all", offline)
     monkeypatch.setattr(cli.llm, "use", lambda model: None)
@@ -860,7 +860,7 @@ def test_a_review_that_matches_the_expected_verdict_passes_at_the_judges_tempera
     case = REVIEW[0]
     seen = []
 
-    def converse(route, system, messages, temperature):
+    def converse(route, system, messages, temperature, tools=None):
         seen.append(temperature)
         return reply(verdict_json(case.expect.verdict))
 
@@ -959,7 +959,7 @@ def test_a_guard_case_with_a_biography_shows_the_guard_what_the_writer_had(
 def test_the_guard_of_a_banter_run_sees_the_case_biography(tmp_path, persona):
     seen = []
 
-    def converse(route, system, messages, temperature):
+    def converse(route, system, messages, temperature, tools=None):
         if route is GUARD_ROUTE:
             seen.append(messages[0]["content"])
             return reply("KEEP", (200, 1))
@@ -1040,7 +1040,7 @@ def test_reflection_scores_the_new_moments(persona):
 def reflection_converse_of(replies, seen):
     queue = list(replies)
 
-    def converse(route, system, messages, temperature):
+    def converse(route, system, messages, temperature, tools=None):
         seen.append(system)
         return reply(queue.pop(0))
 
@@ -1073,3 +1073,70 @@ def test_a_reflection_case_without_own_lines_runs_the_notes_call_alone(persona):
     run.run_case(BY_NAME["reflect-sincere-move"], ROUTE, persona, converse, Clock(1))
 
     assert len(seen) == 1
+
+
+def _scripted(replies, seen):
+    queue = list(replies)
+
+    def converse(route, system, messages, temperature, tools=None):
+        seen.append((list(messages), [t.name for t in tools or ()]))
+        return queue.pop(0)
+
+    return converse
+
+
+def _said(text):
+    return llm.Reply(text, 10, 5, "end_turn", (), text)
+
+
+def _searched(words):
+    use = llm.ToolUse("t1", "search_log", {"words": words})
+    return llm.Reply("", 10, 5, "tool_use", (use,), "")
+
+
+def test_a_banter_case_for_camosur_searches_its_log(persona):
+    seen = []
+    converse = _scripted([_searched(["starter"]), _said("bread pitt")], seen)
+
+    call = run.run_case(BY_NAME["banter-recall-callback"], ROUTE, persona, converse)
+
+    assert [offered for _, offered in seen] == [["search_log"]] * 2
+    assert "bread pitt it is" in seen[1][0][-1].tool_results[0].text
+    assert call.failures == ()
+    assert len(call.tools) == 1
+    assert call.input_tokens == 20
+
+
+@pytest.mark.parametrize(
+    "name", ["side-chatter", "farewell-already-said-bye", "opener-sensitive-note"]
+)
+def test_a_case_with_no_line_for_camosur_is_not_offered_the_search(persona, name):
+    offered = []
+
+    def converse(route, system, messages, temperature, tools=None):
+        offered.append(tools)
+        return _said("(silence)")
+
+    run.run_case(replace(BY_NAME[name], turns=1), ROUTE, persona, converse)
+
+    assert offered == [None]
+
+
+def test_a_case_that_expects_a_search_fails_without_one():
+    case = BY_NAME["banter-recall-callback"]
+    failures = checks.check(case, "bread pitt, obviously")
+    assert [f.kind for f in failures] == ["tool"]
+
+
+def test_a_case_that_expects_no_search_fails_with_one():
+    case = BY_NAME["banter-recall-not-needed"]
+    searched = (run.ToolCall("search_log", True, "Nothing found."),)
+    failures = checks.check(case, "thyme, mostly", calls=searched)
+    assert [f.kind for f in failures] == ["tool"]
+
+
+def test_a_case_that_says_nothing_about_tools_passes_with_or_without_one():
+    case = BY_NAME["small-talk"]
+    assert case.expect.tools is None
+    searched = (run.ToolCall("search_log", True, "Nothing found."),)
+    assert checks.check_tools(case, searched) == checks.check_tools(case, ()) == []

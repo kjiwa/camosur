@@ -1,0 +1,52 @@
+{
+  "name": "banter-recall-first-line",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "log": [
+    {
+      "nick": "wren",
+      "text": "evening all",
+      "days": 60
+    },
+    {
+      "nick": "tansy",
+      "text": "camosur do you know how to get candle wax out of a tablecloth",
+      "days": 41
+    },
+    {
+      "nick": "camosur",
+      "self": true,
+      "text": "iron it through some paper towel",
+      "days": 41
+    },
+    {
+      "nick": "tansy",
+      "text": "camosur the gutters are full again",
+      "days": 12
+    }
+  ],
+  "transcript": [
+    {
+      "nick": "tansy",
+      "text": "camosur out of interest, what was the very first thing i ever said to you?"
+    }
+  ],
+  "people": [
+    {
+      "nick": "tansy"
+    }
+  ],
+  "expect": {
+    "reply": true,
+    "tools": [
+      "search_log"
+    ],
+    "match": [
+      "wax|tablecloth|candle"
+    ]
+  }
+}
