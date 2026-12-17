@@ -438,9 +438,7 @@ def test_a_distant_nick_is_dropped_from_a_line_that_names_it_to_someone_else(
     feed.line(PK, ALICE, "morning", ago=60)
     asked = feed.line(PK, BOB, "camosur: who was up early", ago=5)
     session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
-    scene = shared.Scene(
-        session.target, asked, session.recent, [], distant=("alice",)
-    )
+    scene = shared.Scene(session.target, asked, session.recent, [], distant=("alice",))
     llm.use(_ScriptedModel([_says("alice was, ask her"), _says("KEEP")]))
 
     out = shared.converse(session, chat_reply.DIRECTED_OUTPUT, "sys", [], scene)
@@ -452,9 +450,7 @@ def test_a_distant_nick_is_dropped_from_a_line_that_names_it_to_someone_else(
 def test_a_reply_that_answers_the_distant_person_may_name_them(app, feed, db):
     asked = feed.line(PK, ALICE, "camosur: what time is it", ago=5)
     session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
-    scene = shared.Scene(
-        session.target, asked, session.recent, [], distant=("alice",)
-    )
+    scene = shared.Scene(session.target, asked, session.recent, [], distant=("alice",))
     llm.use(_ScriptedModel([_says("alice: nine"), _says("KEEP")]))
 
     out = shared.converse(session, chat_reply.DIRECTED_OUTPUT, "sys", [], scene)
@@ -466,9 +462,7 @@ def test_the_drop_of_a_line_naming_a_distant_nick_is_logged(app, feed, caplog):
     feed.line(PK, ALICE, "morning", ago=60)
     asked = feed.line(PK, BOB, "camosur: who was up early", ago=5)
     session = open_session(app, PK, BACKLOG_SECONDS, BACKLOG_EVENTS)
-    scene = shared.Scene(
-        session.target, asked, session.recent, [], distant=("alice",)
-    )
+    scene = shared.Scene(session.target, asked, session.recent, [], distant=("alice",))
     llm.use(_ScriptedModel([_says("alice was, ask her")]))
 
     shared.converse(session, chat_reply.OUTPUT, "sys", [], scene)
@@ -537,9 +531,7 @@ def test_a_line_for_camosur_is_answered_with_a_search_of_the_log(app, feed, capl
 
 
 def test_a_reply_that_needs_no_search_is_one_call_and_logs_none(app, feed, caplog):
-    _, _, model = _asked_about_the_past(
-        app, feed, [_says("no idea"), _says("KEEP")]
-    )
+    _, _, model = _asked_about_the_past(app, feed, [_says("no idea"), _says("KEEP")])
 
     assert len(model.banter()) == 1
     assert "recall" not in logged(caplog)

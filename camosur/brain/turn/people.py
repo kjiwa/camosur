@@ -245,8 +245,10 @@ def _person(
     notes = memory.usable_notes(
         store.notes(who.handle), who.confidence, channel, session.is_dm
     )
-    open_to_ask = certain and not attitude and not memory.asked_today(
-        session.seens.get(who.handle, {}), session.today
+    open_to_ask = (
+        certain
+        and not attitude
+        and not memory.asked_today(session.seens.get(who.handle, {}), session.today)
     )
     followups = memory.usable_followups(
         store.followups(who.handle, session.today) if open_to_ask else [],
