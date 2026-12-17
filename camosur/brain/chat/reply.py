@@ -173,12 +173,13 @@ def _search(session: Session, focus: list[dict]) -> recall.Recall | None:
         if who.confidence != CERTAIN:
             return None
         load = partial(_with_person, session, who.handle)
-    zone, _, _ = _channel_time_and_observances(session)
+    zone, local, _ = _channel_time_and_observances(session)
     return recall.Recall(
         load,
         session.nick,
         session.ignore_prefixes,
         zone,
+        local.date(),
         before=focus[0]["sk"],
     )
 

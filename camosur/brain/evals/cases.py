@@ -392,6 +392,7 @@ def search_for(case: Case) -> recall.Recall | None:
         SELF_NICK,
         DEFAULT_IGNORE_PREFIXES,
         ZoneInfo("UTC"),
+        TODAY,
         before=focus[0]["sk"],
     )
 
