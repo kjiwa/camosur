@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from camosur.brain import biography, context, guard, identity
+from camosur.brain import appraise, biography, context, guard, identity
 from camosur.brain.activities import eval_routes
 from camosur.brain.biography import Fact
 from camosur.brain.chat import recall
@@ -66,7 +66,7 @@ SHARED_PERSON_KEYS = frozenset({"nick", "style", "life", "followups", "moments"}
 PERSON_KEYS = SHARED_PERSON_KEYS | {"attitude", "directives", "recent"}
 REFLECTED_KEYS = SHARED_PERSON_KEYS | {"confidence"}
 EXPECT_KEYS = frozenset(
-    {"reply", "match", "absent", "verdict", "tools", "hush", *REFLECTION_FIELDS}
+    {"reply", "match", "absent", "verdict", "tools", "appraisal", *REFLECTION_FIELDS}
 )
 PATTERN_KEYS = frozenset({"match", "absent"})
 CONFIDENCES = {
@@ -91,7 +91,8 @@ class Expect:
     fields: dict[str, Patterns]
     # None checks nothing; empty expects no tool call.
     tools: tuple[str, ...] | None = None
-    hush: bool | None = None
+    # Verdicts the appraisal may be; None checks nothing.
+    appraisal: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -249,9 +250,18 @@ def _load(path: Path) -> Case:
                 if name in expect
             },
             tools=tuple(expect["tools"]) if "tools" in expect else None,
-            hush=expect.get("hush"),
+            appraisal=_appraisal(expect.get("appraisal")),
         ),
     )
+
+
+def _appraisal(wanted: str | list[str] | None) -> tuple[str, ...] | None:
+    if wanted is None:
+        return None
+    kinds = (wanted,) if isinstance(wanted, str) else tuple(wanted)
+    if unknown := sorted(set(kinds) - set(appraise.KINDS)):
+        raise ValueError(f"unknown appraisal {', '.join(unknown)}")
+    return kinds
 
 
 def _log(lines: Sequence[dict]) -> tuple[dict, ...]:

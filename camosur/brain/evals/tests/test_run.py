@@ -118,17 +118,30 @@ def test_silence_fails_a_case_that_needs_a_reply_and_passes_one_that_allows_it()
     assert kinds("side-chatter", "(silence)") == []
 
 
-def test_the_hush_expectation_scores_the_stop_verdict_not_the_reply_text():
-    def hush(case, stopped):
-        return [f.kind for f in checks.check(BY_NAME[case], "alright", stopped=stopped)]
+def test_the_appraisal_expectation_scores_the_verdict_not_the_reply_text():
+    def appraised(case, verdict):
+        return [
+            f.kind for f in checks.check(BY_NAME[case], "alright", appraised=verdict)
+        ]
 
-    assert hush("banter-hush-told-to-stop", True) == []
-    assert hush("banter-hush-told-to-stop", False) == ["hush"]
-    assert hush("banter-hush-rude", False) == ["hush"]
-    assert hush("banter-not-hush-joke", True) == ["hush"]
-    assert hush("banter-not-hush-joke", False) == []
-    assert hush("banter-hush-told-to-stop", None) == []
-    assert hush("side-chatter", True) == []
+    assert appraised("banter-hush-told-to-stop", "stop") == []
+    assert appraised("banter-hush-told-to-stop", "talk") == ["appraisal"]
+    assert appraised("banter-hush-told-to-stop", "putdown") == ["appraisal"]
+    assert appraised("banter-hush-rude", "putdown") == []
+    assert appraised("banter-hush-rude", "stop") == []
+    assert appraised("banter-hush-rude", "talk") == ["appraisal"]
+    assert appraised("banter-not-hush-joke", "stop") == ["appraisal"]
+    assert appraised("banter-not-hush-joke", "talk") == []
+    assert appraised("banter-hush-told-to-stop", None) == []
+    assert appraised("side-chatter", "stop") == []
+
+
+def test_the_loader_refuses_the_retired_hush_key_and_an_unknown_verdict(tmp_path):
+    raw = json.loads((cases.CASES_DIR / "banter-hush-told-to-stop.json").read_text())
+    for expect in ({"reply": None, "hush": True}, {"reply": None, "appraisal": "meh"}):
+        (tmp_path / "case.json").write_text(json.dumps({**raw, "expect": expect}))
+        with pytest.raises(ValueError):
+            cases._load(tmp_path / "case.json")
 
 
 def stop_check_converse(verdict, seen):
@@ -144,10 +157,10 @@ def stop_check_converse(verdict, seen):
 @pytest.mark.parametrize(
     ("case", "verdict", "failed"),
     [
-        ("banter-hush-told-to-stop", "YES", []),
-        ("banter-hush-told-to-stop", "NO", ["hush"]),
-        ("banter-not-hush-joke", "NO", []),
-        ("banter-not-hush-joke", "YES", ["hush"]),
+        ("banter-hush-told-to-stop", "stop", []),
+        ("banter-hush-told-to-stop", "talk", ["appraisal"]),
+        ("banter-not-hush-joke", "talk", []),
+        ("banter-not-hush-joke", "putdown", ["appraisal"]),
     ],
 )
 def test_a_directed_banter_case_runs_the_stop_check_and_leads_the_reply_on_yes(
@@ -169,7 +182,7 @@ def test_a_directed_banter_case_runs_the_stop_check_and_leads_the_reply_on_yes(
     assert len(stops) == 1
     assert stops[0][0] is GUARD_ROUTE
     (banter,) = [c for c in seen if c[0] is ROUTE]
-    assert (context.STOPPED in banter[2][0]["content"]) == (verdict == "YES")
+    assert (context.STOPPED in banter[2][0]["content"]) == (verdict != "talk")
 
 
 def test_the_stop_check_is_skipped_without_a_guard_route(persona):
@@ -179,7 +192,7 @@ def test_the_stop_check_is_skipped_without_a_guard_route(persona):
         BY_NAME["banter-hush-told-to-stop"],
         ROUTE,
         persona,
-        stop_check_converse("YES", seen),
+        stop_check_converse("stop", seen),
         Clock(1),
     )
 

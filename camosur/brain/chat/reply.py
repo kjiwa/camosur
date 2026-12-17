@@ -7,7 +7,7 @@ from functools import partial
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
-from camosur.brain import LOG, biography, context, guard, outbox
+from camosur.brain import LOG, appraise, biography, context, guard, outbox
 from camosur.brain.activity import Output
 from camosur.brain.calendar import observance_window
 from camosur.brain.chat import recall, titles
@@ -218,15 +218,17 @@ def _told_to_stop(
     if not asked or last is None or session.is_dm:
         return False
     app = session.app
-    stopped = guard.told_to_stop(
+    verdict = appraise.appraise(
         session.store,
         session.local,
         app.config,
         app.spend_today,
         transcript,
-        last,
+        [last],
+        nick_of(last["source"]),
         session.nick,
     )
+    stopped = verdict in ("stop", "putdown")
     if stopped:
         session.hushed_at = last["sk"]
     return stopped

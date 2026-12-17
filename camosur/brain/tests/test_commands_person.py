@@ -382,3 +382,12 @@ def test_forgetting_a_person_deletes_their_moments(store, verb):
     store.put_notes("bob", {"life": [], "style": [], "moments": [_moment("a bit")]})
     ask(store, f"person {verb} bob")
     assert store.notes("bob")["moments"] == []
+
+
+def test_person_forget_deletes_appraisals(store):
+    add_person(store)
+    store.put_appraisal("bob", "EV#2026-11-20T00:00:00.000Z#000001", "stop", "CHAN#a")
+
+    ask(store, "person forget bob")
+
+    assert store.appraisals("bob") == []

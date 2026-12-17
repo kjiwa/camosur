@@ -2120,7 +2120,7 @@ def hushed_since(store, sk, since=SESSION_STATE["since"], pk=PK):
 def test_a_told_to_stop_verdict_marks_the_channel_and_still_sends_the_reply(
     app, here, session, feed, bedrock, db, store
 ):
-    bedrock.stop_text = "YES"
+    bedrock.stop_text = "stop"
     bedrock.text = "alright, alright"
     told = feed.line(PK, ALICE, "camosur shut it", ago=5)
 

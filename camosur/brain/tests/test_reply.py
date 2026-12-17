@@ -400,17 +400,17 @@ def _stop_calls(model):
 
 
 def test_a_directed_channel_turn_asks_the_stop_check_once_before_the_reply(app, feed):
-    asked, _, model = _converse(app, feed, ["NO", "sure", "KEEP"], directed=True)
+    asked, _, model = _converse(app, feed, ["talk", "sure", "KEEP"], directed=True)
 
     assert STOP_MARK in model.calls[0][1]
     assert len(_stop_calls(model)) == 1
-    assert "Newest line" in model.calls[0][2][0]["content"]
+    assert "Lines from alice" in model.calls[0][2][0]["content"]
     assert "camosur pipe down" in model.calls[0][2][0]["content"]
 
 
 def test_a_stop_check_that_says_yes_marks_the_line_and_leads_the_reply(app, feed):
     asked, session, model = _converse(
-        app, feed, ["YES", "alright, alright", "KEEP"], directed=True
+        app, feed, ["stop", "alright, alright", "KEEP"], directed=True
     )
 
     assert session.hushed_at is None

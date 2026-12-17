@@ -13,6 +13,7 @@ from camosur.shared.keys import (
 
 PROBABLE_TTL_SECONDS = 7 * 86400
 STATS_TTL_SECONDS = 90 * 86400
+APPRAISAL_PREFIX = "APPRAISAL#"
 
 
 class People(Base):
@@ -95,6 +96,35 @@ class People(Base):
             f"STATS#{day}#{pk}",
             {"expires": int(self.clock()) + STATS_TTL_SECONDS, **counts},
         )
+
+    def put_appraisal(
+        self, handle: str, event_sk: str, kind: str, channel: str
+    ) -> None:
+        self.db.put(
+            person_pk(handle),
+            f"{APPRAISAL_PREFIX}{event_sk}",
+            {
+                "kind": kind,
+                "channel": channel,
+                "expires": int(self.clock()) + STATS_TTL_SECONDS,
+            },
+        )
+
+    def appraisals(self, handle: str) -> list[dict]:
+        """The person's unexpired appraisals, oldest first; reads do not filter expiry."""
+        now = self.clock()
+        return [
+            {
+                "event": item["sk"].removeprefix(APPRAISAL_PREFIX),
+                "kind": item["kind"],
+                "channel": item["channel"],
+            }
+            for item in self.db.prefixed(person_pk(handle), APPRAISAL_PREFIX)
+            if item["expires"] > now
+        ]
+
+    def delete_appraisal(self, handle: str, event_sk: str) -> bool:
+        return self.db.delete(person_pk(handle), f"{APPRAISAL_PREFIX}{event_sk}")
 
     def put_followup(
         self, handle: str, due: str, followup_id: str, followup: dict
