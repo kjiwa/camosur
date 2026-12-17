@@ -20,6 +20,7 @@ from camosur.brain.tests.test_handler import (
     here,
     session,
 )
+from camosur.brain.turn.serve import tick
 from camosur.brain.turn.session import open_session
 from camosur.shared.keys import event_sk
 
@@ -276,6 +277,32 @@ def test_a_line_heard_while_away_is_appraised(app, feed, bedrock, store):
     deliver(app, line)
 
     assert [a["kind"] for a in store.appraisals("alice")] == ["warm"]
+
+
+def test_a_backlog_line_never_heard_live_is_appraised_and_hushes(
+    app, session, feed, bedrock, store
+):
+    bedrock.stop_text = "stop"
+    line = feed.line(PK, ALICE, "camosur: shut up", ago=30)
+
+    tick(app)
+
+    assert store.appraisals("alice") == [
+        {"event": line["sk"], "kind": "stop", "channel": PK}
+    ]
+    assert store.pk_state(PK)["hushed"]["by"] == "alice"
+
+
+def test_a_backlog_line_already_appraised_is_not_appraised_again(
+    app, here, feed, bedrock, store
+):
+    line = feed.line(PK, ALICE, "camosur: hi", ago=30)
+    store.put_appraisal("alice", line["sk"], "warm", PK)
+
+    tick(app)
+
+    assert bedrock.stop_calls == []
+    assert len(bedrock.calls) == 1
 
 
 def test_a_line_to_the_room_is_not_appraised(app, here, feed, bedrock, store):

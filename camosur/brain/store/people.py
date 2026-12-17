@@ -111,9 +111,9 @@ class People(Base):
         )
 
     def appraisals(self, handle: str) -> list[dict]:
-        """The person's unexpired appraisals, oldest first; reads do not filter expiry."""
+        """The person's unexpired appraisals, oldest event first."""
         now = self.clock()
-        return [
+        found = [
             {
                 "event": item["sk"].removeprefix(APPRAISAL_PREFIX),
                 "kind": item["kind"],
@@ -122,6 +122,7 @@ class People(Base):
             for item in self.db.prefixed(person_pk(handle), APPRAISAL_PREFIX)
             if item["expires"] > now
         ]
+        return sorted(found, key=lambda a: a["event"])
 
     def delete_appraisal(self, handle: str, event_sk: str) -> bool:
         return self.db.delete(person_pk(handle), f"{APPRAISAL_PREFIX}{event_sk}")

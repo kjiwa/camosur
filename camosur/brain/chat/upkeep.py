@@ -1,5 +1,6 @@
 """Chat's periodic work for one channel: farewell, answering the backlog, the catch-up, the opener."""
 
+from camosur.brain.chat import stance
 from camosur.brain.chat.attendance import is_here
 from camosur.brain.chat.catchup import catch_up
 from camosur.brain.chat.farewell import say_farewell
@@ -28,6 +29,7 @@ def serve_pending(session: Session) -> None:
 
 def _answer_backlog(session: Session) -> None:
     pending = owed(session, [])
+    stance.hear(session, pending)
     said = answer(session, pending, directed=True)
     record_turn(
         session,

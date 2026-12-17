@@ -30,6 +30,8 @@ def hear(session: Session, heard: list[Heard]) -> None:
 
 def _appraise(session: Session, handle: str, lines: list[Heard]) -> None:
     newest = lines[-1].event
+    if any(a["event"] == newest["sk"] for a in session.store.appraisals(handle)):
+        return
     app = session.app
     verdict = appraise.appraise(
         session.store,

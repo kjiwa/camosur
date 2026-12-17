@@ -26,6 +26,12 @@ def test_regard_list_has_a_line_per_person_with_evidence(store):
     ]
 
 
+def test_appraisals_are_oldest_first_whatever_the_insert_order(store):
+    _appraise(store, "putdown", NEWER)
+    _appraise(store, "stop")
+    assert [a["kind"] for a in store.appraisals("bob")] == ["stop", "putdown"]
+
+
 def test_regard_list_ignores_expired_appraisals(store):
     add_person(store)
     _appraise(store, "stop")
