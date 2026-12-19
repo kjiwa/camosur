@@ -4,7 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from camosur.brain import llm, pricing
+from camosur.brain import detect, llm, pricing
 from camosur.brain.app import EXAMPLE_PERSONA
 from camosur.brain.config import ROUTE_SHAPES
 from camosur.brain.evals import cases, models, report, run
@@ -110,9 +110,9 @@ def choose(selected: list[cases.Case], names: list[str]) -> list[cases.Case]:
 
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
-    llm.use(
-        llm.PydanticAIChatModel(bedrock_region=models.REGION, retries=RETRY_ATTEMPTS)
-    )
+    region = detect.aws_region() or models.REGION
+    print(f"bedrock region: {region}", file=sys.stderr)
+    llm.use(llm.PydanticAIChatModel(bedrock_region=region, retries=RETRY_ATTEMPTS))
     check_directories(args.cases_dir)
     selected = cases.for_route(args.route, args.cases_dir)
     if not selected:

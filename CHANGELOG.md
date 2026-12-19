@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Changed: `python -m camosur.brain.evals` calls Bedrock in the region named by `AWS_REGION`, `AWS_DEFAULT_REGION` or the AWS profile, and in `us-west-2` without one.
+
 ## 0.22.0
 
 - Added: camosur forms a regard for people from how they treat it. Each line for camosur is appraised as a put-down, a stop, an apology, warmth or ordinary talk; the verdicts decay with a 14-day half-life into two readings, welcome and warmth, each held between a floor and a cap. A person camosur is keeping its distance from is not answered unless they name it, and gets short answers with no questions back. A person it is sore at may be needled dryly, never insulted. Life notes, follow-ups and shared moments are withheld from either. Chatting again or apologising eases it; a stop or put-down also leaves the person alone for the rest of the session. The owner commands are `regard list`, `regard show <handle>`, `regard rm <handle> <n>` and `regard clear <handle>`; `person show` has a `regard:` line and `person forget` deletes it. The turn log carries `stance=`, and the rules `distant` and `unwelcome` are new.

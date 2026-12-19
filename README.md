@@ -107,6 +107,8 @@ python -m camosur.brain.evals --route west_marches --models <model-id>
 
 A change to the GM's prompt needs about 15 runs per case (`--runs 15`) before it counts as a pass: a case holds only if every run does. Run the suite before choosing a GM model.
 
+Bedrock evals call the region that `AWS_REGION`, `AWS_DEFAULT_REGION` or the AWS profile names, and `us-west-2` without one. Quotas are per region, so set `AWS_REGION` to another one to leave a running bot's quota alone; a run prints the region it calls. A `us.` model id needs a US region, and cost estimates use `us-west-2` prices.
+
 ## Deploying on AWS
 
 For a self-hosted AWS deployment (single Spot EC2 instance over IPv6, Litestream SQLite replication to S3, Bedrock Converse proxy Lambda, status page, and optional D&D hex map publishing), use the [terraform-aws-camosur](https://github.com/kjiwa/terraform-aws-camosur) Terraform module.
