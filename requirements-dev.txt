@@ -4,4 +4,4 @@ mypy==2.4.1
 boto3==1.44.23
 moto[s3,ssm]==5.2.7
 margrave==0.3.0
-pydantic-ai-slim[bedrock,anthropic,openai]==2.81.0
+pydantic-ai-slim[bedrock,anthropic,openai,google]==2.81.0

@@ -439,7 +439,11 @@ def prompt(
     if case.is_review:
         own = [e for e in case.transcript if e["self"]]
         return judge.prompt(
-            case.property_name, list(case.transcript), SELF_NICK, own[-1]["sk"]
+            case.property_name,
+            list(case.transcript),
+            SELF_NICK,
+            own[-1]["sk"],
+            ZoneInfo("UTC"),
         )
     if activity := case.activity_route:
         return activity.prompt(case, persona)

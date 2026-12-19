@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).parents[3]
 PACKAGES = ("camosur",)
 # Modules that are AWS code by purpose.
-NEEDS_BOTO = ("camosur.brain.bedrock_proxy", "camosur.brain.evals")
+NEEDS_BOTO = ("camosur.brain.bedrock_proxy",)
 
 
 def module_names():

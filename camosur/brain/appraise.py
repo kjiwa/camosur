@@ -18,7 +18,7 @@ PROMPT = f"""\
 You read an IRC channel. Judge what the speaker's newest lines to {context.NICK_PLACEHOLDER} do to {context.NICK_PLACEHOLDER}, as a person in the channel would take them. Answer with exactly one word, the first that fits:
 
 putdown: contempt, an insult or plain belittling aimed at {context.NICK_PLACEHOLDER}; not disagreement, correction, challenge, testing, a joke, teasing or a complaint about an answer.
-stop: wants {context.NICK_PLACEHOLDER} to stop talking now, be quiet or go away, or says they will ignore it or have put it on ignore, rude or polite and meant seriously.
+stop: asks {context.NICK_PLACEHOLDER} to be quiet, stop talking or leave, or says they will ignore it or have put it on ignore, rude or polite and meant seriously.
 sorry: apologises to {context.NICK_PLACEHOLDER} or takes back something they said.
 warm: thanks, praises or is plainly glad of {context.NICK_PLACEHOLDER}.
 talk: anything else: disagreement, correcting or testing {context.NICK_PLACEHOLDER}, doubt that it is a person, jokes and ribbing that want it to carry on, complaints about an answer, quoted lyrics, and asking whether {context.NICK_PLACEHOLDER} is ignoring them."""

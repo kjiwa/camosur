@@ -1,7 +1,8 @@
 """The review page: one self-contained HTML file built from the last runs' artifacts."""
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from camosur.brain.lines import epoch_of
 from camosur.brain.review import assets
@@ -36,11 +37,13 @@ PER_LINES = "per 100 of my lines"
 @dataclass(frozen=True)
 class Live:
     """What the brain knows now and the artifacts cannot: its flags, so each finding's
-    number and the owner's answer, and the owner's answers the judge is scored on."""
+    number and the owner's answer, the owner's answers the judge is scored on, and the
+    channel's clock."""
 
     flags: list[dict]
     answers: list[dict]
     trust: float
+    zone: ZoneInfo
 
 
 @dataclass(frozen=True)
@@ -117,8 +120,12 @@ def _quoted(text: object) -> str:
     return _e(f'"{text}"')
 
 
-def _clock(stamp: str) -> str:
-    return f"{stamp[:10]} {stamp[11:16]} UTC"
+def _clock(moment: datetime) -> str:
+    return f"{moment:%Y-%m-%d %H:%M %Z}"
+
+
+def _local(stamp: str, zone: ZoneInfo) -> str:
+    return _clock(datetime.fromisoformat(stamp).astimezone(zone))
 
 
 def _share(raw: dict | None) -> Share | None:
@@ -147,14 +154,14 @@ def _excerpt(finding: dict) -> tuple:
     )
 
 
-def _slip(run: str, finding: dict) -> Slip:
-    moment = datetime.fromtimestamp(epoch_of(finding["anchor_sk"]), UTC)
+def _slip(run: str, finding: dict, zone: ZoneInfo) -> Slip:
+    moment = datetime.fromtimestamp(epoch_of(finding["anchor_sk"]), zone)
     return Slip(
         run,
         LABELS.get(finding["property"], finding["property"]),
         finding["channel"],
         finding["network"],
-        f"{moment:%Y-%m-%d %H:%M} UTC",
+        _clock(moment),
         finding["anchor_sk"],
         _excerpt(finding),
         str(finding.get("reason", "")),
@@ -226,13 +233,13 @@ def _parse(document: dict, live: Live) -> Run:
     window = document["window"]
     return Run(
         run,
-        str(window["since"]),
-        str(window["until"]),
+        _local(window["since"], live.zone),
+        _local(window["until"], live.zone),
         tuple(_channel(k, v, findings) for k, v in document["channels"].items()),
         {str(k): float(v) for k, v in (document.get("rates") or {}).items()},
-        tuple(_slip(run, f) for f in findings if f.get("status") == SLIP),
+        tuple(_slip(run, f, live.zone) for f in findings if f.get("status") == SLIP),
         tuple(
-            Check(f["number"], f["status"], _slip(run, f))
+            Check(f["number"], f["status"], _slip(run, f, live.zone))
             for f in findings
             if f["asked"]
         ),
@@ -260,7 +267,7 @@ def _pct(value: float) -> str:
 
 
 def _scope(run: Run) -> str:
-    return f"{run.run}, covering {_clock(run.since)} to {_clock(run.until)}"
+    return f"{run.run}, covering {run.since} to {run.until}"
 
 
 def _today_one(channel: Channel, judged: bool) -> str:
@@ -548,7 +555,7 @@ def _slips(runs: list[Run]) -> str:
     shown = every[:MAX_SLIPS]
     caption = (
         f"{len(shown)} of {len(every)} slips saved across the last {len(runs)} "
-        f"{_runs_noun(len(runs))}, newest first. Times are UTC; the excerpt is the "
+        f"{_runs_noun(len(runs))}, newest first. Times are the channel's; the excerpt is the "
         "lines around the flagged one."
     )
     body = f'<p class="caption">{_e(caption)}</p>' + entries(

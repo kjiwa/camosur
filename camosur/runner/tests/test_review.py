@@ -4,6 +4,7 @@ import re
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -244,6 +245,7 @@ def test_review_reads_the_owners_answers_from_the_database(
             review=SimpleNamespace(
                 max_calls=1, requests_per_minute=1, trust=0.9, checks_per_day=3
             ),
+            zone=ZoneInfo("UTC"),
         )
     )
     monkeypatch.setattr(runner, "load", lambda path: config)

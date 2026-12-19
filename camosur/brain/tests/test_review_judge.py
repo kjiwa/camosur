@@ -1,4 +1,5 @@
 import json
+from zoneinfo import ZoneInfo
 
 from camosur.brain import llm
 from camosur.brain.review import judge
@@ -6,6 +7,8 @@ from camosur.brain.review.properties import ABOUT, GUARD_DROP, SAMPLE, TALKED_OV
 from camosur.brain.tests.review_support import ADA, BOB, own, say
 
 ROUTE = object()
+PACIFIC = ZoneInfo("America/Los_Angeles")
+UTC = ZoneInfo("UTC")
 EVENTS = [say(0, ADA, "so then"), own(5, "haha"), say(12, BOB, "and then")]
 
 
@@ -61,13 +64,30 @@ class Room:
 
     def run(self, findings, max_calls=30, per_minute=10):
         return judge.rule_all(
-            ROUTE, findings, max_calls=max_calls, per_minute=per_minute,
+            ROUTE, findings, zone=UTC, max_calls=max_calls, per_minute=per_minute,
             converse=self.converse, sleep=self.sleep, clock=self.clock,
         )  # fmt: skip
 
 
+def test_each_stretch_of_talk_is_dated_on_the_channels_clock():
+    asked, reply_line = own(0, "plans?"), own(1, "work was quiet for a friday")
+    asked["sk"] = "EV#2026-12-18T22:08:55.466Z#000001"
+    reply_line["sk"] = "EV#2026-12-19T03:35:44.688Z#000002"
+
+    _, messages = judge.prompt(
+        SAMPLE, [asked, reply_line], "camosur", reply_line["sk"], PACIFIC
+    )
+
+    text = messages[0]["content"]
+    assert f"-- Friday December 18 at 14:08 --\n[{asked['sk']}]" in text
+    assert f"-- Friday December 18 at 19:35 --\n[{reply_line['sk']}]" in text
+    assert "posted Friday December 18 at 19:35." in text
+
+
 def test_the_prompt_names_the_property_and_shows_the_window_with_keys():
-    system, messages = judge.prompt(TALKED_OVER, EVENTS, "camosur", EVENTS[1]["sk"])
+    system, messages = judge.prompt(
+        TALKED_OVER, EVENTS, "camosur", EVENTS[1]["sk"], UTC
+    )
 
     assert ABOUT[TALKED_OVER] in system
     assert "ada" in system.lower()
@@ -80,7 +100,7 @@ def test_the_prompt_names_the_property_and_shows_the_window_with_keys():
 
 
 def test_the_system_prompt_keeps_keys_out_of_the_reason():
-    system, _ = judge.prompt(TALKED_OVER, EVENTS, "bot", EVENTS[1]["sk"])
+    system, _ = judge.prompt(TALKED_OVER, EVENTS, "bot", EVENTS[1]["sk"], UTC)
     assert "never quote" in system
     assert "by nick" in system
     assert "clock time" in system
@@ -163,6 +183,15 @@ def test_a_model_that_stays_busy_leaves_the_finding_unjudged():
 
     assert got is None
     assert room.slept == [judge.BACKOFF_SECONDS] * judge.RETRIES
+
+
+def test_a_model_that_stays_busy_stops_the_run():
+    room = Room([llm.Busy()] * (judge.RETRIES + 1))
+
+    got = room.run([finding(), finding()])
+
+    assert got == [None, None]
+    assert len(room.systems) == judge.RETRIES + 1
 
 
 def test_a_denied_model_stops_the_run():

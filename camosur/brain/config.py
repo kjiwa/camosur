@@ -87,8 +87,9 @@ def _load_route(name: str, shapes: dict[str, RouteShape], raw: str | dict) -> Ro
     model_id = entry.get("model")
     if not model_id:
         raise ValueError(f"route {name} needs a model")
+    provider, _ = split_model(model_id)
     max_context = entry.get("max_context_tokens")
-    if max_context is None and split_model(model_id)[0] == "ollama":
+    if max_context is None and provider == "ollama":
         max_context = OLLAMA_CONTEXT_TOKENS
     if max_context is not None and max_context <= 0:
         raise ValueError(f"route {name} max_context_tokens must be a positive integer")

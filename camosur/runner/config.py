@@ -141,7 +141,12 @@ def effective_realname(
 
 
 def _model_vendor(model_id: str) -> str:
+    """Whose model it is, wherever it is hosted."""
     provider, name = split_model(model_id)
+    if provider == "anthropic" or "claude" in name.lower():
+        return "anthropic"
+    if "llama" in name.lower():
+        return "meta"
     if provider != "bedrock":
         return provider
     stripped = re.sub(r"^(?:us|global|eu|apac)\.", "", name)

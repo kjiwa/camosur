@@ -17,6 +17,7 @@ from camosur.brain.config import (
     Pages,
     Reflection,
     Review,
+    Route,
     Slap,
     parse_chattiness,
 )
@@ -145,6 +146,23 @@ def test_effective_realname_disclosure_on_and_auto():
     assert runner_config.effective_realname("wren", "auto", "note", None) == "wren"
     with pytest.raises(ValueError, match="disclosure"):
         runner_config.effective_realname("wren", "off")
+
+
+@pytest.mark.parametrize(
+    "model_id",
+    [
+        "ollama:llama3.2:3b",
+        "openai-chat:meta-llama/Llama-3.3-70B",
+        "openai-chat:anthropic/claude-haiku-4-5",
+        "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+    ],
+)
+def test_auto_discloses_by_model_family_wherever_it_is_hosted(model_id):
+    routes = {"banter": Route(model_id, True, 50, 0.0, 0.0)}
+
+    realname = runner_config.effective_realname("wren", "auto", "note", routes)
+
+    assert realname == "wren (note)"
 
 
 def test_from_urls_uses_detected_model_and_disclosure_on(tmp_path):

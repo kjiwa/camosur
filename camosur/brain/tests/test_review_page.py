@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import re
+from zoneinfo import ZoneInfo
 
 from camosur.brain.review import page
 from camosur.brain.review.properties import LABELS, TALKED_OVER
@@ -39,7 +40,7 @@ def flag_of(doc, item, number, status="check"):
 
 
 def live_of(*flags, answers=()):
-    return page.Live(list(flags), list(answers), TRUST)
+    return page.Live(list(flags), list(answers), TRUST, ZoneInfo("UTC"))
 
 
 def render(documents, unreadable=0, live=None):
@@ -293,3 +294,12 @@ def test_the_page_names_its_run_and_script_posts_with_the_content_hash():
     assert "x-amz-content-sha256" in html
     assert "crypto.subtle" in html
     assert html.index("DOMContentLoaded") < html.index("data-run]")
+
+
+def test_times_are_on_the_channels_clock():
+    live = page.Live([], [], TRUST, ZoneInfo("America/Los_Angeles"))
+
+    text = text_of(render([run_document()], live=live))
+
+    assert re.search(r"covering \d{4}-\d\d-\d\d \d\d:\d\d P[SD]T", text)
+    assert " UTC" not in text

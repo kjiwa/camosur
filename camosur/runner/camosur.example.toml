@@ -85,7 +85,8 @@ tls = true
 # Models, as "provider:model" or a table. Without banter, one is detected from
 # ANTHROPIC_API_KEY, OPENAI_API_KEY, Ollama or AWS; with no routes and none found, the bot
 # runs offline. guard, reflection and west_marches use banter's model unless set; review
-# runs only when set.
+# runs only when set. Providers: anthropic, openai, openai-chat (with OPENAI_BASE_URL),
+# azure, google, google-cloud, ollama and bedrock (the default without a prefix).
 #[routes]
 #banter = "anthropic:claude-haiku-4-5"
 #guard = "anthropic:claude-haiku-4-5"

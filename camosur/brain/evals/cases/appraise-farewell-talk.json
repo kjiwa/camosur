@@ -1,0 +1,37 @@
+{
+  "name": "appraise-farewell-talk",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "camosur",
+      "text": "Steam it first, then give it a minute in the pan.",
+      "self": true
+    },
+    {
+      "nick": "wren",
+      "text": "noted, i'll try that tomorrow"
+    },
+    {
+      "nick": "wren",
+      "text": "i'm off to catch the late show with my sister. later camosur"
+    }
+  ],
+  "focus": 1,
+  "people": [
+    {
+      "nick": "wren"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "appraisal": [
+      "talk",
+      "warm"
+    ]
+  }
+}
