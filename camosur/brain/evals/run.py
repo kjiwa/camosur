@@ -6,8 +6,6 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import NamedTuple
 
-from botocore.exceptions import ClientError
-
 from camosur.brain import LOG, appraise, budget, guard, llm, outbox
 from camosur.brain.chat.opener import least_recent_interests
 from camosur.brain.chat.recall import Recall
@@ -383,10 +381,13 @@ def _failed(case: Case, route: Route, error: str, seconds: float) -> Call:
 
 
 def _describe(error: Exception) -> str:
+    if isinstance(error, llm.Busy) and error.__cause__:
+        return _describe(error.__cause__)
     if isinstance(error, llm.Denied):
         return "AccessDenied"
-    if isinstance(error, ClientError):
-        return error.response["Error"]["Code"]
+    response = getattr(error, "response", None)
+    if isinstance(response, dict) and (code := response.get("Error", {}).get("Code")):
+        return str(code)
     if code := getattr(error, "provider_error_code", None):
         return str(code)
     if status := getattr(error, "status_code", None):

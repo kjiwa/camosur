@@ -30,6 +30,9 @@ EXTRAS = {
     "openai-chat": ("openai", "openai"),
     "ollama": ("openai", "openai"),
     "bedrock": ("bedrock", "boto3"),
+    "azure": ("openai", "openai"),
+    "google": ("google", "google.genai"),
+    "google-cloud": ("google", "google.genai"),
 }
 
 
@@ -115,13 +118,20 @@ def require_region(model_id: str, region: str) -> None:
         )
 
 
+def _installed(library: str) -> bool:
+    try:
+        return find_spec(library) is not None
+    except ModuleNotFoundError:  # a dotted name whose parent package is missing
+        return False
+
+
 def require_extra(model_id: str) -> None:
     """Raises `ConfigError` when `model_id`'s provider is not installed."""
     needed = EXTRAS.get(split_model(model_id)[0])
     if needed is None:
         return
     extra, library = needed
-    if find_spec("pydantic_ai") is None or find_spec(library) is None:
+    if not (_installed("pydantic_ai") and _installed(library)):
         package = f"'camosur[{extra}]'"
         raise ConfigError(
             f"{model_id} needs the {extra} extra: uvx {package} ... "

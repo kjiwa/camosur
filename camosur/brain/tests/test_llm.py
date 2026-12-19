@@ -81,6 +81,16 @@ def test_split_model_defaults_bare_and_bedrock_colons_to_bedrock():
     assert llm.split_model("ollama:llama3.2:3b") == ("ollama", "llama3.2:3b")
 
 
+def test_split_model_refuses_a_provider_it_does_not_have():
+    with pytest.raises(ValueError, match="unknown provider 'groq'.*openai-chat"):
+        llm.split_model("groq:llama-3.3-70b")
+
+
+def test_split_model_knows_the_hosted_clouds():
+    assert llm.split_model("azure:gpt-4o") == ("azure", "gpt-4o")
+    assert llm.split_model("google:gemini-2.5-flash") == ("google", "gemini-2.5-flash")
+
+
 def test_request_shape_and_reply(bedrock):
     reply = llm.converse(ROUTE, "sys", [{"role": "user", "content": "yo"}])
 
@@ -512,7 +522,13 @@ def test_pydantic_ai_ollama_defaults_base_url_without_env(monkeypatch):
 
 @pytest.mark.parametrize(
     ("status", "expected"),
-    [(429, llm.Busy), (503, llm.Busy), (500, Exception), (400, Exception)],
+    [
+        (429, llm.Busy),
+        (503, llm.Busy),
+        (529, llm.Busy),
+        (500, Exception),
+        (400, Exception),
+    ],
 )
 def test_pydantic_ai_busy_statuses_raise_busy(monkeypatch, status, expected):
     from pydantic_ai.exceptions import ModelHTTPError
@@ -525,6 +541,41 @@ def test_pydantic_ai_busy_statuses_raise_busy(monkeypatch, status, expected):
     with pytest.raises(expected) as raised:
         model.complete(Route("ollama:llama3.2", True, 50, 0.0, 0.0), "s", [])
     assert isinstance(raised.value, llm.Busy) == (expected is llm.Busy)
+
+
+@pytest.mark.parametrize(
+    "error", ["ModelConnectionError", "ModelTimeoutError", "ModelOverloadedError"]
+)
+def test_pydantic_ai_unreachable_or_overloaded_raises_busy(monkeypatch, error):
+    from pydantic_ai import exceptions
+
+    def fail(*args, **kwargs):
+        raise getattr(exceptions, error)(model_name="model.a", message="no")
+
+    monkeypatch.setattr("pydantic_ai.direct.model_request_sync", fail)
+    model = llm.PydanticAIChatModel()
+    with pytest.raises(llm.Busy):
+        model.complete(Route("ollama:llama3.2", True, 50, 0.0, 0.0), "s", [])
+
+
+@pytest.mark.parametrize("raw", ["refusal", "content_filter", "SAFETY"])
+def test_pydantic_ai_content_filter_is_filtered_for_any_provider(monkeypatch, raw):
+    from pydantic_ai import ModelResponse, TextPart
+
+    response = ModelResponse(
+        parts=[TextPart("I cannot help with that.")],
+        finish_reason="content_filter",
+        provider_details={"finish_reason": raw},
+    )
+    monkeypatch.setattr(
+        "pydantic_ai.direct.model_request_sync", lambda *a, **k: response
+    )
+    model = llm.PydanticAIChatModel()
+
+    reply = model.complete(Route("ollama:llama3.2", True, 50, 0.0, 0.0), "s", [])
+
+    assert reply.filtered is True
+    assert reply.text == ""
 
 
 @pytest.mark.parametrize("stop", ["content_filtered", "guardrail_intervened"])

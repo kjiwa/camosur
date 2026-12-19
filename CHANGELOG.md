@@ -1,7 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.23.0
 
+- Added: the `google` extra, and `azure:DEPLOYMENT` models for Azure OpenAI. The README lists the providers, including OpenAI-compatible endpoints through `openai-chat:` and `OPENAI_BASE_URL`.
+- Changed: a model with a provider camosur does not have (`groq:...`) is an error, where it was taken for a Bedrock id.
+- Changed: outside the Converse proxy, a reply that any provider filtered is treated as filtered, and an overloaded (529), unreachable or timed-out model is busy, so the game and the review wait and ask again.
+- Changed: `disclosure = "auto"` goes by whose model it is, so Claude and Llama are disclosed wherever they are hosted, Ollama included.
+- Changed: `python -m camosur.brain.evals` no longer needs boto3 for another provider's models.
+- Fixed: saying goodbye is not taken for an order to stop.
+- Fixed: the review judge is given the channel's local day and time; it had read the UTC keys and could name the wrong day. The review page shows its times on the same clock.
+- Changed: a review judge that stays busy ends the run, where it waited on every finding.
 - Changed: `python -m camosur.brain.evals` calls Bedrock in the region named by `AWS_REGION`, `AWS_DEFAULT_REGION` or the AWS profile, and in `us-west-2` without one.
 - Changed: evals refuse a region where `camosur-converse` is deployed, so they do not use up the bot's quota. `--share-bot-quota` runs there anyway.
 

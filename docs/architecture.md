@@ -18,7 +18,7 @@ flowchart LR
   DataBucket["S3 Data Bucket (Litestream replica)"]
   ProxyLambda["Converse Proxy Lambda (dual-stack)"]
   Bedrock["Amazon Bedrock"]
-  LocalLLM["Local LLM Fallback (PydanticAIChatModel: Anthropic, OpenAI, Ollama, Bedrock; OfflineChatModel: none)"]
+  LocalLLM["Without the proxy (PydanticAIChatModel: Anthropic, OpenAI, OpenAI-compatible, Azure, Google, Ollama, Bedrock; OfflineChatModel: none)"]
   Out["out: directory or S3 prefix (status/, map/, review/)"]
   StatusLambda["Status Page Lambda (terraform-aws-camosur)"]
   CloudFront["CloudFront / Route 53"]

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "camosur"
-version = "0.22.0"
+version = "0.23.0"
 description = "An IRC chat persona and game master backed by a language model"
 readme = "README.md"
 license = "Apache-2.0"
@@ -37,7 +37,8 @@ weather = "camosur.brain.weather.activity:WEATHER"
 bedrock = ["pydantic-ai-slim[bedrock]==2.81.0"]
 anthropic = ["pydantic-ai-slim[anthropic]==2.81.0"]
 openai = ["pydantic-ai-slim[openai]==2.81.0"]
-all = ["pydantic-ai-slim[bedrock,anthropic,openai]==2.81.0"]
+google = ["pydantic-ai-slim[google]==2.81.0"]
+all = ["pydantic-ai-slim[bedrock,anthropic,openai,google]==2.81.0"]
 
 [tool.setuptools.packages.find]
 include = ["camosur*"]

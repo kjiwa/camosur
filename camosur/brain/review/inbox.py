@@ -68,7 +68,9 @@ def refresh(app: App) -> None:
     if not facts or not runtime.get("review_stale", True):
         return
     documents = [d for d in app.fetch_history() if str(d.get("run")) <= facts["run"]]
-    live = Live(store.flags(), store.answers(), app.config.review.trust)
+    live = Live(
+        store.flags(), store.answers(), app.config.review.trust, app.config.zone
+    )
     html, hashes = render_page(documents, 0, live)
     app.publish_review(facts["run"], html, hashes)
     store.update_runtime({"review_stale": False})

@@ -438,6 +438,7 @@ def judged(document: dict, config: BrainConfig, answers: list[dict]) -> dict:
     verdicts = judge.rule_all(
         route,
         document["findings"],
+        zone=config.zone,
         max_calls=config.review.max_calls,
         per_minute=config.review.requests_per_minute,
     )

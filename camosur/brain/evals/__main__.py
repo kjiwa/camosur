@@ -140,7 +140,13 @@ def choose(selected: list[cases.Case], names: list[str]) -> list[cases.Case]:
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     region = detect.aws_region() or models.REGION
-    print(f"bedrock region: {region}", file=sys.stderr)
+    named = [*args.models, *([args.guard_model] if args.guard_model else [])]
+    try:
+        providers = {llm.split_model(i)[0] for i in named}
+    except ValueError as err:
+        raise SystemExit(str(err)) from None
+    if "bedrock" in providers:
+        print(f"bedrock region: {region}", file=sys.stderr)
     llm.use(llm.PydanticAIChatModel(bedrock_region=region, retries=RETRY_ATTEMPTS))
     check_directories(args.cases_dir)
     selected = cases.for_route(args.route, args.cases_dir)

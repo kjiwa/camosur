@@ -76,6 +76,7 @@ MALFORMED_TOML = {
     + 'sasl_username = "ada"\n',
     "routes a number": top("routes = 5"),
     "route a number": table("[routes]\nbanter = 5"),
+    "route provider": table('[routes]\nbanter = "groq:llama-3.3-70b"'),
     "route without a model": table("[routes.banter]\nmax_context_tokens = 5"),
     "route model": table("[routes.banter]\nmodel = 5"),
     "route unknown name": table('[routes]\nchatter = "openai:gpt-4o-mini"'),

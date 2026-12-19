@@ -61,6 +61,9 @@ def test_detect_nothing_available_finds_none():
         ("openai:gpt-4o-mini", "openai"),
         ("ollama:llama3.2", "openai"),
         ("us.amazon.nova-pro-v1:0", "bedrock"),
+        ("google:gemini-2.5-flash", "google"),
+        ("google-cloud:gemini-2.5-flash", "google"),
+        ("azure:my-deployment", "openai"),
     ],
 )
 def test_a_provider_without_its_extra_names_the_install(model, extra, monkeypatch):

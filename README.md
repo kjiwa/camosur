@@ -37,6 +37,17 @@ uvx 'camosur[bedrock]' run irc.example.org/#channel --nick demo
 
 `--model PROVIDER:MODEL` (e.g. `anthropic:claude-haiku-4-5`) sets the `banter` model instead.
 
+### Other providers
+
+These are not detected, so name the model with `--model` or in `[routes]`. A model with no price in the `genai-prices` catalogue (an Azure deployment under your own name, a model you host) needs `input_usd_per_mtok` and `output_usd_per_mtok` in its `[routes]` table.
+
+| Provider | Model | Extra | Environment |
+| --- | --- | --- | --- |
+| Google Gemini API | `google:MODEL` | `google` | `GOOGLE_API_KEY` |
+| Gemini on Google Cloud | `google-cloud:MODEL` | `google` | Google application default credentials |
+| Azure OpenAI | `azure:DEPLOYMENT` | `openai` | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `OPENAI_API_VERSION` |
+| Any OpenAI-compatible endpoint: Oracle Cloud Generative AI, vLLM | `openai-chat:MODEL` | `openai` | `OPENAI_BASE_URL`, `OPENAI_API_KEY` |
+
 ### Ollama
 
 Free and local, using the `openai` extra. Start `ollama serve` with `OLLAMA_CONTEXT_LENGTH=8192`, the context the bot budgets for, then:

@@ -24,11 +24,15 @@ OLLAMA_REASONING_EFFORT = "none"
 # The model id of a run with no language model.
 OFFLINE = "offline"
 REASONING = re.compile(r"<thinking>.*?(?:</thinking>|\Z)", re.DOTALL | re.IGNORECASE)
-FILTERED_STOPS = frozenset({"content_filtered", "guardrail_intervened"})
+# Bedrock's two stop names, and the one Pydantic AI normalizes every provider to.
+FILTERED_STOPS = frozenset(
+    {"content_filtered", "guardrail_intervened", "content_filter"}
+)
 KNOWN_PROVIDERS = frozenset(
     {
         "bedrock",
         "anthropic",
+        "azure",
         "openai",
         "openai-chat",
         "ollama",
@@ -36,6 +40,9 @@ KNOWN_PROVIDERS = frozenset(
         "google-cloud",
     }
 )
+
+# A Bedrock id has a dot or a digit before its first colon; a provider name has neither.
+PROVIDER_PREFIX = re.compile(r"[a-z]+(?:-[a-z]+)*")
 
 _model: ChatModel | None = None
 
@@ -48,7 +55,7 @@ class Busy(Exception):
     """The model cannot take the call now; the same call may work in a minute."""
 
 
-BUSY_STATUSES = frozenset({429, 503})
+BUSY_STATUSES = frozenset({429, 503, 529})
 BUSY_CODES = frozenset(
     {"ThrottlingException", "ServiceUnavailableException", "ModelNotReadyException"}
 )
@@ -111,10 +118,17 @@ class ChatModel(Protocol):
 
 
 def split_model(model_id: str) -> tuple[str, str]:
-    """`(provider, model_name)` for `provider:model_name`; bare IDs default to `bedrock`."""
+    """`(provider, model_name)` for `provider:model_name`; bare IDs default to `bedrock`.
+    Raises `ValueError` for a provider that is not supported."""
     prefix, sep, rest = model_id.partition(":")
     if sep and prefix in KNOWN_PROVIDERS:
         return prefix, rest
+    if sep and prefix != "arn" and PROVIDER_PREFIX.fullmatch(prefix):
+        raise ValueError(
+            f"unknown provider {prefix!r} in {model_id!r}; use one of "
+            f"{', '.join(sorted(KNOWN_PROVIDERS))}, or openai-chat:MODEL with "
+            "OPENAI_BASE_URL for an OpenAI-compatible endpoint"
+        )
     return "bedrock", model_id
 
 
@@ -304,7 +318,12 @@ class PydanticAIChatModel:
     ) -> Reply:
         from pydantic_ai import TextPart, ToolCallPart
         from pydantic_ai.direct import model_request_sync
-        from pydantic_ai.exceptions import ModelAuthenticationError, ModelHTTPError
+        from pydantic_ai.exceptions import (
+            ModelAPIError,
+            ModelAuthenticationError,
+            ModelConnectionError,
+            ModelUnavailableError,
+        )
         from pydantic_ai.settings import ModelSettings
 
         provider, name = split_model(route.model_id)
@@ -325,8 +344,11 @@ class PydanticAIChatModel:
             )
         except ModelAuthenticationError as error:
             raise Denied from error
-        except ModelHTTPError as error:
-            if error.status_code in BUSY_STATUSES:
+        except ModelAPIError as error:
+            if (
+                isinstance(error, (ModelConnectionError, ModelUnavailableError))
+                or getattr(error, "status_code", None) in BUSY_STATUSES
+            ):
                 raise Busy from error
             raise
         raw_text = "".join(
@@ -340,6 +362,8 @@ class PydanticAIChatModel:
         stop = (response.provider_details or {}).get(
             "finish_reason"
         ) or response.finish_reason
+        if response.finish_reason == "content_filter":
+            stop = "content_filter"
         return Reply(
             text=_clean_text(raw_text, stop),
             input_tokens=response.usage.input_tokens,
