@@ -12,6 +12,7 @@ from camosur.brain.persona import Persona
 
 GUARD_MAX_OUTPUT_TOKENS = ROUTE_SHAPES["guard"].max_output_tokens
 RETRY_ATTEMPTS = 10
+BOT_FUNCTION = "camosur-converse"
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -38,6 +39,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--max-output-tokens", type=int, default=300)
     parser.add_argument("--calls-per-day", type=int, default=100)
     parser.add_argument("--price", action="append", default=[], metavar="ID=IN,OUT")
+    parser.add_argument(
+        "--share-bot-quota",
+        action="store_true",
+        help="run although a deployed bot calls Bedrock from the same region",
+    )
     return parser.parse_args(argv)
 
 
@@ -91,6 +97,29 @@ def resolve_prices(
     return resolved
 
 
+def check_bot_quota(ids: list[str], region: str, share: bool) -> None:
+    """Refuses a region where a bot is deployed, since evals would use up its quota."""
+    if share or all(llm.split_model(i)[0] != "bedrock" for i in ids):
+        return
+    import boto3
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    try:
+        boto3.client("lambda", region_name=region).get_function(
+            FunctionName=BOT_FUNCTION
+        )
+    except (BotoCoreError, ClientError) as error:
+        response = getattr(error, "response", {})
+        if response.get("Error", {}).get("Code") == "ResourceNotFoundException":
+            return
+        problem = f"could not check {region} for a bot: {error}"
+    else:
+        problem = f"a bot is deployed in {region} ({BOT_FUNCTION})"
+    raise SystemExit(
+        f"{problem}; set AWS_REGION to another region or pass --share-bot-quota"
+    )
+
+
 def results_dir(directories: list[Path]) -> Path:
     return directories[0].resolve().parent / "results"
 
@@ -120,6 +149,7 @@ def main(argv: list[str]) -> int:
     selected = choose(selected, args.cases)
     persona = Persona.load(args.persona)
     ids = [*args.models, *([args.guard_model] if args.guard_model else [])]
+    check_bot_quota(ids, region, args.share_bot_quota)
     prices = resolve_prices(ids, parse_prices(args.price))
     guard_route = None
     if args.guard_model:

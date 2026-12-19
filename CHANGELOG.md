@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Changed: `python -m camosur.brain.evals` calls Bedrock in the region named by `AWS_REGION`, `AWS_DEFAULT_REGION` or the AWS profile, and in `us-west-2` without one.
+- Changed: evals refuse a region where `camosur-converse` is deployed, so they do not use up the bot's quota. `--share-bot-quota` runs there anyway.
 
 ## 0.22.0
 
