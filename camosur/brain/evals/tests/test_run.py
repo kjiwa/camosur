@@ -846,6 +846,27 @@ def test_the_cli_reads_the_named_cases_and_persona_and_writes_beside_them(
     assert "- small-talk [ok]" in written.read_text()
 
 
+@pytest.mark.parametrize(
+    ("env", "region"), [("us-east-2", "us-east-2"), ("", "us-west-2")]
+)
+def test_evals_call_bedrock_in_the_region_the_environment_names(
+    tmp_path, monkeypatch, capsys, env, region
+):
+    monkeypatch.delenv("AWS_DEFAULT_REGION", raising=False)
+    monkeypatch.setenv("AWS_REGION", env)
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "config"))
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    used = []
+    monkeypatch.setattr(cli.llm, "use", used.append)
+
+    argv = ["--route", "banter", "--models", "m.a"]
+    with pytest.raises(SystemExit, match="no case directory"):
+        cli.main([*argv, "--cases-dir", str(tmp_path / "nope")])
+
+    assert [model.bedrock_region for model in used] == [region]
+    assert f"bedrock region: {region}" in capsys.readouterr().err
+
+
 REVIEW = [case for case in ALL if case.is_review]
 
 
