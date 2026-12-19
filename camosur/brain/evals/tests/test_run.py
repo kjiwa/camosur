@@ -1191,3 +1191,59 @@ def test_a_person_stance_maps_to_the_attitude_the_prompt_carries(tmp_path):
     for bad in ({"stance": ["cold"]}, {"stance": ["wry"], "attitude": "x"}):
         with pytest.raises(ValueError):
             load(bad)
+
+
+def lambda_client(monkeypatch, error=None):
+    asked = []
+
+    class Lambda:
+        def get_function(self, FunctionName):
+            asked.append(FunctionName)
+            if error:
+                raise ClientError({"Error": {"Code": error}}, "GetFunction")
+
+    monkeypatch.setattr("boto3.client", lambda *_, **__: Lambda())
+    return asked
+
+
+def test_a_region_that_runs_a_bot_is_refused(monkeypatch):
+    asked = lambda_client(monkeypatch)
+
+    with pytest.raises(SystemExit, match="--share-bot-quota"):
+        cli.check_bot_quota(["m.a"], "us-west-2", share=False)
+
+    assert asked == ["camosur-converse"]
+
+
+@pytest.mark.parametrize(
+    ("ids", "share", "error"),
+    [
+        (["m.a"], True, None),
+        (["ollama:m"], False, None),
+        (["m.a"], False, "ResourceNotFoundException"),
+    ],
+)
+def test_evals_run_where_they_take_nothing_from_a_bot(monkeypatch, ids, share, error):
+    lambda_client(monkeypatch, error)
+
+    cli.check_bot_quota(ids, "us-east-2", share)
+
+
+def test_a_region_that_cannot_be_checked_is_refused(monkeypatch):
+    lambda_client(monkeypatch, "AccessDeniedException")
+
+    with pytest.raises(SystemExit, match="could not check us-east-2"):
+        cli.check_bot_quota(["m.a"], "us-east-2", share=False)
+
+
+def test_the_command_refuses_a_bot_region_unless_told_to_share(tmp_path, monkeypatch):
+    lambda_client(monkeypatch)
+    monkeypatch.setattr(cli.llm, "use", lambda model: None)
+    monkeypatch.setattr(cli.run, "run_all", lambda *_, **__: [])
+    monkeypatch.setattr(cli.report, "section", lambda *_: "")
+    monkeypatch.setattr(cli.report, "append", lambda *_: tmp_path)
+    argv = ["--route", "banter", "--models", "m.a", "--price", "m.a=1,2"]
+
+    with pytest.raises(SystemExit, match="a bot is deployed"):
+        cli.main(argv)
+    assert cli.main([*argv, "--share-bot-quota"]) == 0
