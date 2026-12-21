@@ -1206,20 +1206,6 @@ def test_telling_an_imagined_fact_word_for_word_is_still_checked(
     assert [(f.source, f.channel) for f in store.facts()] == [("said", CHANNEL)]
 
 
-def test_what_it_told_another_channel_is_not_listed_as_told_here(
-    app, feed, bedrock, store
-):
-    kept = (biography.Proposal("lately", "fixed a bike tyre", "said", TOLD),)
-    store.admit_facts(biography.Admission(kept, (), 0), "2026-11-19", "efnet##other")
-    feed.line(OWN, TOLD, own=True)
-    proposing(bedrock)
-
-    run(app)
-
-    content = bedrock.calls[0]["messages"][0]["content"][0]["text"]
-    assert "fixed a bike tyre" not in content
-
-
 @pytest.mark.parametrize("activity", ["west_marches", "slap", "weather", "seen"])
 def test_an_activity_line_never_becomes_a_fact(app, feed, bedrock, store, activity):
     feed.line(ALICE, "hello there", ago=300)

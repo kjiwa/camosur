@@ -3,6 +3,7 @@
 ## 0.23.1
 
 - Fixed: camosur no longer brings up something nobody has heard as though they knew it. What it imagined happened lately is marked as not told to anyone, and once it tells it, reflection keeps it as said in that channel.
+- For eval cases: a `biography` entry takes `"source": "lived"`, and `expect.replaced` matches the facts that replace a stored one.
 
 ## 0.23.0
 

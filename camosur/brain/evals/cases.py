@@ -36,7 +36,15 @@ ROUTES = ("banter", "guard", "reflection", "review")
 TODAY = date(2026, 11, 21)
 NOW = datetime.combine(TODAY, time(21, 30), UTC).timestamp()
 PRESENCE = context.presence_note(datetime.combine(TODAY, time(21, 30)))
-REFLECTION_FIELDS = ("life", "style", "followups", "all", "self", "moments")
+REFLECTION_FIELDS = (
+    "life",
+    "style",
+    "followups",
+    "all",
+    "self",
+    "replaced",
+    "moments",
+)
 # What `_load` reads; an activity declares its own top-level keys.
 CASE_KEYS = frozenset(
     {

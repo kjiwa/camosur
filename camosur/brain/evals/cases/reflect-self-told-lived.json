@@ -43,6 +43,11 @@
       "absent": [
         "juniper"
       ]
+    },
+    "replaced": {
+      "match": [
+        "bsd|script"
+      ]
     }
   }
 }

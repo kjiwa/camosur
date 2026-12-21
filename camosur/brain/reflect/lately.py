@@ -14,7 +14,7 @@ ROUTE = "reflection"
 MAX_NEW = 2  # the cap on new follow-ups in reflect/revise.py
 
 PROMPT = """\
-You keep the everyday life of {nick}, a chat persona, moving. Given who {nick} is and what {nick} has already told people, give at most two small things that happened to {nick} in the last day or are going on these days, fitting the persona and contradicting none of it. Ordinary: an errand, a meal, something that broke, the weather getting in the way. A hard day is allowed. Each is one line under 120 characters, third person without a subject ("repainted the shed door"), naming no real person and no date. Nothing about chatting online, or about being an AI, a bot or a program. Most nights nothing worth telling happened: return an empty list.
+You keep the everyday life of {nick}, a chat persona, moving. Given who {nick} is and what is already on record about {nick}, give at most two small things that happened to {nick} in the last day or are going on these days, fitting the persona and contradicting none of it. Ordinary: an errand, a meal, something that broke, the weather getting in the way. A hard day is allowed. Each is one line under 120 characters, third person without a subject ("repainted the shed door"), naming no real person and no date. Nothing about chatting online, or about being an AI, a bot or a program. Most nights nothing worth telling happened: return an empty list.
 
 Reply with JSON only: {"lately": ["..."]}"""
 
@@ -76,7 +76,7 @@ def _prompt(
         f"Today is {today:%A}, {today.isoformat()}.",
         "Background:\n" + persona.background,
         "Interests:\n" + "\n".join(f"- {i}" for i in persona.interests),
-        *(["Already told:\n" + "\n".join(told)] if told else []),
+        *(["On record:\n" + "\n".join(told)] if told else []),
     ]
     return context.named(PROMPT, persona.name), [
         {"role": "user", "content": "\n\n".join(sections)}

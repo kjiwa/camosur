@@ -39,8 +39,9 @@ BIOGRAPHY_RULE = (
     "your own family, health and money are yours to talk about."
 )
 UNTOLD_RULE = (
-    "Nobody has heard what you have not told yet: if you bring one up, tell it as news "
-    "to someone who is hearing of it for the first time."
+    "Nobody has heard what you have not told yet, unless the conversation shows you "
+    "telling it: if you bring one up, tell it as news to someone who is hearing of it "
+    "for the first time."
 )
 CONVERSE = (
     "In a back-and-forth, keep the conversation going as a friend would: add a small "
