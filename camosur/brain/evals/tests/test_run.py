@@ -783,16 +783,19 @@ def test_sample_case_fields_load_and_render_in_report(persona, tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("given", "loaded"), [({}, "said"), ({"source": "lived"}, "lived")]
+    ("given", "told", "source"),
+    [
+        ({}, ("#lobby",), "said"),
+        ({"told": "elsewhere"}, ("#lobby-elsewhere",), "said"),
+        ({"told": "nowhere"}, (), "lived"),
+    ],
 )
-def test_a_biography_entry_is_said_unless_the_case_says_it_was_lived(
-    tmp_path, given, loaded
-):
+def test_a_case_says_who_has_heard_a_biography_entry(tmp_path, given, told, source):
     raw = json.loads((cases.CASES_DIR / "banter-bio-lately.json").read_text())
     raw["biography"] = [{"kind": "lately", "text": "fixed a tap", "days": 1, **given}]
     (tmp_path / "one.json").write_text(json.dumps(raw))
     (case,) = cases.load_all([tmp_path])
-    assert [f.source for f in case.facts] == [loaded]
+    assert [(f.told, f.source) for f in case.facts] == [(told, source)]
 
 
 def test_cases_load_from_every_named_directory(tmp_path):

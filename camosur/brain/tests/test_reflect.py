@@ -1131,8 +1131,8 @@ def proposing(bedrock, *items, **reply):
 
 
 def stored_fact(store, text="has a cousin", today="2026-11-19"):
-    kept = (biography.Proposal("about", text, "said", TOLD),)
-    store.admit_facts(biography.Admission(kept, (), 0), today, CHANNEL)
+    kept = (biography.Proposal("about", text, "said", TOLD, told=(CHANNEL,)),)
+    store.admit_facts(biography.Admission(kept, (), 0), today)
 
 
 def test_an_own_line_becomes_a_fact_of_its_channel(app, feed, bedrock, store, caplog):
@@ -1143,7 +1143,7 @@ def test_an_own_line_becomes_a_fact_of_its_channel(app, feed, bedrock, store, ca
     run(app)
 
     assert store.facts() == [
-        biography.Fact(1, "about", "has a cousin", "2026-11-20", CHANNEL, "said")
+        biography.Fact(1, "about", "has a cousin", "2026-11-20", (CHANNEL,), "said")
     ]
     content = bedrock.calls[1]["messages"][0]["content"][0]["text"]
     assert f"<alice> any kids?\n<camosur> {TOLD}" in content
@@ -1169,7 +1169,7 @@ def test_stored_facts_are_listed_with_their_ids_and_one_can_be_replaced(
 
 def imagined_fact(store, text="repotted the basil"):
     kept = (biography.Proposal("lately", text, "lived"),)
-    store.admit_facts(biography.Admission(kept, (), 0), "2026-11-19", "")
+    store.admit_facts(biography.Admission(kept, (), 0), "2026-11-19")
 
 
 def test_imagined_facts_are_listed_as_not_yet_told_and_telling_one_replaces_it(
@@ -1184,11 +1184,16 @@ def test_imagined_facts_are_listed_as_not_yet_told_and_telling_one_replaces_it(
     run(app)
 
     content = bedrock.calls[0]["messages"][0]["content"][0]["text"]
-    assert "Already told by camosur:\n1. about: lives alone" in content
-    assert "Not yet told by camosur:\n2. lately: repotted the basil" in content
+    assert "Already told here by camosur:\n1. about: lives alone" in content
+    assert "Not yet told here by camosur:\n2. lately: repotted the basil" in content
     assert store.facts()[1:] == [
         biography.Fact(
-            3, "lately", "put the basil in a bigger pot", "2026-11-20", CHANNEL, "said"
+            3,
+            "lately",
+            "put the basil in a bigger pot",
+            "2026-11-20",
+            (CHANNEL,),
+            "said",
         )
     ]
 
@@ -1203,7 +1208,7 @@ def test_telling_an_imagined_fact_word_for_word_is_still_checked(
     run(app)
 
     assert len(bedrock.calls) == 2
-    assert [(f.source, f.channel) for f in store.facts()] == [("said", CHANNEL)]
+    assert [(f.source, f.told) for f in store.facts()] == [("said", (CHANNEL,))]
 
 
 @pytest.mark.parametrize("activity", ["west_marches", "slap", "weather", "seen"])
@@ -1336,8 +1341,10 @@ def test_an_expired_lately_fact_said_again_is_rechecked(
     app, feed, bedrock, store, caplog
 ):
     bedrock.verdict = "DROP"
-    fact = biography.Proposal(biography.LATELY, "painted the shed", biography.SAID)
-    store.admit_facts(biography.Admission((fact,), (), 0), "2026-10-20", CHANNEL)
+    fact = biography.Proposal(
+        biography.LATELY, "painted the shed", biography.SAID, told=(CHANNEL,)
+    )
+    store.admit_facts(biography.Admission((fact,), (), 0), "2026-10-20")
     feed.line(OWN, TOLD, own=True)
     proposing(bedrock, proposal("painted the shed", kind="lately"))
 

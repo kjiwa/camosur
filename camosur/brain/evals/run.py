@@ -329,7 +329,12 @@ def _review_reflection(
             )
         if memory:
             memory = sincerity.sincere_facts(
-                memory, case.facts, conversation, case_module.SELF_NICK, ask
+                memory,
+                case.facts,
+                conversation,
+                case_module.SELF_NICK,
+                ask,
+                here=case.channel,
             )
     return Review("", tuple(replies), revision, memory)
 

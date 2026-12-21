@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from camosur.brain import lines, memory
@@ -23,7 +23,7 @@ class Fact:
     kind: str
     text: str
     said: str  # YYYY-MM-DD
-    channel: str  # "" when LIVED
+    told: tuple[str, ...]  # the channels it was said in, empty when only imagined
     source: str
 
 
@@ -34,6 +34,7 @@ class Proposal:
     source: str
     evidence: str = ""
     replaces: int | None = None
+    told: tuple[str, ...] = ()  # set by `admit`
 
 
 @dataclass(frozen=True)
@@ -68,7 +69,10 @@ def _evidence_reason(p: Proposal, own_lines: Sequence[str]) -> str | None:
     return "hypothetical" if _HYPOTHETICAL.search(p.evidence) else None
 
 
-def admit(facts: Sequence[Fact], kept: Sequence[Proposal], today: str) -> Admission:
+def admit(
+    facts: Sequence[Fact], kept: Sequence[Proposal], today: str, channel: str = ""
+) -> Admission:
+    """What to add and remove for `kept`, proposed from `channel` ("" for a lived one)."""
     about, lately = usable(facts, today)
     stored = [*about, *lately]
     add: list[Proposal] = []
@@ -78,9 +82,10 @@ def admit(facts: Sequence[Fact], kept: Sequence[Proposal], today: str) -> Admiss
         if _same(p, add):
             continue
         replaced = _same(p, stored)
-        if replaced and not _refreshes(p):
+        if replaced and not _refreshes(p, replaced, channel):
             continue
         replaced = replaced or _target(p, stored)
+        p = replace(p, told=_told_after(p, replaced, channel))
         rest = [f for f in stored if f is not replaced]
         if p.kind == ABOUT and _chars(rest, add) + len(p.text) > MAX_CHARS:
             full += 1
@@ -105,15 +110,6 @@ def usable(facts: Sequence[Fact], today: str) -> tuple[list[Fact], list[Fact]]:
     return about, lately
 
 
-def visible(
-    facts: tuple[list[Fact], list[Fact]], channel: str, is_dm: bool
-) -> tuple[list[Fact], list[Fact]]:
-    """What may be mentioned in `channel`: what it said it was up to stays where it said it."""
-    about, lately = facts
-    here = None if is_dm else channel
-    return about, [f for f in lately if f.source == LIVED or f.channel == here]
-
-
 def _age(fact: Fact, today: str) -> int:
     return (date.fromisoformat(today) - date.fromisoformat(fact.said)).days
 
@@ -125,9 +121,17 @@ def _same[T: (Fact, Proposal)](p: Proposal, among: Sequence[T]) -> T | None:
     )
 
 
-def _refreshes(p: Proposal) -> bool:
-    """Saying a stored fact renews it, and telling an imagined one makes it said."""
-    return p.kind == LATELY and p.source == SAID
+def _refreshes(p: Proposal, same: Fact, channel: str) -> bool:
+    """Saying a passing fact again renews it, and saying any fact in a room that has not
+    heard it records that room."""
+    return p.source == SAID and (p.kind == LATELY or channel not in same.told)
+
+
+def _told_after(p: Proposal, replaced: Fact | None, channel: str) -> tuple[str, ...]:
+    if p.source == LIVED:
+        return ()
+    heard = replaced.told if replaced else ()
+    return tuple(dict.fromkeys((*heard, *([channel] if channel else []))))
 
 
 def _target(p: Proposal, stored: Sequence[Fact]) -> Fact | None:

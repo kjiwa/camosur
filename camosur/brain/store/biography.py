@@ -6,7 +6,6 @@ from datetime import UTC, date, datetime, time, timedelta
 from camosur.brain.biography import (
     LATELY,
     LATELY_DAYS,
-    LIVED,
     Admission,
     Fact,
     Proposal,
@@ -22,9 +21,14 @@ def fact_sk(fact_id: int) -> str:
     return f"{BIO_PREFIX}{fact_id:04d}"
 
 
-def _fact(fact_id: int, p: Proposal, today: str, channel: str) -> Fact:
-    where = "" if p.source == LIVED else channel
-    return Fact(fact_id, p.kind, p.text, today, where, p.source)
+def _fact(fact_id: int, p: Proposal, today: str) -> Fact:
+    return Fact(fact_id, p.kind, p.text, today, p.told, p.source)
+
+
+def _told(fields: dict) -> tuple[str, ...]:
+    # A row written before 0.23.1 names one channel, or "" when imagined.
+    old = [fields["channel"]] if fields.get("channel") else []
+    return tuple(fields.get("told", old))
 
 
 def _fields(fact: Fact) -> dict:
@@ -42,17 +46,17 @@ class Biography(Base):
         items = self.db.between(SELF, BIO_PREFIX, f"{BIO_PREFIX}~")
         fields = (strip(item) for item in items)
         return [
-            Fact(f["id"], f["kind"], f["text"], f["said"], f["channel"], f["source"])
+            Fact(f["id"], f["kind"], f["text"], f["said"], _told(f), f["source"])
             for f in fields
         ]
 
-    def admit_facts(self, admission: Admission, today: str, channel: str) -> None:
+    def admit_facts(self, admission: Admission, today: str) -> None:
         with self.db.transaction():
             first = next_id(self.db, BIO_PREFIX)
             for fact_id in admission.remove:
                 self.db.delete(SELF, fact_sk(fact_id))
             for fact_id, p in enumerate(admission.add, first):
-                fact = _fact(fact_id, p, today, channel)
+                fact = _fact(fact_id, p, today)
                 self.db.put(SELF, fact_sk(fact_id), _fields(fact))
 
     def delete_fact(self, fact_id: int) -> bool:

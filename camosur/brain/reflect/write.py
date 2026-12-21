@@ -87,10 +87,10 @@ def admit_facts(
     """
     stored = store.facts()
     kept = _still_wanted(read, stored, proposals)
-    admission = biography.admit(stored, kept, day.isoformat())
+    admission = biography.admit(stored, kept, day.isoformat(), channel)
     for _ in range(admission.full):
         log_drop("fact", "full")
-    store.admit_facts(admission, day.isoformat(), channel)
+    store.admit_facts(admission, day.isoformat())
     return admission, len(proposals) - len(kept)
 
 

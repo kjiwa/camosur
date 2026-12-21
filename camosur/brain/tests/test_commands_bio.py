@@ -1,3 +1,5 @@
+import dataclasses
+
 import pytest
 
 from camosur.brain import biography
@@ -5,8 +7,12 @@ from camosur.brain.testing import ask
 
 
 def admit(store, *proposals, today="2026-11-20"):
-    admission = biography.Admission(tuple(proposals), (), 0)
-    store.admit_facts(admission, today, "efnet##tavern")
+    rooms = ("efnet##tavern",)
+    told = tuple(
+        dataclasses.replace(p, told=rooms) if p.source == "said" else p
+        for p in proposals
+    )
+    store.admit_facts(biography.Admission(told, (), 0), today)
 
 
 @pytest.fixture

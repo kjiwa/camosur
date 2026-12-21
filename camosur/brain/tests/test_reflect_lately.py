@@ -74,15 +74,16 @@ def app(store, persona, db):
 
 def stored(store, text, kind="about"):
     source = "said" if kind == "about" else "lived"
-    kept = (biography.Proposal(kind, text, source),)
-    store.admit_facts(biography.Admission(kept, (), 0), "2026-11-18", "efnet##room")
+    told = ("efnet##room",) if source == "said" else ()
+    kept = (biography.Proposal(kind, text, source, told=told),)
+    store.admit_facts(biography.Admission(kept, (), 0), "2026-11-18")
 
 
 def test_a_night_keeps_an_imagined_fact_as_lived_and_lately(app, model, store, caplog):
     job.reflect(app)
 
     assert store.facts() == [
-        biography.Fact(1, "lately", PAINTED, "2026-11-20", "", "lived")
+        biography.Fact(1, "lately", PAINTED, "2026-11-20", (), "lived")
     ]
     assert "lately kept=1" in logged(caplog)
 

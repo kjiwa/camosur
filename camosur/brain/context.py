@@ -12,7 +12,7 @@ from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from camosur.brain import outbox
-from camosur.brain.biography import LIVED, SAID, Fact
+from camosur.brain.biography import Fact
 from camosur.brain.budget import CHARS_PER_TOKEN
 from camosur.brain.limits import LIMITS, asks_if_bot
 from camosur.brain.lines import HUMAN_KINDS
@@ -39,9 +39,9 @@ BIOGRAPHY_RULE = (
     "your own family, health and money are yours to talk about."
 )
 UNTOLD_RULE = (
-    "Nobody has heard what you have not told yet, unless the conversation shows you "
-    "telling it: if you bring one up, tell it as news to someone who is hearing of it "
-    "for the first time."
+    "Nobody here has heard what you have not told here, unless the conversation shows "
+    "you telling it: if you bring one up, tell it as news to someone who is hearing of "
+    "it for the first time."
 )
 CONVERSE = (
     "In a back-and-forth, keep the conversation going as a friend would: add a small "
@@ -185,6 +185,7 @@ class PromptInputs:
     stopped: bool = False
     biography: tuple[Sequence[Fact], Sequence[Fact]] = ((), ())
     today: str = ""  # YYYY-MM-DD, which the facts' and moments' ages count back from
+    here: str = ""  # the channel key facts are told in; "" in a private message
 
 
 def build(inputs: PromptInputs) -> tuple[str, list[dict]]:
@@ -236,7 +237,7 @@ def _blocks(inputs: PromptInputs, history_events: list[dict]) -> list[str]:
         shown = f"{opening}\n{shown}"
     return [
         f"Conversation in {where}:\n{history}",
-        _biography_block(inputs.biography, inputs.today),
+        _biography_block(inputs.biography, inputs.today, inputs.here),
         _people_notes(inputs.people, inputs.room_note, inputs.today),
         _recent_openers_block(inputs.recent_openers),
         shown,
@@ -379,15 +380,18 @@ def _people_system(people: list[Person]) -> str:
 
 
 def _biography_block(
-    biography: tuple[Sequence[Fact], Sequence[Fact]], today: str
+    biography: tuple[Sequence[Fact], Sequence[Fact]], today: str, here: str
 ) -> str:
     about, lately = biography
-    untold = [f for f in lately if f.source == LIVED]
+    untold = [f for f in (*about, *lately) if here not in f.told]
     lines: list[str] = []
     for heading, facts in (
-        ("What you have told people about yourself:", about),
-        ("Lately, as you told people here:", [f for f in lately if f.source == SAID]),
-        ("Lately, not told to anyone yet:", untold),
+        (
+            "What you have told people here about yourself:",
+            [f for f in about if here in f.told],
+        ),
+        ("Lately, as you told people here:", [f for f in lately if here in f.told]),
+        ("Not told to anyone here yet:", untold),
     ):
         if facts:
             lines += [heading, *(_fact_line(f, today) for f in facts)]

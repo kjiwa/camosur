@@ -11,7 +11,7 @@ def _plural(count: int) -> str:
 
 
 def _line(fact: Fact) -> str:
-    where = split_id(fact.channel)[1] if fact.channel else fact.source
+    where = ", ".join(split_id(c)[1] for c in fact.told) or fact.source
     return f"{fact.id} {fact.kind} {fact.said[5:]} ({where}): {fact.text}"
 
 

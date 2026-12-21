@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 from camosur.brain import guard, llm
-from camosur.brain.biography import SAID, Fact, Proposal
+from camosur.brain.biography import Fact, Proposal
 from camosur.brain.reflect import LOG, log_drop
 from camosur.brain.reflect.model import Followup, Memory, Person, Revised, Revision
 from camosur.brain.reflect.prompts import fact_sincerity_prompt, sincerity_prompt
@@ -41,9 +41,11 @@ def sincere_facts(
     transcript: list[dict],
     self_nick: str,
     ask: Callable[[str, list[dict]], llm.Reply | None],
+    here: str = "",
 ) -> Memory:
-    """Drops each new fact the guard route does not KEEP. Said facts are not rechecked."""
-    stored = {(f.kind, casefold(f.text)) for f in known if f.source == SAID}
+    """Drops each new fact the guard route does not KEEP. Facts already told in `here` are
+    not rechecked."""
+    stored = {(f.kind, casefold(f.text)) for f in known if here in f.told}
     kept: list[Proposal] = []
     for fact in memory.facts:
         if (fact.kind, casefold(fact.text)) in stored:

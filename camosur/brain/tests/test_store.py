@@ -404,15 +404,16 @@ def test_queued_outbox_returns_the_lines_for_one_target(store, clock):
 
 
 def _proposal(kind, text, source, replaces=None):
-    return biography.Proposal(kind, text, source, replaces=replaces)
+    told = ("efnet##room",) if source == "said" else ()
+    return biography.Proposal(kind, text, source, replaces=replaces, told=told)
 
 
 def _admit(store, *add, remove=(), today="2026-11-20"):
     admission = biography.Admission(tuple(add), tuple(remove), 0)
-    store.admit_facts(admission, today, "efnet##room")
+    store.admit_facts(admission, today)
 
 
-def test_admitted_facts_are_numbered_and_a_lived_one_has_no_channel(store, db):
+def test_admitted_facts_are_numbered_and_a_lived_one_was_told_nowhere(store, db):
     assert store.facts() == []
     _admit(
         store,
@@ -420,8 +421,10 @@ def test_admitted_facts_are_numbered_and_a_lived_one_has_no_channel(store, db):
         _proposal("lately", "repotted the basil", "lived"),
     )
     assert store.facts() == [
-        biography.Fact(1, "about", "has a cousin", "2026-11-20", "efnet##room", "said"),
-        biography.Fact(2, "lately", "repotted the basil", "2026-11-20", "", "lived"),
+        biography.Fact(
+            1, "about", "has a cousin", "2026-11-20", ("efnet##room",), "said"
+        ),
+        biography.Fact(2, "lately", "repotted the basil", "2026-11-20", (), "lived"),
     ]
     assert [i["sk"] for i in db.prefixed("SELF", "BIO#")] == ["BIO#0001", "BIO#0002"]
 
@@ -477,6 +480,15 @@ def test_delete_fact_is_conditional(store):
     _admit(store, _proposal("about", "a cook", "said"))
     assert store.delete_fact(1) is True
     assert store.delete_fact(1) is False
+
+
+@pytest.mark.parametrize(
+    ("channel", "told"), [("efnet##room", ("efnet##room",)), ("", ())]
+)
+def test_a_row_naming_one_channel_reads_as_told_there(store, db, channel, told):
+    row = {"id": 1, "kind": "about", "text": "a cook", "said": "2026-11-20"}
+    db.put("SELF", "BIO#0001", {**row, "channel": channel, "source": "said"})
+    assert [f.told for f in store.facts()] == [told]
 
 
 def test_clear_facts_deletes_every_fact_and_nothing_else(store, db):

@@ -1,3 +1,5 @@
+import dataclasses
+
 import pytest
 
 from camosur.brain import biography
@@ -6,6 +8,7 @@ from camosur.brain.biography import ABOUT, LATELY, LIVED, SAID, Fact, Proposal
 TODAY = "2026-11-20"
 OWN = ["my cousin keeps bees out back", "Spent all SATURDAY repotting basil"]
 NICKS = {"ada", "grace[m]"}
+ROOM, OTHER = "efnet##room", "efnet##other"
 
 
 def said(text="has a cousin", evidence="my cousin keeps bees out back"):
@@ -13,11 +16,11 @@ def said(text="has a cousin", evidence="my cousin keeps bees out back"):
 
 
 def about(id_, text):
-    return Fact(id_, ABOUT, text, "2026-11-01", "efnet##room", SAID)
+    return Fact(id_, ABOUT, text, "2026-11-01", (ROOM,), SAID)
 
 
 def lately(id_, day, text=None):
-    return Fact(id_, LATELY, text or f"thing {id_}", day, "", LIVED)
+    return Fact(id_, LATELY, text or f"thing {id_}", day, (), LIVED)
 
 
 def screen(proposal):
@@ -73,8 +76,12 @@ def test_an_unknown_kind_or_source_is_dropped(proposal):
     assert screen(proposal) == "kind"
 
 
-def admit(facts, *kept):
-    return biography.admit(facts, kept, TODAY)
+def admit(facts, *kept, channel=""):
+    return biography.admit(facts, kept, TODAY, channel)
+
+
+def told(proposal, *channels):
+    return dataclasses.replace(proposal, told=channels or (ROOM,))
 
 
 def test_an_about_fact_under_the_cap_is_added():
@@ -144,7 +151,7 @@ def test_replaces_removes_exactly_that_id():
     stored = [about(3, "has a nephew"), about(4, "no siblings"), about(5, "a cook")]
     fix = Proposal(ABOUT, "has a sister", SAID, OWN[0], replaces=4)
 
-    assert admit(stored, fix) == biography.Admission((fix,), (4,), 0)
+    assert admit(stored, fix) == biography.Admission((told(fix),), (4,), 0)
 
 
 def test_replaces_of_an_unknown_id_is_a_plain_addition():
@@ -157,7 +164,7 @@ def test_a_replaced_facts_characters_are_freed_before_the_cap():
     stored = [about(1, "x" * 1990), about(2, "y" * 10)]
     fix = Proposal(ABOUT, "z" * 10, SAID, OWN[0], replaces=2)
 
-    assert admit(stored, fix) == biography.Admission((fix,), (2,), 0)
+    assert admit(stored, fix) == biography.Admission((told(fix),), (2,), 0)
 
 
 def test_a_refused_proposal_does_not_remove_its_target():
@@ -171,7 +178,7 @@ def test_a_text_already_stored_for_the_kind_is_not_added_and_removes_nothing():
     stored = [about(1, "has a cousin"), about(2, "a cook")]
     again = Proposal(ABOUT, "Has A Cousin", SAID, OWN[0], replaces=2)
 
-    assert admit(stored, again) == biography.Admission((), (), 0)
+    assert admit(stored, again, channel=ROOM) == biography.Admission((), (), 0)
 
 
 def test_the_same_text_twice_in_a_batch_is_added_once():
@@ -192,27 +199,32 @@ def test_usable_splits_by_kind_and_leaves_out_a_lately_older_than_14_days():
     assert biography.usable([core, edge, stale], TODAY) == ([core], [edge])
 
 
-def said_lately(id_, day, text=None, channel="efnet##room"):
-    return Fact(id_, LATELY, text or f"thing {id_}", day, channel, SAID)
+def said_lately(id_, day, text=None):
+    return Fact(id_, LATELY, text or f"thing {id_}", day, (ROOM,), SAID)
 
 
-@pytest.mark.parametrize(
-    ("channel", "is_dm", "shown"),
-    [
-        ("efnet##room", False, True),
-        ("efnet##other", False, False),
-        ("libera##room", False, False),
-        ("", True, False),
-    ],
-)
-def test_a_said_lately_fact_is_shown_only_where_it_was_said(channel, is_dm, shown):
-    core = about(1, "has a cousin")
-    told = said_lately(2, TODAY)
-    lived = lately(3, TODAY)
+@pytest.mark.parametrize("kind", [ABOUT, LATELY])
+def test_saying_a_fact_in_another_room_keeps_both_rooms(kind):
+    stored = Fact(4, kind, "painted the shed", "2026-11-10", (ROOM,), SAID)
+    again = Proposal(kind, "Painted the shed", SAID, OWN[0])
 
-    visible = biography.visible(([core], [told, lived]), channel, is_dm)
+    assert admit([stored], again, channel=OTHER) == biography.Admission(
+        (told(again, ROOM, OTHER),), (4,), 0
+    )
 
-    assert visible == ([core], [told, lived] if shown else [lived])
+
+def test_an_about_fact_said_again_where_it_was_told_is_left_alone():
+    stored = about(4, "has a cousin")
+
+    assert admit([stored], said(), channel=ROOM) == biography.Admission((), (), 0)
+
+
+def test_a_correction_keeps_the_rooms_the_fact_was_told_in():
+    fix = Proposal(ABOUT, "has two cousins", SAID, OWN[0], replaces=4)
+
+    assert admit([about(4, "has a cousin")], fix, channel=OTHER).add == (
+        told(fix, ROOM, OTHER),
+    )
 
 
 @pytest.mark.parametrize(
@@ -268,7 +280,7 @@ def test_saying_a_stored_lately_fact_again_refreshes_it():
     stored = said_lately(4, "2026-11-10", "painted the shed")
     again = Proposal(LATELY, "Painted the shed", SAID, OWN[0])
 
-    assert admit([stored], again) == biography.Admission((again,), (4,), 0)
+    assert admit([stored], again) == biography.Admission((told(again),), (4,), 0)
 
 
 @pytest.mark.parametrize(
@@ -288,7 +300,7 @@ def test_a_refresh_at_the_cap_displaces_nothing_else():
     stored = [said_lately(i, f"2026-11-1{i}") for i in range(1, 6)]
     again = Proposal(LATELY, "thing 3", SAID, OWN[0])
 
-    assert admit(stored, again) == biography.Admission((again,), (3,), 0)
+    assert admit(stored, again) == biography.Admission((told(again),), (3,), 0)
 
 
 @pytest.mark.parametrize(
@@ -308,5 +320,7 @@ def test_a_hypothetical_line_is_no_evidence(line):
 
 def test_telling_an_imagined_fact_makes_it_said():
     stored = [lately(1, TODAY, text="repainted the shed door")]
-    told = Proposal(LATELY, "repainted the shed door", SAID, OWN[0])
-    assert admit(stored, told) == biography.Admission((told,), (1,), 0)
+    spoken = Proposal(LATELY, "repainted the shed door", SAID, OWN[0])
+    assert admit(stored, spoken, channel=ROOM) == biography.Admission(
+        (told(spoken),), (1,), 0
+    )
