@@ -26,7 +26,7 @@ def _fact(fact_id: int, p: Proposal, today: str) -> Fact:
 
 
 def _told(fields: dict) -> tuple[str, ...]:
-    # A row written before 0.23.1 names one channel, or "" when imagined.
+    # A row may name one "channel", "" when imagined, in place of "told".
     old = [fields["channel"]] if fields.get("channel") else []
     return tuple(fields.get("told", old))
 
