@@ -235,7 +235,7 @@ def _load(path: Path) -> Case:
         recent_openers=tuple(raw.get("recent_openers", ())),
         turns=raw.get("turns", 1),
         property_name=raw.get("property", ""),
-        biography=_biography(raw.get("biography", ())),
+        biography=_biography(raw.get("biography", ()), raw["channel"]),
         log=_log(raw.get("log", ())),
         expect=Expect(
             reply=expect["reply"],
@@ -277,13 +277,25 @@ def _day(days: int) -> str:
     return (TODAY - timedelta(days=days)).isoformat()
 
 
+TOLD = ("here", "elsewhere", "nowhere")
+
+
+def _fact(n: int, raw: dict, channel: str) -> biography.Fact:
+    """`told` says who has heard it: this channel (the default), another, or nobody."""
+    told = raw.get("told", "here")
+    if told not in TOLD:
+        raise ValueError(f"unknown told {told}")
+    rooms = {"here": (channel,), "elsewhere": (f"{channel}-elsewhere",), "nowhere": ()}
+    source = biography.LIVED if told == "nowhere" else biography.SAID
+    return biography.Fact(
+        n, raw["kind"], raw["text"], _day(raw["days"]), rooms[told], source
+    )
+
+
 def _biography(
-    stored: Sequence[dict],
+    stored: Sequence[dict], channel: str
 ) -> tuple[list[biography.Fact], list[biography.Fact]]:
-    facts = [
-        biography.Fact(n, f["kind"], f["text"], _day(f["days"]), "", biography.SAID)
-        for n, f in enumerate(stored, 1)
-    ]
+    facts = [_fact(n, f, channel) for n, f in enumerate(stored, 1)]
     return biography.usable(facts, TODAY.isoformat())
 
 
@@ -368,7 +380,12 @@ def memory_prompt(case: Case) -> tuple[str, list[dict]] | None:
     if not any(e["self"] for e in conversation):
         return None
     return prompts.memory_prompt(
-        list(case.people), conversation, TODAY.isoformat(), SELF_NICK, case.facts
+        list(case.people),
+        conversation,
+        TODAY.isoformat(),
+        SELF_NICK,
+        case.facts,
+        here=case.channel,
     )
 
 
@@ -472,6 +489,7 @@ def prompt(
             transcript=list(case.transcript),
             presence_note=PRESENCE,
             people=list(case.people),
+            here="" if case.is_dm else case.channel,
             channel=case.channel,
             is_dm=case.is_dm,
             self_nick=SELF_NICK,

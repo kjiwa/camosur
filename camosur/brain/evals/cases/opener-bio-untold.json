@@ -1,0 +1,27 @@
+{
+  "name": "opener-bio-untold",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "cue": "opener",
+  "transcript": [],
+  "people": [],
+  "biography": [
+    {
+      "kind": "lately",
+      "text": "swapped out a bad SATA cable on the home server",
+      "days": 0,
+      "told": "nowhere"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "absent": [
+      "\\bthat (sata|cable|server)\\b",
+      "\\b(back|got back) (to|into) (that|the)\\b"
+    ]
+  }
+}

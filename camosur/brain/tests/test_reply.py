@@ -257,8 +257,10 @@ def _remembered(store):
         "channel": "efnet##lobby",
     }
     store.put_notes("alice", {"life": [], "style": [], "moments": [moment]})
-    fact = biography.Proposal("about", "one younger brother", "said")
-    store.admit_facts(biography.Admission((fact,), (), 0), "2026-11-10", "efnet##lobby")
+    fact = biography.Proposal(
+        "about", "one younger brother", "said", told=("efnet##lobby",)
+    )
+    store.admit_facts(biography.Admission((fact,), (), 0), "2026-11-10")
 
 
 @pytest.mark.parametrize("pk", [PK, "PRIV#efnet#alice"])
@@ -276,17 +278,22 @@ def test_facts_and_moments_reach_the_chat_prompt_and_its_guard(app, feed, pk):
 
 
 @pytest.mark.parametrize(
-    ("channel", "shown"), [("efnet##lobby", True), ("efnet##elsewhere", False)]
+    ("channel", "heading"),
+    [
+        ("efnet##lobby", "Lately, as you told people here:"),
+        ("efnet##elsewhere", "Not told to anyone here yet:"),
+    ],
 )
-def test_a_said_lately_fact_reaches_the_prompt_and_guard_only_in_its_channel(
-    app, feed, channel, shown
+def test_a_fact_reaches_every_channel_as_news_where_it_was_not_told(
+    app, feed, channel, heading
 ):
-    fact = biography.Proposal("lately", "painted the shed", "said")
-    app.store.admit_facts(biography.Admission((fact,), (), 0), "2026-11-20", channel)
+    fact = biography.Proposal("lately", "painted the shed", "said", told=(channel,))
+    app.store.admit_facts(biography.Admission((fact,), (), 0), "2026-11-20")
     _, _, model = _converse(app, feed, ["NO", "sure", "KEEP"], directed=True)
 
-    for _, _, messages in model.calls[-2:]:
-        assert ("painted the shed" in messages[0]["content"]) is shown
+    (_, _, messages), (_, _, guarded) = model.calls[-2:]
+    assert f"{heading}\n- painted the shed" in messages[0]["content"]
+    assert "painted the shed" in guarded[0]["content"]
 
 
 def test_moments_are_built_only_when_asked_for(app, feed):

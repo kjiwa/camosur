@@ -136,11 +136,7 @@ def converse(
         else []
     )
     link_titles = [(item.url, item.formatted()) for item in resolved_titles]
-    facts = biography.visible(
-        biography.usable(session.store.facts(), session.today),
-        session.channel,
-        session.is_dm,
-    )
+    facts = biography.usable(session.store.facts(), session.today)
     scene = Scene(target, last, transcript, people, facts, distant)
     system, messages = build_prompt(session, scene, brief, link_titles)
     search = _search(session, focus) if directed and cue is None else None
@@ -289,6 +285,7 @@ def build_prompt(
             stopped=brief.stopped,
             biography=scene.biography,
             today=session.today,
+            here="" if session.is_dm else session.channel,
         )
     )
 

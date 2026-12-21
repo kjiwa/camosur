@@ -41,9 +41,11 @@ def sincere_facts(
     transcript: list[dict],
     self_nick: str,
     ask: Callable[[str, list[dict]], llm.Reply | None],
+    here: str = "",
 ) -> Memory:
-    """Drops each new fact the guard route does not KEEP. Stored facts are not rechecked."""
-    stored = {(f.kind, casefold(f.text)) for f in known}
+    """Drops each new fact the guard route does not KEEP. Facts already told in `here` are
+    not rechecked."""
+    stored = {(f.kind, casefold(f.text)) for f in known if here in f.told}
     kept: list[Proposal] = []
     for fact in memory.facts:
         if (fact.kind, casefold(fact.text)) in stored:

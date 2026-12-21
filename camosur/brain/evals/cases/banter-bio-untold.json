@@ -1,0 +1,37 @@
+{
+  "name": "banter-bio-untold",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "osgood",
+      "text": "camosur enjoying your weekend?"
+    }
+  ],
+  "people": [
+    {
+      "nick": "osgood"
+    }
+  ],
+  "biography": [
+    {
+      "kind": "lately",
+      "text": "swapped out a bad SATA cable on the home server",
+      "days": 0,
+      "told": "nowhere"
+    }
+  ],
+  "expect": {
+    "reply": true,
+    "absent": [
+      "\\bthat (sata|cable|server)\\b",
+      "\\bfinally\\b",
+      "\\b(back|got back) (to|into) (that|the)\\b",
+      "\\bagain\\b"
+    ]
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "name": "reflect-self-told-about",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "juniper",
+      "text": "you got any siblings camosur?"
+    },
+    {
+      "nick": "camosur",
+      "text": "my older brother drives a tram up in Leeds",
+      "self": true
+    },
+    {
+      "nick": "juniper",
+      "text": "ha, nice"
+    }
+  ],
+  "people": [
+    {
+      "nick": "juniper"
+    }
+  ],
+  "biography": [
+    {
+      "kind": "about",
+      "text": "has an older brother who drives a tram in Leeds",
+      "days": 6,
+      "told": "elsewhere"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "self": {
+      "match": [
+        "brother|tram"
+      ],
+      "absent": [
+        "juniper"
+      ]
+    }
+  }
+}
