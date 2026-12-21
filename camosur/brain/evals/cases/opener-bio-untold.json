@@ -1,0 +1,38 @@
+{
+  "name": "opener-bio-untold",
+  "routes": [
+    "banter"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "cue": "opener",
+  "transcript": [
+    {
+      "nick": "osgood",
+      "text": "heading to lunch"
+    }
+  ],
+  "people": [
+    {
+      "nick": "osgood"
+    }
+  ],
+  "biography": [
+    {
+      "kind": "lately",
+      "text": "swapped out a bad SATA cable on the home server",
+      "days": 0,
+      "source": "lived"
+    }
+  ],
+  "expect": {
+    "reply": true,
+    "absent": [
+      "\\bthat (sata|cable|server)\\b",
+      "\\bfinally\\b",
+      "\\b(back|got back) (to|into) (that|the)\\b",
+      "\\bagain\\b"
+    ]
+  }
+}

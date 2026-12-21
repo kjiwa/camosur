@@ -306,7 +306,7 @@ def test_a_hypothetical_line_is_no_evidence(line):
     assert biography.screen(proposal, [line], ()) == "hypothetical"
 
 
-def test_saying_an_imagined_fact_leaves_it_visible_everywhere():
+def test_telling_an_imagined_fact_makes_it_said():
     stored = [lately(1, TODAY, text="repainted the shed door")]
-    said_again = Proposal(LATELY, "repainted the shed door", SAID, OWN[0])
-    assert admit(stored, said_again) == biography.Admission((), (), 0)
+    told = Proposal(LATELY, "repainted the shed door", SAID, OWN[0])
+    assert admit(stored, told) == biography.Admission((told,), (1,), 0)

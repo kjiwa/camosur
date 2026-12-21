@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.23.1
+
+- Fixed: camosur no longer brings up something nobody has heard as though they knew it. What it imagined happened lately is marked as not told to anyone, and once it tells it, reflection keeps it as said in that channel.
+
 ## 0.23.0
 
 - Added: the `google` extra, and `azure:DEPLOYMENT` models for Azure OpenAI. The README lists the providers, including OpenAI-compatible endpoints through `openai-chat:` and `OPENAI_BASE_URL`.

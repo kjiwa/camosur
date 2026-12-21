@@ -594,6 +594,7 @@ def test_reflection_cases_cover_the_rules():
         "reflect-probable-link",
         "reflect-logistics-followup",
         "reflect-self-fact",
+        "reflect-self-told-lived",
         "reflect-self-joke",
         "reflect-self-ai-nature",
         "reflect-self-game-line",
@@ -779,6 +780,19 @@ def test_sample_case_fields_load_and_render_in_report(persona, tmp_path):
     assert "note: too curt" in text
     assert "want: answer and ask back" in text
     assert "was: yeah, hobby stuff." in text
+
+
+@pytest.mark.parametrize(
+    ("given", "loaded"), [({}, "said"), ({"source": "lived"}, "lived")]
+)
+def test_a_biography_entry_is_said_unless_the_case_says_it_was_lived(
+    tmp_path, given, loaded
+):
+    raw = json.loads((cases.CASES_DIR / "banter-bio-lately.json").read_text())
+    raw["biography"] = [{"kind": "lately", "text": "fixed a tap", "days": 1, **given}]
+    (tmp_path / "one.json").write_text(json.dumps(raw))
+    (case,) = cases.load_all([tmp_path])
+    assert [f.source for f in case.facts] == [loaded]
 
 
 def test_cases_load_from_every_named_directory(tmp_path):

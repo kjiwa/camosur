@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 
 from camosur.brain import context, guard, identity, memory
-from camosur.brain.biography import Fact, Proposal
+from camosur.brain.biography import LIVED, SAID, Fact, Proposal
 from camosur.brain.reflect.model import Person
 
 MAX_EVENTS = 1500
@@ -41,7 +41,7 @@ You keep two memories for {nick}, a regular in an IRC channel: what {nick} has t
 
 Either list may be empty.
 
-self: what {nick} sincerely said, in its own lines, about its own life. evidence is one of {nick}'s lines, quoted verbatim. kind is about for what stays true (family, work, home, past, tastes) and lately for what is true these days and will pass. One line under 120 characters, naming nobody in the channel. These are not facts and are never listed: a joke; a tall tale, or anything too unlikely to be meant ("my grandmother invented thunder"); a hypothetical, a wish or any "if" line ("if i won the raffle i'd buy a boat" says nothing true about {nick}'s life); agreement for politeness. Nothing about being an AI, a bot or a program, its memory or how it is built. Never a claim about someone else. Do not repeat a fact listed as already told; when a line corrects one, add "replaces" with its number, and otherwise leave replaces out.
+self: what {nick} sincerely said, in its own lines, about its own life. evidence is one of {nick}'s lines, quoted verbatim. kind is about for what stays true (family, work, home, past, tastes) and lately for what is true these days and will pass. One line under 120 characters, naming nobody in the channel. These are not facts and are never listed: a joke; a tall tale, or anything too unlikely to be meant ("my grandmother invented thunder"); a hypothetical, a wish or any "if" line ("if i won the raffle i'd buy a boat" says nothing true about {nick}'s life); agreement for politeness. Nothing about being an AI, a bot or a program, its memory or how it is built. Never a claim about someone else. Do not repeat a fact listed as already told; when a line corrects one, add "replaces" with its number, and otherwise leave replaces out. When {nick} tells one listed as not yet told, do list it, as lately, with "replaces" set to its number.
 
 moments: only for the people listed under People. Something {nick} and that person shared that either might bring up later: a running joke, a bit, an argument. A bit that one of them put forward and the two argued back and forth is worth a moment, however silly it is. One line under 120 characters, in the third person without naming anyone, opening with what the person did in the past tense and never stating the bit as true, starting with a verb such as insisted, argued or claimed and describing only what is in the conversation, with evidence quoting that person's own line(s) verbatim. Never health, family, money or work. Moments are only added: when the conversation returns to one numbered under the person, give {"nick": "...", "again": its number}, and leave the others out."""
 
@@ -137,7 +137,7 @@ def memory_prompt(
     listed = "\n".join(_moment_lines(p) for p in certain) or "none"
     sections = [
         f"Today is {today}.",
-        *([_fact_lines(facts, self_nick)] if facts else []),
+        *_fact_lines(facts, self_nick),
         "People:\n" + listed,
         "Conversation:\n"
         + context.render_transcript(conversation, self_nick, max_events),
@@ -148,9 +148,14 @@ def memory_prompt(
     ]
 
 
-def _fact_lines(facts: Sequence[Fact], self_nick: str) -> str:
-    lines = [f"{f.id}. {f.kind}: {f.text}" for f in facts]
-    return "\n".join([f"Already told by {self_nick}:", *lines])
+def _fact_lines(facts: Sequence[Fact], self_nick: str) -> list[str]:
+    """A section for the facts already told and one for those not yet told."""
+    sections = []
+    for heading, source in (("Already told", SAID), ("Not yet told", LIVED)):
+        lines = [f"{f.id}. {f.kind}: {f.text}" for f in facts if f.source == source]
+        if lines:
+            sections.append("\n".join([f"{heading} by {self_nick}:", *lines]))
+    return sections
 
 
 def _moment_lines(person: Person) -> str:

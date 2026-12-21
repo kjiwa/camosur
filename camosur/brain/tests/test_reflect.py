@@ -1167,6 +1167,59 @@ def test_stored_facts_are_listed_with_their_ids_and_one_can_be_replaced(
     assert "bio kept=1 dropped=0 replaced=1 full=0" in logged(caplog)
 
 
+def imagined_fact(store, text="repotted the basil"):
+    kept = (biography.Proposal("lately", text, "lived"),)
+    store.admit_facts(biography.Admission(kept, (), 0), "2026-11-19", "")
+
+
+def test_imagined_facts_are_listed_as_not_yet_told_and_telling_one_replaces_it(
+    app, feed, bedrock, store
+):
+    stored_fact(store, "lives alone")
+    imagined_fact(store)
+    feed.line(OWN, TOLD, own=True)
+    told = proposal("put the basil in a bigger pot", kind="lately", replaces=2)
+    proposing(bedrock, told)
+
+    run(app)
+
+    content = bedrock.calls[0]["messages"][0]["content"][0]["text"]
+    assert "Already told by camosur:\n1. about: lives alone" in content
+    assert "Not yet told by camosur:\n2. lately: repotted the basil" in content
+    assert store.facts()[1:] == [
+        biography.Fact(
+            3, "lately", "put the basil in a bigger pot", "2026-11-20", CHANNEL, "said"
+        )
+    ]
+
+
+def test_telling_an_imagined_fact_word_for_word_is_still_checked(
+    app, feed, bedrock, store
+):
+    imagined_fact(store, "has a cousin")
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock, proposal(kind="lately"))
+
+    run(app)
+
+    assert len(bedrock.calls) == 2
+    assert [(f.source, f.channel) for f in store.facts()] == [("said", CHANNEL)]
+
+
+def test_what_it_told_another_channel_is_not_listed_as_told_here(
+    app, feed, bedrock, store
+):
+    kept = (biography.Proposal("lately", "fixed a bike tyre", "said", TOLD),)
+    store.admit_facts(biography.Admission(kept, (), 0), "2026-11-19", "efnet##other")
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock)
+
+    run(app)
+
+    content = bedrock.calls[0]["messages"][0]["content"][0]["text"]
+    assert "fixed a bike tyre" not in content
+
+
 @pytest.mark.parametrize("activity", ["west_marches", "slap", "weather", "seen"])
 def test_an_activity_line_never_becomes_a_fact(app, feed, bedrock, store, activity):
     feed.line(ALICE, "hello there", ago=300)

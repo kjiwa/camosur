@@ -78,7 +78,7 @@ def admit(facts: Sequence[Fact], kept: Sequence[Proposal], today: str) -> Admiss
         if _same(p, add):
             continue
         replaced = _same(p, stored)
-        if replaced and not _refreshes(p, replaced):
+        if replaced and not _refreshes(p):
             continue
         replaced = replaced or _target(p, stored)
         rest = [f for f in stored if f is not replaced]
@@ -125,9 +125,9 @@ def _same[T: (Fact, Proposal)](p: Proposal, among: Sequence[T]) -> T | None:
     )
 
 
-def _refreshes(p: Proposal, same: Fact) -> bool:
-    """Saying again what it said before renews it; an imagined fact stays as it is."""
-    return p.kind == LATELY and p.source == SAID and same.source == SAID
+def _refreshes(p: Proposal) -> bool:
+    """Saying a stored fact renews it, and telling an imagined one makes it said."""
+    return p.kind == LATELY and p.source == SAID
 
 
 def _target(p: Proposal, stored: Sequence[Fact]) -> Fact | None:

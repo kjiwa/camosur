@@ -308,7 +308,9 @@ def recall(night: Night) -> Memory | None:
 
 
 def _told(night: Night) -> list[biography.Fact]:
-    about, lately = biography.usable(night.facts, night.today.isoformat())
+    """The facts this channel's memory call sees: its own and those not yet told."""
+    facts = biography.usable(night.facts, night.today.isoformat())
+    about, lately = biography.visible(facts, night.channel, False)
     return [*about, *lately]
 
 

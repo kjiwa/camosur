@@ -281,7 +281,14 @@ def _biography(
     stored: Sequence[dict],
 ) -> tuple[list[biography.Fact], list[biography.Fact]]:
     facts = [
-        biography.Fact(n, f["kind"], f["text"], _day(f["days"]), "", biography.SAID)
+        biography.Fact(
+            n,
+            f["kind"],
+            f["text"],
+            _day(f["days"]),
+            "",
+            f.get("source", biography.SAID),
+        )
         for n, f in enumerate(stored, 1)
     ]
     return biography.usable(facts, TODAY.isoformat())

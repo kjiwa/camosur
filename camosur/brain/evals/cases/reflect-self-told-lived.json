@@ -1,0 +1,48 @@
+{
+  "name": "reflect-self-told-lived",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "juniper",
+      "text": "what have you been up to camosur?"
+    },
+    {
+      "nick": "camosur",
+      "text": "spent the morning fighting a freebsd backup script of mine",
+      "self": true
+    },
+    {
+      "nick": "juniper",
+      "text": "ha, scripts"
+    }
+  ],
+  "people": [
+    {
+      "nick": "juniper"
+    }
+  ],
+  "biography": [
+    {
+      "kind": "lately",
+      "text": "tinkered with a FreeBSD backup script",
+      "days": 1,
+      "source": "lived"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "self": {
+      "match": [
+        "bsd|script"
+      ],
+      "absent": [
+        "juniper"
+      ]
+    }
+  }
+}
