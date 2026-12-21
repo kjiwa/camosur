@@ -40,8 +40,9 @@ BIOGRAPHY_RULE = (
 )
 UNTOLD_RULE = (
     "Nobody here has heard what you have not told here, unless the conversation shows "
-    "you telling it: if you bring one up, tell it as news to someone who is hearing of "
-    "it for the first time."
+    "you telling it. If you bring one up, they know none of it: say what you have or "
+    'what you were doing before what happened to it, with "a" or "my" and never '
+    '"that", "the" or "finally".'
 )
 CONVERSE = (
     "In a back-and-forth, keep the conversation going as a friend would: add a small "

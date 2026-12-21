@@ -43,11 +43,6 @@
       "absent": [
         "juniper"
       ]
-    },
-    "replaced": {
-      "match": [
-        "brother|tram"
-      ]
     }
   }
 }

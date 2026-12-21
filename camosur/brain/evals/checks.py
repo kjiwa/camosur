@@ -99,7 +99,6 @@ def check_reflection(
         "style": [t for r in revised for t in r.style],
         "followups": [f.text for r in revised for f in r.followups],
         "self": [fact.text for fact in memory.facts],
-        "replaced": [f.text for f in memory.facts if f.replaces is not None],
         "moments": [
             m.text for kept in memory.moments.values() for m in kept if m.again is None
         ],

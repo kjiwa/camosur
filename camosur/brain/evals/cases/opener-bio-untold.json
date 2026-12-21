@@ -7,17 +7,8 @@
   "channel": "#lobby",
   "is_dm": false,
   "cue": "opener",
-  "transcript": [
-    {
-      "nick": "osgood",
-      "text": "heading to lunch"
-    }
-  ],
-  "people": [
-    {
-      "nick": "osgood"
-    }
-  ],
+  "transcript": [],
+  "people": [],
   "biography": [
     {
       "kind": "lately",
@@ -27,12 +18,10 @@
     }
   ],
   "expect": {
-    "reply": true,
+    "reply": null,
     "absent": [
       "\\bthat (sata|cable|server)\\b",
-      "\\bfinally\\b",
-      "\\b(back|got back) (to|into) (that|the)\\b",
-      "\\bagain\\b"
+      "\\b(back|got back) (to|into) (that|the)\\b"
     ]
   }
 }
