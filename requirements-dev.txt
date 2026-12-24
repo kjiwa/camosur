@@ -1,7 +1,7 @@
 # Dev/test-only dependencies. Not shipped.
 pytest==9.2.0
 mypy==2.4.1
-boto3==1.44.23
+boto3==1.45.5
 moto[s3,ssm]==5.2.7
 margrave==0.3.0
 pydantic-ai-slim[bedrock,anthropic,openai,google]==2.81.0
