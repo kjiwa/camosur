@@ -34,11 +34,11 @@ seen = "camosur.brain.seen.activity:SEEN"
 weather = "camosur.brain.weather.activity:WEATHER"
 
 [project.optional-dependencies]
-bedrock = ["pydantic-ai-slim[bedrock]==2.81.0"]
-anthropic = ["pydantic-ai-slim[anthropic]==2.81.0"]
-openai = ["pydantic-ai-slim[openai]==2.81.0"]
-google = ["pydantic-ai-slim[google]==2.81.0"]
-all = ["pydantic-ai-slim[bedrock,anthropic,openai,google]==2.81.0"]
+bedrock = ["pydantic-ai-slim[bedrock]==2.83.0"]
+anthropic = ["pydantic-ai-slim[anthropic]==2.83.0"]
+openai = ["pydantic-ai-slim[openai]==2.83.0"]
+google = ["pydantic-ai-slim[google]==2.83.0"]
+all = ["pydantic-ai-slim[bedrock,anthropic,openai,google]==2.83.0"]
 
 [tool.setuptools.packages.find]
 include = ["camosur*"]
