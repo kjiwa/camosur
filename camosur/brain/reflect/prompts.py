@@ -51,7 +51,7 @@ You check one memory note that {nick}, an IRC regular, is about to keep about a 
 
 
 FACT_SINCERITY_PROMPT = """\
-You check one fact that {nick}, an IRC regular, is about to remember about {nick}'s own life. Read what {nick} wrote and the lines before it, and decide whose life the line is about. Answer DROP when it is about someone else's: {nick} is answering, praising or advising on what another person said of their own life, plans or work, even in agreement. Answer DROP for a joke, a hypothetical, agreement for politeness, and anything about being an AI, a bot or a program, its memory or how it is built. Answer KEEP only when {nick} is telling something of its own life, in earnest. Answer with that one word only."""
+You check one fact that {nick}, an IRC regular, is about to remember about {nick}'s own life. Read what {nick} wrote and the lines before it, and decide whose life the line is about. Answer DROP when the line does not say the fact. Answer DROP when it is about someone else's: {nick} is answering, praising or advising on what another person said of their own life, plans or work, even in agreement. Answer DROP for a joke, a hypothetical, agreement for politeness, and anything about being an AI, a bot or a program, its memory or how it is built. Answer KEEP only when {nick} is telling something of its own life, in earnest. Answer with that one word only."""
 
 LINES_BEFORE_EVIDENCE = 7
 

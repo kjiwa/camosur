@@ -131,9 +131,9 @@ def _proposal(item, by_id: dict[int, biography.Fact]) -> biography.Proposal | No
         return None
     evidence, replaces = item.get("evidence"), item.get("replaces")
     evidence = evidence if isinstance(evidence, str) else ""
-    if "again" in item:
-        again = item["again"]
-        told = by_id.get(again) if type(again) is int else None
+    again = item.get("again")
+    if type(again) is int:
+        told = by_id.get(again)
         return told and biography.Proposal(
             told.kind, told.text, biography.SAID, evidence, told.id
         )

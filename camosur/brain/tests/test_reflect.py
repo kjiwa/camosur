@@ -1365,15 +1365,32 @@ def test_the_fact_check_shows_the_lines_around_the_evidence(app, feed, bedrock):
     assert "filler line number 11" not in content
 
 
-def test_a_fact_already_stored_is_not_rechecked(app, feed, bedrock, store):
-    stored_fact(store)
+def test_a_passing_fact_said_again_is_renewed_only_when_its_line_says_it(
+    app, feed, bedrock, store
+):
+    bedrock.verdict = "DROP"
+    fact = biography.Proposal(
+        biography.LATELY, "painted the shed", biography.SAID, told=(CHANNEL,)
+    )
+    store.admit_facts(biography.Admission((fact,), (), 0), "2026-11-15")
     feed.line(OWN, TOLD, own=True)
-    proposing(bedrock, proposal())
+    proposing(bedrock, {"again": 1, "evidence": TOLD})
 
     run(app)
 
-    assert guard_calls(bedrock) == []
-    assert len(store.facts()) == 1
+    assert len(guard_calls(bedrock)) == 1
+    assert [(f.id, f.said) for f in store.facts()] == [(1, "2026-11-15")]
+
+
+def test_a_new_fact_with_a_stray_again_key_is_still_a_new_fact(
+    app, feed, bedrock, store
+):
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock, proposal(again=None))
+
+    run(app)
+
+    assert [f.text for f in store.facts()] == ["has a cousin"]
 
 
 def test_an_expired_lately_fact_said_again_is_rechecked(

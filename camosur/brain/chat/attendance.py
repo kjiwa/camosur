@@ -6,7 +6,6 @@ from camosur.brain import LOG, outbox
 from camosur.brain.app import App
 from camosur.brain.chat import presence
 from camosur.brain.chat.audience import audience_of
-from camosur.brain.chat.marks import live_hush, named_since
 from camosur.brain.chat.presence import PresenceState
 from camosur.brain.chat.store import chat_store
 from camosur.brain.lines import (
@@ -72,12 +71,6 @@ def landed(session: Session) -> bool:
         and audience_of(session, e).kind == SELF
         for e in recent
     )
-
-
-def hushed(session: Session) -> bool:
-    """True when camosur backed off in this session and no line has named it since."""
-    mark = live_hush(session)
-    return mark is not None and not named_since(session, mark["sk"])
 
 
 def can_summon(session: Session) -> bool:

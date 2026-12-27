@@ -303,14 +303,7 @@ def recall(night: Night) -> Memory | None:
     if memory is None:
         LOG.info("reflect pk=%s memory parse=error", night.pk)
         return None
-    return sincere_facts(
-        memory,
-        _told(night),
-        night.conversation,
-        night.nick,
-        guard_ask(night),
-        here=night.channel,
-    )
+    return sincere_facts(memory, night.conversation, night.nick, guard_ask(night))
 
 
 def _told(night: Night) -> list[biography.Fact]:

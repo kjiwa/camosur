@@ -7,14 +7,13 @@ from camosur.brain.chat import chattiness, stance
 from camosur.brain.chat.attendance import (
     can_summon,
     engaged,
-    hushed,
     is_here,
     landed,
     summon,
 )
 from camosur.brain.chat.audience import audience_of
 from camosur.brain.chat.log import Turn, record_turn
-from camosur.brain.chat.marks import CAUGHT_UP, done
+from camosur.brain.chat.marks import CAUGHT_UP, done, hushed
 from camosur.brain.chat.reply import answer
 from camosur.brain.chat.rules import Decision, Situation, decide
 from camosur.brain.lines import (

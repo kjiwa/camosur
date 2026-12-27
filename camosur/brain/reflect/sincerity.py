@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 from camosur.brain import guard, llm
-from camosur.brain.biography import Fact, Proposal
+from camosur.brain.biography import Proposal
 from camosur.brain.reflect import LOG, log_drop
 from camosur.brain.reflect.model import Followup, Memory, Person, Revised, Revision
 from camosur.brain.reflect.prompts import fact_sincerity_prompt, sincerity_prompt
@@ -37,22 +37,15 @@ def sincere_only(
 
 def sincere_facts(
     memory: Memory,
-    known: list[Fact],
     transcript: list[dict],
     self_nick: str,
     ask: Callable[[str, list[dict]], llm.Reply | None],
-    here: str = "",
 ) -> Memory:
-    """Drops each new fact the guard route does not KEEP. Facts already told in `here` are
-    not rechecked."""
-    stored = {(f.kind, casefold(f.text)) for f in known if here in f.told}
+    """Drops each fact the guard route does not KEEP, one said again included: its line
+    has to say it."""
     kept: list[Proposal] = []
     for fact in memory.facts:
-        if (fact.kind, casefold(fact.text)) in stored:
-            kept.append(fact)
-        elif reason := _refusal(
-            ask, *fact_sincerity_prompt(fact, transcript, self_nick)
-        ):
+        if reason := _refusal(ask, *fact_sincerity_prompt(fact, transcript, self_nick)):
             log_drop("fact", reason)
         else:
             kept.append(fact)

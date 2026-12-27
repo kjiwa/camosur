@@ -2196,6 +2196,20 @@ def test_a_hushed_channel_still_answers_a_follow_up_for_camosur(
     assert len(bedrock.calls) == 1
 
 
+def test_a_hushed_channel_does_not_answer_a_late_line_that_does_not_name_camosur(
+    app, session, feed, bedrock, store, caplog
+):
+    told = feed.line(PK, ALICE, "camosur shut it", ago=4 * 3600 + 60)
+    feed.line(PK, "camosur", "alice: fine", ago=4 * 3600, own=True)
+    hushed_since(store, told["sk"])
+    app.rng.value = 0.0
+
+    deliver(app, feed.line(PK, ALICE, "finally got the build green"))
+
+    assert bedrock.calls == []
+    assert "action=hushed\n" in logged(caplog)
+
+
 def test_a_line_naming_camosur_after_the_hush_clears_it(app, session, feed, store):
     told = feed.line(PK, ALICE, "camosur shut it", ago=200)
     hushed_since(store, told["sk"])
