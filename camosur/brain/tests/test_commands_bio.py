@@ -28,7 +28,7 @@ def stored(store):
 @pytest.mark.parametrize("text", ["bio", "bio list"])
 def test_bio_lists_the_facts_under_a_header(stored, text):
     assert ask(stored, text) == [
-        "2 facts, 19 of 2000 characters",
+        "2 facts, about 19 of 2000 characters, lately 0 of 5 said and 1 of 5 lived",
         "1 about 11-20 (#tavern): one younger brother",
         "2 lately 11-20 (lived): replaced the back gate latch",
     ]
@@ -40,7 +40,27 @@ def test_bio_without_facts_says_so(store):
 
 def test_bio_header_is_singular_for_one_fact(store):
     admit(store, biography.Proposal("about", "a cook", "said"))
-    assert ask(store, "bio")[0] == "1 fact, 6 of 2000 characters"
+    assert ask(store, "bio")[0] == (
+        "1 fact, about 6 of 2000 characters, lately 0 of 5 said and 0 of 5 lived"
+    )
+
+
+def test_bio_header_counts_the_usable_lately_facts_of_each_source(store):
+    admit(
+        store,
+        biography.Proposal("lately", "sold the canoe", "said"),
+        today="2026-11-01",
+    )
+    admit(
+        store,
+        biography.Proposal("lately", "painting the hall", "said"),
+        biography.Proposal("lately", "has a head cold", "said"),
+        biography.Proposal("lately", "replaced the back gate latch", "lived"),
+    )
+
+    assert ask(store, "bio")[0] == (
+        "4 facts, about 0 of 2000 characters, lately 2 of 5 said and 1 of 5 lived"
+    )
 
 
 def test_bio_rm_removes_one_fact(stored):

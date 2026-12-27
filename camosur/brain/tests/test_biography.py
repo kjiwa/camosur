@@ -244,36 +244,43 @@ def test_a_lived_proposal_does_not_replace_a_said_fact(target):
     assert admit([target], fix) == biography.Admission((fix,), (), 0)
 
 
-@pytest.mark.parametrize("source", [SAID, LIVED])
-def test_a_lived_lately_fact_is_displaced_before_an_older_said_one(source):
-    stored = [said_lately(i, f"2026-11-1{i}") for i in range(1, 5)]
-    stored.append(lately(5, "2026-11-19"))
-    new = Proposal(LATELY, "fixed a bike tyre", source, OWN[0])
-
-    assert admit(stored, new) == biography.Admission((new,), (5,), 0)
+def full_of_said(count=5):
+    return [said_lately(i, f"2026-11-1{i}") for i in range(1, count + 1)]
 
 
-def test_a_lived_proposal_is_dropped_when_said_facts_fill_the_cap():
-    stored = [said_lately(i, f"2026-11-1{i}") for i in range(1, 6)]
+def full_of_lived(first=11):
+    return [lately(i, f"2026-11-{i:02}") for i in range(first, first + 5)]
+
+
+def test_said_facts_filling_their_cap_leave_room_for_a_lived_one():
     new = Proposal(LATELY, "fixed a bike tyre", LIVED)
 
-    assert admit(stored, new) == biography.Admission((), (), 0)
+    assert admit(full_of_said(), new) == biography.Admission((new,), (), 0)
 
 
-def test_a_lived_proposal_does_not_displace_a_said_one_from_the_same_batch():
-    stored = [said_lately(i, f"2026-11-1{i}") for i in range(1, 5)]
-    told = Proposal(LATELY, "painted the shed", SAID, OWN[0])
+def test_a_lived_proposal_displaces_only_the_oldest_lived_fact():
+    stored = [*full_of_said(), *full_of_lived()]
+    new = Proposal(LATELY, "fixed a bike tyre", LIVED)
+
+    assert admit(stored, new) == biography.Admission((new,), (11,), 0)
+
+
+def test_a_said_proposal_displaces_only_the_oldest_said_fact():
+    stored = [*full_of_lived(6), *full_of_said()]
+    new = Proposal(LATELY, "painted the shed", SAID, OWN[0])
+
+    assert admit(stored, new, channel=ROOM) == biography.Admission(
+        (told(new),), (1,), 0
+    )
+
+
+def test_a_batch_fills_each_source_apart():
+    spoken = Proposal(LATELY, "painted the shed", SAID, OWN[0])
     lived = Proposal(LATELY, "fixed a bike tyre", LIVED)
 
-    assert admit(stored, told, lived) == biography.Admission((told,), (), 0)
-
-
-def test_a_said_proposal_displaces_a_lived_one_from_the_same_batch_first():
-    stored = [said_lately(i, f"2026-11-1{i}") for i in range(1, 5)]
-    lived = Proposal(LATELY, "fixed a bike tyre", LIVED)
-    told = Proposal(LATELY, "painted the shed", SAID, OWN[0])
-
-    assert admit(stored, lived, told) == biography.Admission((told,), (), 0)
+    assert admit(full_of_said(4), spoken, lived, channel=ROOM) == biography.Admission(
+        (told(spoken), lived), (), 0
+    )
 
 
 def test_saying_a_stored_lately_fact_again_refreshes_it():
@@ -323,4 +330,13 @@ def test_telling_an_imagined_fact_makes_it_said():
     spoken = Proposal(LATELY, "repainted the shed door", SAID, OWN[0])
     assert admit(stored, spoken, channel=ROOM) == biography.Admission(
         (told(spoken),), (1,), 0
+    )
+
+
+def test_a_told_lived_fact_counts_against_the_said_cap():
+    stored = [*full_of_said(), lately(9, TODAY, "repainted the shed door")]
+    spoken = Proposal(LATELY, "repainted the shed door", SAID, OWN[0], replaces=9)
+
+    assert admit(stored, spoken, channel=ROOM) == biography.Admission(
+        (told(spoken),), (1, 9), 0
     )

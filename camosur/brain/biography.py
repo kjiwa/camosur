@@ -12,7 +12,7 @@ ABOUT, LATELY = "about", "lately"
 SAID, LIVED = "said", "lived"
 MAX_CHARS = 2000  # Letta's default persona block (Packer et al. 2023)
 LATELY_DAYS = 14  # the follow-up horizon in reflect/prompts.py
-MAX_LATELY = 5  # the cap on life notes per person per channel in reflect/revise.py
+MAX_LATELY = 5  # per source, as reflect/revise.py caps life notes per person
 
 _HYPOTHETICAL = re.compile(r"\bif i\b", re.IGNORECASE)
 
@@ -91,10 +91,7 @@ def admit(
             full += 1
             continue
         if p.kind == LATELY:
-            room = _make_room(p, rest, add)
-            if room is None:
-                continue
-            rest, add, evicted = room
+            rest, add, evicted = _make_room(p, rest, add)
             remove += evicted
         if replaced:
             remove.append(replaced.id)
@@ -148,17 +145,16 @@ def _chars(stored: list[Fact], add: list[Proposal]) -> int:
 
 def _make_room(
     p: Proposal, stored: list[Fact], add: list[Proposal]
-) -> tuple[list[Fact], list[Proposal], list[int]] | None:
-    """`stored` and `add` with room for one more `lately`, and the ids evicted for it;
-    None when only said facts fill the cap and `p` was imagined."""
-    held = sorted((f for f in stored if f.kind == LATELY), key=lambda f: (f.said, f.id))
-    new = [x for x in add if x.kind == LATELY]
+) -> tuple[list[Fact], list[Proposal], list[int]]:
+    """`stored` and `add` with room for one more `lately` of `p`'s source, and the ids
+    evicted for it: the oldest of that source, stored before this batch's."""
+    held = sorted(
+        (f for f in stored if f.kind == LATELY and f.source == p.source),
+        key=lambda f: (f.said, f.id),
+    )
+    new = [x for x in add if x.kind == LATELY and x.source == p.source]
     if len(held) + len(new) < MAX_LATELY:
         return stored, add, []
-    # A stable sort: within a source, the oldest stored goes before this batch's.
-    victim = min([*held, *new], key=lambda x: x.source != LIVED)
-    if p.source == LIVED and victim.source == SAID:
-        return None
-    if isinstance(victim, Fact):
-        return [f for f in stored if f is not victim], add, [victim.id]
-    return stored, [x for x in add if x is not victim], []
+    if held:
+        return [f for f in stored if f is not held[0]], add, [held[0].id]
+    return stored, [x for x in add if x is not new[0]], []
