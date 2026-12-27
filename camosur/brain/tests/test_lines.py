@@ -322,7 +322,7 @@ def test_immediate_reply_to_bot_reply_to_without_nick_is_for_camosur():
     )
 
 
-def test_adjacent_self_window_requires_no_intervening_human_and_within_one_hour():
+def test_an_unaddressed_reply_after_another_human_or_target_is_for_the_room():
     intervening = [
         {
             **line("camosur", "Digging that vibe", 2160, 1, own=True),
@@ -333,16 +333,6 @@ def test_adjacent_self_window_requires_no_intervening_human_and_within_one_hour(
     assert (
         audience_of(line("frank", "what's the vibe you detect?", 5, 3), intervening)
         == ROOM
-    )
-
-    too_old = [
-        {
-            **line("camosur", "Digging that vibe", 3700, 1, own=True),
-            "reply_to": "frank",
-        },
-    ]
-    assert (
-        audience_of(line("frank", "what's the vibe you detect?", 5, 2), too_old) == ROOM
     )
 
     other_target = [
@@ -561,3 +551,65 @@ def test_a_bare_mention_of_a_speaker_under_their_new_nick_is_for_them():
     assert audience_of(line("ada", "what do you reckon bo_?", 5, 4), recent) == other(
         "bo_"
     )
+
+
+HOURS_AGO = 4 * 3600
+
+
+def to_ada(text="how was the walk", ago=HOURS_AGO, seq=1):
+    return {**line("camosur", text, ago, seq, own=True), "reply_to": "ada"}
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [to_ada(), line("camosur", "ada: how was the walk", HOURS_AGO, 1, own=True)],
+    ids=["reply_to", "named"],
+)
+def test_hours_later_the_line_after_camosurs_line_to_the_author_is_for_camosur(asked):
+    first = line("ada", "wet, mostly", 60, 2)
+
+    assert audience_of(first, [asked]) == SELF
+    assert (
+        audience_of(line("ada", "did you get out today", 5, 3), [asked, first]) == SELF
+    )
+
+
+def test_hours_later_a_reply_to_camosurs_answer_is_for_camosur():
+    recent = [
+        line("ada", "camosur: happy friday", HOURS_AGO + 60, 1),
+        to_ada("you too", seq=2),
+    ]
+    first = line("ada", "wet, mostly", 60, 3)
+
+    assert audience_of(first, recent) == SELF
+    assert (
+        audience_of(line("ada", "did you get out today", 5, 4), [*recent, first])
+        == SELF
+    )
+
+
+def test_a_line_camosur_said_to_someone_else_awaits_no_reply_from_a_nick_it_mentions():
+    recent = [
+        line("ada", "camosur: happy friday", HOURS_AGO + 60, 1),
+        {
+            **line("camosur", "ada said it rained", HOURS_AGO, 2, own=True),
+            "reply_to": "bo",
+        },
+    ]
+
+    assert audience_of(line("ada", "wet, mostly", 5, 3), recent) == ROOM
+
+
+@pytest.mark.parametrize(
+    "between",
+    [
+        line("bo", "anyone seen the game", 600, 2),
+        {**line("camosur", "nice one", 600, 2, own=True), "reply_to": "bo"},
+        line("camosur", "quiet in here", 600, 2, own=True),
+    ],
+    ids=["another human", "camosur to another", "camosur to no one"],
+)
+def test_a_line_between_ends_the_wait_for_a_late_reply(between):
+    event = line("ada", "wet, mostly", 5, 3)
+
+    assert audience_of(event, [to_ada(), between]) == ROOM

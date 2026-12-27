@@ -250,6 +250,21 @@ def test_a_summon_also_answers_lines_addressed_while_away(
     assert len(outbox(db)) == 2
 
 
+def test_a_late_reply_heard_while_away_is_answered_on_arrival(
+    app, feed, bedrock, clock, caplog
+):
+    afternoon = clock.now - 5 * 3600
+    clock.now = afternoon
+    feed.line(PK, "camosur", "alice: how was the walk", ago=4 * 3600, own=True)
+    deliver(app, feed.line(PK, ALICE, "wet, mostly"))
+    assert bedrock.calls == []
+
+    clock.now = afternoon + 5 * 3600
+    tick(app)
+
+    assert "kind=backlog heard=1 addressed=1 action=answer" in logged(caplog)
+
+
 def test_backlog_ignores_lines_before_camosurs_last_line(app, here, feed, bedrock):
     feed.line(PK, ALICE, "camosur: old", ago=60)
     feed.line(PK, "camosur", "sure", ago=50, own=True)
