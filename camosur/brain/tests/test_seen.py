@@ -4,8 +4,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from camosur.brain.lookup import LOOKUP_COOLDOWN_SECONDS as SEEN_COOLDOWN_SECONDS
-from camosur.brain.lookup import MAX_QUEUED_LOOKUPS as MAX_QUEUED_SEENS
+from camosur.brain.one_line import COOLDOWN_SECONDS as SEEN_COOLDOWN_SECONDS
+from camosur.brain.one_line import MAX_QUEUED as MAX_QUEUED_SEENS
 from camosur.brain.seen import SEEN
 from camosur.brain.seen.lookup import (
     SeenFact,
