@@ -119,6 +119,13 @@ def test_yomama_sends_the_models_joke_with_the_topic_as_data(app, feed, bedrock,
     assert "stock character" in guard_system
 
 
+def test_the_opening_may_run_into_punctuation(app, feed, bedrock, db):
+    bedrock.text = "Yo mama is so slow, the glacier filed a complaint"
+    deliver(app, feed.line(PK, ALICE, "!yomama slow"))
+
+    assert [item["text"] for item in outbox(db)] == [bedrock.text]
+
+
 def test_a_bare_yomama_jokes_on_a_static_word(app, feed, bedrock, db):
     word = next(iter(STATIC_JOKES))
     bedrock.text = f"Yo mama is so {word} the bus asked her for a transfer"
@@ -135,6 +142,7 @@ def test_a_bare_yomama_jokes_on_a_static_word(app, feed, bedrock, db):
         "Your mother is so slow she lost to a glacier",
         "yo mama is so slow she lost to a glacier",
         "Yo mama is so slowly paced she lost to a glacier",
+        "Yo mama is so slow",
         "SKIP",
         "/me tells a joke",
     ],
@@ -191,6 +199,24 @@ def test_a_topic_naming_someone_present_is_not_used(
     user = banter_calls(app, bedrock)[0]["messages"][0]["content"][0]["text"]
     assert f'Topic: "{word}"' in user
     assert "yomama_topic_dropped channel=#lobby reason=names_member" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Yo mama is so slow even BOB's builds finish before her",
+        "Yo mama is so slow she makes camosur look quick",
+    ],
+)
+def test_a_joke_naming_someone_present_is_replaced(
+    app, feed, bedrock, db, members, reply
+):
+    members({"bob": "Bob!~b@h"})
+    bedrock.text = reply
+    deliver(app, feed.line(PK, ALICE, "!yomama slow"))
+
+    assert [item["text"] for item in outbox(db)] == [static_joke("slow")]
+    assert bedrock.guard_calls == []
 
 
 def test_a_word_that_is_also_a_nick_keeps_the_models_case(app, feed, bedrock, db):
