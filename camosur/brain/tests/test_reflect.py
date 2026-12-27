@@ -1250,7 +1250,9 @@ def test_telling_an_imagined_fact_word_for_word_is_still_checked(
     assert [(f.source, f.told) for f in store.facts()] == [("said", (CHANNEL,))]
 
 
-@pytest.mark.parametrize("activity", ["west_marches", "slap", "weather", "seen"])
+@pytest.mark.parametrize(
+    "activity", ["west_marches", "slap", "weather", "seen", "yomama"]
+)
 def test_an_activity_line_never_becomes_a_fact(app, feed, bedrock, store, activity):
     feed.line(ALICE, "hello there", ago=300)
     feed.line(OWN, TOLD, ago=200, own=True, activity=activity)

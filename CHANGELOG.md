@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.0
+
+- Added: `!yomama [[is so] <word>]` tells a yo mama joke on the word, written by the banter model: `!yomama slow`, `!yomama so slow` and `!yomama is so slow` ask for the same joke, and a bare `!yomama` picks a word. Every joke opens `Yo mama is so <word>`. It answers in channels only, 15 seconds apart with at most five waiting, and avoids the channel's recent jokes. A topic that holds the nick of camosur or of someone in the channel is not used; the joke is on a word of its own, and a joke that names one of them is replaced. The joke has its own guard cue, which keeps stock jokes about a fictional mother and drops slurs, jokes about a group of people, sexual ones and any that point at a real person; chat still never jokes about anyone's family. The banter model judges the joke under that cue, because a guard model's own content filter can refuse harmless ones: `us.amazon.nova-lite-v1:0` refused 15 of 35, every one about fat. A dropped joke, or a bot with no model, gives one of nine static jokes.
+- For code that imports camosur: the claim, pacing and guarded generation that `!slap` and the lookups each held are `camosur.brain.one_line` (`OneLineActivity`, `generate_line`). `lookup.LOOKUP_PACE`, `LOOKUP_COOLDOWN_SECONDS` and `MAX_QUEUED_LOOKUPS`, and `slap.activity.SLAP_PACE` and `MAX_QUEUED_SLAPS`, are `one_line.PACE`, `COOLDOWN_SECONDS` and `MAX_QUEUED`; `lookup.generate_line` is gone. `guard.ask`, `turn.reply.check_guard` and `turn.reply.guarded` take a `route`, the route whose model judges, held to a verdict's length; it defaults to `guard`.
+- For eval cases: a guard case takes `"cue": "yomama"`. Run those with the banter model: `--route guard --models <banter-id> --cases guard-yomama-...`.
+
 ## 0.24.0
 
 - Fixed: the nightly reflection keeps what camosur said about its own life again. Since 0.23.1 it returned the facts already on record and nothing new. Facts are now listed to it once, and one camosur says again comes back as `{"again": <number>}` with the line as evidence.

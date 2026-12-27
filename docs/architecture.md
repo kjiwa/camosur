@@ -66,18 +66,20 @@ flowchart TD
   WestMarches -->|"unclaimed"| Slap["3. SLAP (!slap, durable outbox pacing)"]
   Slap -->|"unclaimed"| Seen["4. SEEN (!seen, per-channel index)"]
   Seen -->|"unclaimed"| Weather["5. WEATHER (!weather, Open-Meteo)"]
-  Weather -->|"unclaimed"| Plugins["6. Installed camosur.activities entry points"]
-  Plugins -->|"unclaimed"| Chat["7. CHAT (catch-all, ignores ignore_prefixes)"]
+  Weather -->|"unclaimed"| Yomama["6. YOMAMA (!yomama, banter model as guard)"]
+  Yomama -->|"unclaimed"| Plugins["7. Installed camosur.activities entry points"]
+  Plugins -->|"unclaimed"| Chat["8. CHAT (catch-all, ignores ignore_prefixes)"]
 
   WestMarches --> Pipeline["Route (banter/west_marches) -> guard (KEEP/DROP -> SELF/DROPPED#)"]
   Slap --> Pipeline
   Seen --> Pipeline
   Weather --> Pipeline
+  Yomama --> Pipeline
   Chat --> Pipeline
   Pipeline -->|"KEEP"| Outbox["OUTBOX -> relay sends to IRC"]
 ```
 
-A chat turn hears before it decides: `chat/stance.hear` appraises the lines for camosur once per person (`camosur/brain/appraise.py`, one `guard`-route call) and stores each verdict as an `APPRAISAL#` item under the person. `camosur/brain/regard.py`, pure, folds a person's verdicts into welcome and warmth and `stance` turns those into `distant` and `wry`. Only the rule table (`distant`, `unwelcome`), `chat/audience.py`, the people block and the screen read the stance; the game, slap and lookup prompts do not.
+A chat turn hears before it decides: `chat/stance.hear` appraises the lines for camosur once per person (`camosur/brain/appraise.py`, one `guard`-route call) and stores each verdict as an `APPRAISAL#` item under the person. `camosur/brain/regard.py`, pure, folds a person's verdicts into welcome and warmth and `stance` turns those into `distant` and `wry`. Only the rule table (`distant`, `unwelcome`), `chat/audience.py`, the people block and the screen read the stance; the game, slap, lookup and yomama prompts do not.
 
 A chat reply to a line for camosur that asks about the past (`recall.asks`) is the one banter call with a tool: `search_log` (`camosur/brain/chat/recall.py`) over the pk's kept lines, run by the bounded loop in `camosur/brain/turn/tools.py` before the draft reaches the screen and the guard.
 

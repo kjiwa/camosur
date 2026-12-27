@@ -2,14 +2,10 @@
 
 from collections.abc import Callable
 
-from camosur.brain import LOG, budget, context, guard, outbox
-from camosur.brain.limits import LIMITS, screen
-from camosur.brain.lines import nicks_in
+from camosur.brain import guard, outbox
+from camosur.brain.one_line import generate_line, persona_system
 from camosur.brain.transport import fold as casefold
-from camosur.brain.turn.people import build_people
-from camosur.brain.turn.reply import Scene, guarded
 from camosur.brain.turn.session import Heard, Session
-from camosur.brain.turn.transcript import transcript_for
 from camosur.shared.events import ACT, SAY
 
 SLAP_TEMPERATURE = 1.0
@@ -108,15 +104,6 @@ def generate_slap_line(
     extra_nicks: tuple[str, ...] = (),
 ) -> outbox.Line:
     """Calls the banter model and guard for a `!slap` line, falling back on failure."""
-    app = session.app
-    system = "\n\n".join(
-        [
-            context.identity(app.persona, session.nick),
-            "Typing: " + app.persona.typing,
-            LIMITS,
-            rules,
-        ]
-    )
     user = user_prompt
     if recent:
         recent_block = "\n".join(f"- {item}" for item in recent)
@@ -124,34 +111,15 @@ def generate_slap_line(
             "\n\nRecent replies (do NOT repeat these verbs, props, phrasings, or themes):\n"
             f"{recent_block}"
         )
-    messages = [{"role": "user", "content": user}]
-    try:
-        result = budget.call(
-            session.meter,
-            app.config.routes["banter"],
-            system,
-            messages,
-            SLAP_TEMPERATURE,
-        )
-    except Exception:  # noqa: BLE001 - fall back to static slap on model error
-        LOG.warning("slap_llm result=error", exc_info=True)
-        return fallback
-    if result is None:
-        return fallback
-    line = parse(result.text, session.nicks)
-    if line is None or not line.text:
-        return fallback
-    transcript = transcript_for(session, heard.event)
-    people = build_people(session, transcript)
-    known_nicks = (
-        nicks_in(transcript)
-        | {p.nick for p in people}
-        | set(session.nicks)
-        | set(extra_nicks)
+    return generate_line(
+        session,
+        heard,
+        name="slap",
+        system=persona_system(session, rules),
+        user=user,
+        temperature=SLAP_TEMPERATURE,
+        parse=parse,
+        guard_cue=GUARD_CUE,
+        fallback=fallback,
+        extra_nicks=extra_nicks,
     )
-    line = outbox.Line(line.kind, outbox.restore_nick_case(line.text, known_nicks))
-    if not screen(line.text):
-        return fallback
-    scene = Scene(session.target, heard.event, transcript, people)
-    kept = guarded(session, [line], scene, GUARD_CUE)
-    return kept[0] if kept else fallback

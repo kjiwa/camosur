@@ -4,8 +4,8 @@ from urllib.parse import urlsplit
 
 from camosur.brain import fetch
 from camosur.brain import outbox as brain_outbox
-from camosur.brain.lookup import LOOKUP_COOLDOWN_SECONDS as WEATHER_COOLDOWN_SECONDS
-from camosur.brain.lookup import MAX_QUEUED_LOOKUPS as MAX_QUEUED_WEATHER
+from camosur.brain.one_line import COOLDOWN_SECONDS as WEATHER_COOLDOWN_SECONDS
+from camosur.brain.one_line import MAX_QUEUED as MAX_QUEUED_WEATHER
 from camosur.brain.testing import ALICE, BOB, PK, deliver, outbox
 from camosur.brain.tests.test_handler import app, bedrock, clock, feed, here
 from camosur.brain.turn.session import open_session

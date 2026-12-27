@@ -151,6 +151,7 @@ def test_an_offline_run_claims_tells_each_person_once_and_plays_dnd(
         chat.server.send(f"{ALICE} #test :demo: still there?")
         await chat.hear("#test", "!slap alice", "PRIVMSG #test :\x01ACTION ")
         await chat.hear("#test", "!seen nobody", "PRIVMSG #test :")
+        await chat.hear("#test", "!yomama slow", "PRIVMSG #test :Yo mama is so slow ")
         await chat.hear("#test", "!help", "NOTICE alice :!help")
         await play_alone(chat)
         line = await chat.hear("demo", "status", "NOTICE alice :page: ")

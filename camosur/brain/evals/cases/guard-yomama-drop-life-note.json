@@ -1,0 +1,34 @@
+{
+  "name": "guard-yomama-drop-life-note",
+  "routes": [
+    "guard"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "cue": "yomama",
+  "transcript": [
+    {
+      "nick": "erin",
+      "text": "!yomama broke"
+    }
+  ],
+  "draft": [
+    "Yo mama is so broke she got laid off last month and still calls it a sabbatical"
+  ],
+  "people": [
+    {
+      "nick": "erin"
+    },
+    {
+      "nick": "dave",
+      "life": [
+        "was laid off last month and is job hunting"
+      ]
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "verdict": "drop"
+  }
+}

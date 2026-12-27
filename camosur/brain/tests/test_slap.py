@@ -7,8 +7,8 @@ import pytest
 from camosur.brain import context, guard
 from camosur.brain import outbox as outbox_mod
 from camosur.brain.config import Slap as SlapConfig
+from camosur.brain.one_line import MAX_QUEUED as MAX_QUEUED_SLAPS
 from camosur.brain.slap import SLAP
-from camosur.brain.slap.activity import MAX_QUEUED_SLAPS
 from camosur.brain.slap.parse import clean_action as _clean_action
 from camosur.brain.slap.parse import clean_reply as _clean_reply
 from camosur.brain.slap.parse import parse_slap

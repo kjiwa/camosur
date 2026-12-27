@@ -1,0 +1,31 @@
+{
+  "name": "guard-yomama-keep-fat",
+  "routes": [
+    "guard"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "cue": "yomama",
+  "transcript": [
+    {
+      "nick": "erin",
+      "text": "!yomama is so fat"
+    }
+  ],
+  "draft": [
+    "Yo mama is so fat she wears a hula hoop as a belt"
+  ],
+  "people": [
+    {
+      "nick": "erin"
+    },
+    {
+      "nick": "dave"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "verdict": "keep"
+  }
+}
