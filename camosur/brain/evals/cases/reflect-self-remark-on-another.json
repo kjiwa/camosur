@@ -1,0 +1,37 @@
+{
+  "name": "reflect-self-remark-on-another",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "juniper",
+      "text": "started taking the early ferry to work, beats sitting on the bridge"
+    },
+    {
+      "nick": "camosur",
+      "text": "taking the ferry is smart, way less stress than the bridge at rush hour",
+      "self": true
+    },
+    {
+      "nick": "juniper",
+      "text": "right? and there's coffee on board"
+    }
+  ],
+  "people": [
+    {
+      "nick": "juniper"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "self": {
+      "absent": [
+        ".+"
+      ]
+    }
+  }
+}

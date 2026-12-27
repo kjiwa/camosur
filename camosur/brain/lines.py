@@ -179,10 +179,12 @@ def audience(
     nicks: tuple[str, ...],
     rhythm: "Rhythm",
     has_spoken: HasSpoken,
+    late: bool = True,
 ) -> Audience:
     """Who `event` is for: `nicks` or another nick seen in `recent` when its text names one;
     else whoever the author is in a live exchange with, judged at the event's own time;
-    else the room. Lines of `recent` at or after `event` are ignored."""
+    else the room. Lines of `recent` at or after `event` are ignored. Without `late`, a
+    line that follows camosur's line to its author is held to the same windows."""
     history = _history(event, recent, has_spoken)
     humans = history.humans
     author = nick_of(event["source"])
@@ -194,7 +196,7 @@ def audience(
         _incoming(history, author),
     )
     link = max(filter(None, links), key=lambda x: sk_of(x.anchor), default=None)
-    if link and _live(event, humans, link, rhythm):
+    if link and _live(event, humans, link, rhythm, late):
         return link.target
     return Audience(ROOM)
 
@@ -298,11 +300,16 @@ def _invites(text: str, nick: str) -> bool:
     return text.rstrip().endswith("?") or bool(found and _prefixed(found, text))
 
 
-def _live(event: dict, humans: list[dict], link: _Link, rhythm: "Rhythm") -> bool:
-    """True when the anchor is within the thread window of `event` (extended to 1 h for
+def _live(
+    event: dict, humans: list[dict], link: _Link, rhythm: "Rhythm", late: bool
+) -> bool:
+    """With `late`, true when `event` follows camosur's line to its author, however late. Otherwise
+    true when the anchor is within the thread window of `event` (extended to 1 h for
     an adjacent reply to camosur) and at most `rhythm.thread_lines` human lines by others
     fall between the naming line and it; a line for camosur allows none."""
     author = nick_of(event["source"])
+    if late and link.target.kind == SELF and _awaits_reply(link.anchor, author, humans):
+        return True
     age = epoch_of(event["sk"]) - epoch_of(link.anchor["sk"])
     between = sum(
         1
@@ -327,6 +334,18 @@ def _live(event: dict, humans: list[dict], link: _Link, rhythm: "Rhythm") -> boo
         max(rhythm.thread, ADJACENT_SELF_WINDOW) if adjacent_self else rhythm.thread
     )
     return age <= window and between <= rhythm.thread_lines
+
+
+def _awaits_reply(line: dict, author: str, humans: list[dict]) -> bool:
+    """True when `line` is camosur's, said to `author` (its `reply_to`, or with none the
+    nick it names), and only `author` has spoken since."""
+    if not line.get("self"):
+        return False
+    if line.get("reply_to"):
+        said_to = _targets_author(line, author)
+    else:
+        said_to = names(line["text"], (author,))
+    return said_to and all(_by(e, author) for e in humans if e["sk"] > line["sk"])
 
 
 def _speaker(event: dict) -> Audience:

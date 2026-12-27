@@ -37,11 +37,11 @@ People marked probable or guest get style notes only."""
 MEMORY_PROMPT = """\
 You keep two memories for {nick}, a regular in an IRC channel: what {nick} has told people about its own life, and moments {nick} shared with them. Read the conversation. Reply with one JSON object only, no prose:
 
-{"self": [{"kind": "about", "text": "...", "evidence": "...", "replaces": 4}], "moments": [{"nick": "...", "text": "...", "evidence": ["..."]}, {"nick": "...", "again": 2}]}
+{"self": [{"kind": "about", "text": "...", "evidence": "...", "replaces": 4}, {"again": 2, "evidence": "..."}], "moments": [{"nick": "...", "text": "...", "evidence": ["..."]}, {"nick": "...", "again": 2}]}
 
 Either list may be empty.
 
-self: what {nick} sincerely said, in its own lines, about its own life. evidence is one of {nick}'s lines, quoted verbatim. kind is about for what stays true (family, work, home, past, tastes) and lately for what is true these days and will pass. One line under 120 characters, naming nobody in the channel. These are not facts and are never listed: a joke; a tall tale, or anything too unlikely to be meant ("my grandmother invented thunder"); a hypothetical, a wish or any "if" line ("if i won the raffle i'd buy a boat" says nothing true about {nick}'s life); agreement for politeness. Nothing about being an AI, a bot or a program, its memory or how it is built. Never a claim about someone else. Do not repeat a fact listed as already told; when a line corrects one, add "replaces" with its number, and otherwise leave replaces out. When {nick} tells one listed as not yet told here, do list it, with the same kind and "replaces" set to its number.
+self: what {nick} sincerely said, in its own lines, about its own life: something {nick} has, does, did or likes. Most conversations hold none, and then self is empty. evidence is one of {nick}'s lines, quoted verbatim. kind is one of two words: about, for what stays true (its family, work, home, tastes, where it grew up), or lately, for what is true these days and will pass. text states the fact in a few words of your own, in the third person without a subject ("has two brothers"), never copying the line: under 120 characters, naming nobody in the channel. These are not facts and are never listed: a joke; a tall tale, or anything too unlikely to be meant ("my grandmother invented thunder"); a hypothetical, a wish or any "if" line ("if i won the raffle i'd buy a boat" says nothing true about {nick}'s life); agreement for politeness; what {nick} thinks of something another person does or told ("taking the train is smart" answers them and says nothing of {nick}'s own life). Nothing about being an AI, a bot or a program, its memory or how it is built. Never a claim about someone else. The facts numbered under On record are already kept: never list one of them as new. When one of {nick}'s lines in the conversation says a fact on record, give {"again": its number, "evidence": that line} for it; when a line corrects one, add "replaces" with its number, and otherwise leave replaces out.
 
 moments: only for the people listed under People. Something {nick} and that person shared that either might bring up later: a running joke, a bit, an argument. A bit that one of them put forward and the two argued back and forth is worth a moment, however silly it is. One line under 120 characters, in the third person without naming anyone, opening with what the person did in the past tense and never stating the bit as true, starting with a verb such as insisted, argued or claimed and describing only what is in the conversation, with evidence quoting that person's own line(s) verbatim. Never health, family, money or work. Moments are only added: when the conversation returns to one numbered under the person, give {"nick": "...", "again": its number}, and leave the others out."""
 
@@ -51,22 +51,34 @@ You check one memory note that {nick}, an IRC regular, is about to keep about a 
 
 
 FACT_SINCERITY_PROMPT = """\
-You check one fact that {nick}, an IRC regular, is about to remember about {nick}'s own life. Decide whether {nick} sincerely said this about its own life, in earnest. A joke, a hypothetical, agreement for politeness, a claim about someone else, and anything about being an AI, a bot or a program, its memory or how it is built do not count. Answer KEEP to keep the fact or DROP to discard it. Answer with that one word only."""
+You check one line that {nick}, an IRC regular, wrote, before {nick} remembers it as a fact about its own life. Decide whether {nick} sincerely said this about its own life, in earnest. A joke, a hypothetical, agreement for politeness, a claim about someone else, and anything about being an AI, a bot or a program, its memory or how it is built do not count. Answer KEEP to keep the line or DROP to discard it. Answer with that one word only."""
+
+
+FACT_SUBJECT_PROMPT = """\
+You check one fact that {nick}, an IRC regular, is about to remember about {nick}'s own life. Read what {nick} wrote and the lines before it, and decide whose life the line is about. Answer DROP when the line does not say the fact. Answer DROP when it is about someone else's life: {nick} is answering, praising or advising on what another person said of their own life, plans or work, even in agreement. Answer KEEP when {nick} is telling something of its own life. Answer with that one word only."""
 
 LINES_BEFORE_EVIDENCE = 7
 
 
-def fact_sincerity_prompt(
+def fact_check_prompts(
     fact: Proposal, transcript: list[dict], self_nick: str
-) -> tuple[str, list[dict]]:
+) -> list[tuple[str, list[dict]]]:
+    """One prompt per check a fact has to pass: its line was said in earnest, whatever
+    words the fact puts it in, and the fact is about its own life."""
     window = _around(fact.evidence, transcript)
-    sections = [
-        f"Fact: {fact.text}",
+    line = [
         f"What {self_nick} wrote:\n- {fact.evidence}",
         "Conversation:\n" + context.render_transcript(window, self_nick),
         "KEEP or DROP?",
     ]
-    return context.named(FACT_SINCERITY_PROMPT, self_nick), [
+    return [
+        _check(FACT_SINCERITY_PROMPT, line, self_nick),
+        _check(FACT_SUBJECT_PROMPT, [f"Fact: {fact.text}", *line], self_nick),
+    ]
+
+
+def _check(system: str, sections: list[str], self_nick: str) -> tuple[str, list[dict]]:
+    return context.named(system, self_nick), [
         {"role": "user", "content": "\n\n".join(sections)}
     ]
 
@@ -132,13 +144,12 @@ def memory_prompt(
     self_nick: str,
     facts: Sequence[Fact] = (),
     max_events: int = MAX_EVENTS,
-    here: str = "",
 ) -> tuple[str, list[dict]]:
     certain = [p for p in people if p.confidence == identity.CERTAIN]
     listed = "\n".join(_moment_lines(p) for p in certain) or "none"
     sections = [
         f"Today is {today}.",
-        *_fact_lines(facts, self_nick, here),
+        *_fact_lines(facts, self_nick),
         "People:\n" + listed,
         "Conversation:\n"
         + context.render_transcript(conversation, self_nick, max_events),
@@ -149,16 +160,11 @@ def memory_prompt(
     ]
 
 
-def _fact_lines(facts: Sequence[Fact], self_nick: str, here: str) -> list[str]:
-    """A section for the facts already told in `here` and one for the rest."""
-    sections = []
-    for heading, told in (("Already told here", True), ("Not yet told here", False)):
-        lines = [
-            f"{f.id}. {f.kind}: {f.text}" for f in facts if (here in f.told) == told
-        ]
-        if lines:
-            sections.append("\n".join([f"{heading} by {self_nick}:", *lines]))
-    return sections
+def _fact_lines(facts: Sequence[Fact], self_nick: str) -> list[str]:
+    if not facts:
+        return []
+    lines = [f"{f.id}. {f.kind}: {f.text}" for f in facts]
+    return ["\n".join([f"On record about {self_nick}:", *lines])]
 
 
 def _moment_lines(person: Person) -> str:

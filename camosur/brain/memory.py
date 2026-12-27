@@ -70,10 +70,13 @@ _LIFE_TOPIC = re.compile(
     re.IGNORECASE,
 )
 
+_SPEAKER = re.compile(r"^<[^>\s]+>\s+")
+
 
 def is_quote(quote: str, lines: Iterable[str]) -> bool:
-    """True when `quote` is long enough to be evidence and appears in one of `lines`."""
-    folded = casefold(quote.strip())
+    """True when `quote` is long enough to be evidence and appears in one of `lines`,
+    with or without the `<nick>` a transcript line opens with."""
+    folded = casefold(_SPEAKER.sub("", quote.strip()))
     return len(folded) >= MIN_EVIDENCE_CHARS and any(
         folded in casefold(line) for line in lines
     )

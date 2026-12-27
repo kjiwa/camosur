@@ -250,6 +250,21 @@ def test_a_summon_also_answers_lines_addressed_while_away(
     assert len(outbox(db)) == 2
 
 
+def test_a_late_reply_heard_while_away_is_answered_on_arrival(
+    app, feed, bedrock, clock, caplog
+):
+    afternoon = clock.now - 5 * 3600
+    clock.now = afternoon
+    feed.line(PK, "camosur", "alice: how was the walk", ago=4 * 3600, own=True)
+    deliver(app, feed.line(PK, ALICE, "wet, mostly"))
+    assert bedrock.calls == []
+
+    clock.now = afternoon + 5 * 3600
+    tick(app)
+
+    assert "kind=backlog heard=1 addressed=1 action=answer" in logged(caplog)
+
+
 def test_backlog_ignores_lines_before_camosurs_last_line(app, here, feed, bedrock):
     feed.line(PK, ALICE, "camosur: old", ago=60)
     feed.line(PK, "camosur", "sure", ago=50, own=True)
@@ -2179,6 +2194,20 @@ def test_a_hushed_channel_still_answers_a_follow_up_for_camosur(
     deliver(app, feed.line(PK, ALICE, "sorry, did I upset you?", ago=5))
 
     assert len(bedrock.calls) == 1
+
+
+def test_a_hushed_channel_does_not_answer_a_late_line_that_does_not_name_camosur(
+    app, session, feed, bedrock, store, caplog
+):
+    told = feed.line(PK, ALICE, "camosur shut it", ago=4 * 3600 + 60)
+    feed.line(PK, "camosur", "alice: fine", ago=4 * 3600, own=True)
+    hushed_since(store, told["sk"])
+    app.rng.value = 0.0
+
+    deliver(app, feed.line(PK, ALICE, "finally got the build green"))
+
+    assert bedrock.calls == []
+    assert "action=hushed\n" in logged(caplog)
 
 
 def test_a_line_naming_camosur_after_the_hush_clears_it(app, session, feed, store):

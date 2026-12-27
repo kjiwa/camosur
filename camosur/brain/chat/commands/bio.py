@@ -1,6 +1,13 @@
 """what the bot remembers about its own life"""
 
-from camosur.brain.biography import ABOUT, MAX_CHARS, Fact
+from camosur.brain.biography import (
+    LIVED,
+    MAX_CHARS,
+    MAX_LATELY,
+    SAID,
+    Fact,
+    usable,
+)
 from camosur.brain.commands.parse import number
 from camosur.brain.commands.registry import CommandError, Context, command
 from camosur.shared.keys import split_id
@@ -8,6 +15,16 @@ from camosur.shared.keys import split_id
 
 def _plural(count: int) -> str:
     return f"{count} fact{'s' * (count != 1)}"
+
+
+def _header(facts: list[Fact], today: str) -> str:
+    about, lately = usable(facts, today)
+    used = sum(len(f.text) for f in about)
+    counts = " and ".join(
+        f"{sum(f.source == source for f in lately)} of {MAX_LATELY} {source}"
+        for source in (SAID, LIVED)
+    )
+    return f"{_plural(len(facts))}, about {used} of {MAX_CHARS} characters, lately {counts}"
 
 
 def _line(fact: Fact) -> str:
@@ -20,9 +37,7 @@ def list_(ctx: Context) -> list[str]:
     facts = ctx.store.facts()
     if not facts:
         return ["no facts kept"]
-    used = sum(len(f.text) for f in facts if f.kind == ABOUT)
-    header = f"{_plural(len(facts))}, {used} of {MAX_CHARS} characters"
-    return [header, *map(_line, facts)]
+    return [_header(facts, ctx.clock.date().isoformat()), *map(_line, facts)]
 
 
 @command("bio", "rm", "<n>", "remove one fact", types=(number,))

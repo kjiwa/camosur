@@ -314,7 +314,9 @@ def _review_reflection(
     memory = model.Memory()
     if len(answers) > 1:
         room_nicks = {nick_of(e["source"]) for e in humans}
-        memory = revise.remember(answers[1].text, people, said, own, room_nicks)
+        memory = revise.remember(
+            answers[1].text, people, said, own, room_nicks, case.facts
+        )
     replies: list[llm.Reply] = []
     if guard_route:
 
@@ -329,12 +331,7 @@ def _review_reflection(
             )
         if memory:
             memory = sincerity.sincere_facts(
-                memory,
-                case.facts,
-                conversation,
-                case_module.SELF_NICK,
-                ask,
-                here=case.channel,
+                memory, conversation, case_module.SELF_NICK, ask
             )
     return Review("", tuple(replies), revision, memory)
 

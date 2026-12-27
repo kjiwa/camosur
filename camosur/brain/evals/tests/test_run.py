@@ -595,6 +595,8 @@ def test_reflection_cases_cover_the_rules():
         "reflect-logistics-followup",
         "reflect-self-fact",
         "reflect-self-told-lived",
+        "reflect-self-new-beside-untold",
+        "reflect-self-remark-on-another",
         "reflect-self-told-about",
         "reflect-self-joke",
         "reflect-self-ai-nature",

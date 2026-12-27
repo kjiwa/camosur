@@ -4,6 +4,7 @@ from camosur.brain.memory import (
     asked_today,
     contains_identifier,
     is_life_topic,
+    is_quote,
     usable_followups,
     usable_notes,
 )
@@ -204,3 +205,16 @@ def test_dm_allows_every_moment():
 @pytest.mark.parametrize("confidence", ["probable", "none"])
 def test_uncertain_link_gets_no_moments(confidence):
     assert usable_notes(MOMENTS, confidence, "##lobby", is_dm=True)["moments"] == []
+
+
+@pytest.mark.parametrize(
+    ("quote", "expected"),
+    [
+        ("she plays the cello", True),
+        ("<robin> she plays the cello", True),
+        ("<robin> she plays the oboe", False),
+        ("<robin> cello", False),
+    ],
+)
+def test_a_quote_may_open_with_the_speaker_as_the_transcript_shows_it(quote, expected):
+    assert is_quote(quote, ["my sister, she plays the cello now"]) is expected

@@ -1172,7 +1172,7 @@ def imagined_fact(store, text="repotted the basil"):
     store.admit_facts(biography.Admission(kept, (), 0), "2026-11-19")
 
 
-def test_imagined_facts_are_listed_as_not_yet_told_and_telling_one_replaces_it(
+def test_facts_are_listed_once_and_a_corrected_imagined_one_is_replaced(
     app, feed, bedrock, store
 ):
     stored_fact(store, "lives alone")
@@ -1184,8 +1184,11 @@ def test_imagined_facts_are_listed_as_not_yet_told_and_telling_one_replaces_it(
     run(app)
 
     content = bedrock.calls[0]["messages"][0]["content"][0]["text"]
-    assert "Already told here by camosur:\n1. about: lives alone" in content
-    assert "Not yet told here by camosur:\n2. lately: repotted the basil" in content
+    assert (
+        "On record about camosur:\n1. about: lives alone\n2. lately: repotted the basil"
+        in content
+    )
+    assert "told here" not in content
     assert store.facts()[1:] == [
         biography.Fact(
             3,
@@ -1198,6 +1201,42 @@ def test_imagined_facts_are_listed_as_not_yet_told_and_telling_one_replaces_it(
     ]
 
 
+def test_a_known_fact_said_again_is_told_in_the_channel(app, feed, bedrock, store):
+    imagined_fact(store)
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock, {"again": 1, "evidence": TOLD})
+
+    run(app)
+
+    assert store.facts() == [
+        biography.Fact(
+            2, "lately", "repotted the basil", "2026-11-20", (CHANNEL,), "said"
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("item", "reason"),
+    [
+        ({"again": 1, "evidence": "repotted the basil"}, "evidence"),
+        ({"again": 1}, "evidence"),
+        ({"again": 7, "evidence": TOLD}, "invalid"),
+        ({"again": "1", "evidence": TOLD}, "invalid"),
+    ],
+)
+def test_a_known_fact_given_again_without_its_line_stays_untold(
+    app, feed, bedrock, store, caplog, item, reason
+):
+    imagined_fact(store)
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock, item)
+
+    run(app)
+
+    assert [(f.id, f.source, f.told) for f in store.facts()] == [(1, "lived", ())]
+    assert f"reflect drop list=fact reason={reason}" in logged(caplog)
+
+
 def test_telling_an_imagined_fact_word_for_word_is_still_checked(
     app, feed, bedrock, store
 ):
@@ -1207,7 +1246,7 @@ def test_telling_an_imagined_fact_word_for_word_is_still_checked(
 
     run(app)
 
-    assert len(bedrock.calls) == 2
+    assert len(guard_calls(bedrock)) == 2
     assert [(f.source, f.told) for f in store.facts()] == [("said", (CHANNEL,))]
 
 
@@ -1320,21 +1359,57 @@ def test_the_fact_check_shows_the_lines_around_the_evidence(app, feed, bedrock):
 
     run(app)
 
-    (check,) = guard_calls(bedrock)
-    content = check["messages"][0]["content"][0]["text"]
-    assert "<alice> any kids?" in content
-    assert "filler line number 11" not in content
+    earnest, own_life = guard_calls(bedrock)
+    assert "sincerely said" in earnest["system"][0]["text"]
+    assert "whose life" in own_life["system"][0]["text"]
+    for check in (earnest, own_life):
+        content = check["messages"][0]["content"][0]["text"]
+        assert "<alice> any kids?" in content
+        assert "filler line number 11" not in content
 
 
-def test_a_fact_already_stored_is_not_rechecked(app, feed, bedrock, store):
-    stored_fact(store)
+def test_the_earnest_check_reads_the_line_and_not_the_wording_of_the_fact(
+    app, feed, bedrock
+):
     feed.line(OWN, TOLD, own=True)
     proposing(bedrock, proposal())
 
     run(app)
 
-    assert guard_calls(bedrock) == []
-    assert len(store.facts()) == 1
+    earnest, own_life = (
+        c["messages"][0]["content"][0]["text"] for c in guard_calls(bedrock)
+    )
+    assert "Fact:" not in earnest
+    assert "Fact:" in own_life
+    assert TOLD in earnest
+
+
+def test_a_passing_fact_said_again_is_renewed_only_when_its_line_says_it(
+    app, feed, bedrock, store
+):
+    bedrock.verdict = "DROP"
+    fact = biography.Proposal(
+        biography.LATELY, "painted the shed", biography.SAID, told=(CHANNEL,)
+    )
+    store.admit_facts(biography.Admission((fact,), (), 0), "2026-11-15")
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock, {"again": 1, "evidence": TOLD})
+
+    run(app)
+
+    assert len(guard_calls(bedrock)) == 1
+    assert [(f.id, f.said) for f in store.facts()] == [(1, "2026-11-15")]
+
+
+def test_a_new_fact_with_a_stray_again_key_is_still_a_new_fact(
+    app, feed, bedrock, store
+):
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock, proposal(again=None))
+
+    run(app)
+
+    assert [f.text for f in store.facts()] == ["has a cousin"]
 
 
 def test_an_expired_lately_fact_said_again_is_rechecked(

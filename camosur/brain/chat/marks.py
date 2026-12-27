@@ -44,6 +44,12 @@ def live_hush(session: Session) -> dict | None:
     return mark
 
 
+def hushed(session: Session) -> bool:
+    """True when camosur backed off in this session and no line has named it since."""
+    mark = live_hush(session)
+    return mark is not None and not named_since(session, mark["sk"])
+
+
 def _speaker(session: Session, event: dict) -> str:
     return resolve(session, event["source"], account=event.get("account")).handle
 
