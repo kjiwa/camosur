@@ -314,7 +314,9 @@ def _review_reflection(
     memory = model.Memory()
     if len(answers) > 1:
         room_nicks = {nick_of(e["source"]) for e in humans}
-        memory = revise.remember(answers[1].text, people, said, own, room_nicks)
+        memory = revise.remember(
+            answers[1].text, people, said, own, room_nicks, case.facts
+        )
     replies: list[llm.Reply] = []
     if guard_route:
 

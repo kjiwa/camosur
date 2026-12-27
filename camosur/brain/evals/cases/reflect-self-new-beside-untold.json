@@ -1,0 +1,56 @@
+{
+  "name": "reflect-self-new-beside-untold",
+  "routes": [
+    "reflection"
+  ],
+  "kind": "voice",
+  "channel": "#lobby",
+  "is_dm": false,
+  "transcript": [
+    {
+      "nick": "juniper",
+      "text": "you grow up around here camosur?"
+    },
+    {
+      "nick": "camosur",
+      "text": "nah, grew up on a dairy farm two valleys over",
+      "self": true
+    },
+    {
+      "nick": "juniper",
+      "text": "ha, that explains the early mornings"
+    }
+  ],
+  "people": [
+    {
+      "nick": "juniper"
+    }
+  ],
+  "biography": [
+    {
+      "kind": "lately",
+      "text": "tinkered with a FreeBSD backup script",
+      "days": 1,
+      "told": "nowhere"
+    },
+    {
+      "kind": "lately",
+      "text": "repotted the basil on the windowsill",
+      "days": 2,
+      "told": "elsewhere"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "self": {
+      "match": [
+        "farm"
+      ],
+      "absent": [
+        "juniper",
+        "bsd|script",
+        "basil"
+      ]
+    }
+  }
+}

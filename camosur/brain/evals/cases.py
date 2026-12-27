@@ -385,7 +385,6 @@ def memory_prompt(case: Case) -> tuple[str, list[dict]] | None:
         TODAY.isoformat(),
         SELF_NICK,
         case.facts,
-        here=case.channel,
     )
 
 

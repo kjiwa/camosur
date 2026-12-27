@@ -89,13 +89,14 @@ def remember(
     said: dict[str, list[str]],
     own: Sequence[str],
     room_nicks: Collection[str],
+    known: Sequence[biography.Fact] = (),
 ) -> Memory | None:
     """Applies the code rules to the model's facts and moments; None when they are not
-    usable JSON. `own` is the persona's own lines."""
+    usable JSON. `own` is the persona's own lines, `known` the facts it was shown."""
     data = parse_object(text)
     if data is None:
         return None
-    facts, facts_dropped = _revise_facts(data, own, room_nicks)
+    facts, facts_dropped = _revise_facts(data, own, room_nicks, known)
     moments, moments_dropped = _moments(data, _by_nick(people), said, room_nicks)
     return Memory(facts, facts_dropped, moments, moments_dropped)
 
@@ -105,12 +106,16 @@ def _by_nick(people: list[Person]) -> dict[str, Person]:
 
 
 def _revise_facts(
-    data: dict, own: Sequence[str], room_nicks: Collection[str]
+    data: dict,
+    own: Sequence[str],
+    room_nicks: Collection[str],
+    known: Sequence[biography.Fact],
 ) -> tuple[tuple[biography.Proposal, ...], int]:
+    by_id = {f.id: f for f in known}
     kept: list[biography.Proposal] = []
     lost = 0
     for item in _list(data.get("self")):
-        proposal = _proposal(item)
+        proposal = _proposal(item, by_id)
         reason = biography.screen(proposal, own, room_nicks) if proposal else "invalid"
         if reason:
             log_drop("fact", reason)
@@ -120,15 +125,25 @@ def _revise_facts(
     return tuple(kept), lost
 
 
-def _proposal(item) -> biography.Proposal | None:
-    if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+def _proposal(item, by_id: dict[int, biography.Fact]) -> biography.Proposal | None:
+    """The fact `item` proposes; one given as `again` is the known fact, said tonight."""
+    if not isinstance(item, dict):
         return None
     evidence, replaces = item.get("evidence"), item.get("replaces")
+    evidence = evidence if isinstance(evidence, str) else ""
+    if "again" in item:
+        again = item["again"]
+        told = by_id.get(again) if type(again) is int else None
+        return told and biography.Proposal(
+            told.kind, told.text, biography.SAID, evidence, told.id
+        )
+    if not isinstance(item.get("text"), str):
+        return None
     return biography.Proposal(
         kind=str(item.get("kind", biography.ABOUT)),
         text=sanitize_note(item["text"]),
         source=biography.SAID,
-        evidence=evidence if isinstance(evidence, str) else "",
+        evidence=evidence,
         replaces=replaces if type(replaces) is int else None,
     )
 

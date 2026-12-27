@@ -283,7 +283,6 @@ def recall(night: Night) -> Memory | None:
         night.nick,
         _told(night),
         night.app.config.reflection.max_events,
-        here=night.channel,
     )
     try:
         result = _call(night, system, messages)
@@ -299,6 +298,7 @@ def recall(night: Night) -> Memory | None:
         said_by_nick(night.lines),
         [e["text"] for e in night.own],
         _room_nicks(night),
+        _told(night),
     )
     if memory is None:
         LOG.info("reflect pk=%s memory parse=error", night.pk)

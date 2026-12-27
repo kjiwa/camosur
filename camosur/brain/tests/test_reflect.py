@@ -1172,7 +1172,7 @@ def imagined_fact(store, text="repotted the basil"):
     store.admit_facts(biography.Admission(kept, (), 0), "2026-11-19")
 
 
-def test_imagined_facts_are_listed_as_not_yet_told_and_telling_one_replaces_it(
+def test_facts_are_listed_once_and_a_corrected_imagined_one_is_replaced(
     app, feed, bedrock, store
 ):
     stored_fact(store, "lives alone")
@@ -1184,8 +1184,11 @@ def test_imagined_facts_are_listed_as_not_yet_told_and_telling_one_replaces_it(
     run(app)
 
     content = bedrock.calls[0]["messages"][0]["content"][0]["text"]
-    assert "Already told here by camosur:\n1. about: lives alone" in content
-    assert "Not yet told here by camosur:\n2. lately: repotted the basil" in content
+    assert (
+        "On record about camosur:\n1. about: lives alone\n2. lately: repotted the basil"
+        in content
+    )
+    assert "told here" not in content
     assert store.facts()[1:] == [
         biography.Fact(
             3,
@@ -1196,6 +1199,42 @@ def test_imagined_facts_are_listed_as_not_yet_told_and_telling_one_replaces_it(
             "said",
         )
     ]
+
+
+def test_a_known_fact_said_again_is_told_in_the_channel(app, feed, bedrock, store):
+    imagined_fact(store)
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock, {"again": 1, "evidence": TOLD})
+
+    run(app)
+
+    assert store.facts() == [
+        biography.Fact(
+            2, "lately", "repotted the basil", "2026-11-20", (CHANNEL,), "said"
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("item", "reason"),
+    [
+        ({"again": 1, "evidence": "repotted the basil"}, "evidence"),
+        ({"again": 1}, "evidence"),
+        ({"again": 7, "evidence": TOLD}, "invalid"),
+        ({"again": "1", "evidence": TOLD}, "invalid"),
+    ],
+)
+def test_a_known_fact_given_again_without_its_line_stays_untold(
+    app, feed, bedrock, store, caplog, item, reason
+):
+    imagined_fact(store)
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock, item)
+
+    run(app)
+
+    assert [(f.id, f.source, f.told) for f in store.facts()] == [(1, "lived", ())]
+    assert f"reflect drop list=fact reason={reason}" in logged(caplog)
 
 
 def test_telling_an_imagined_fact_word_for_word_is_still_checked(
