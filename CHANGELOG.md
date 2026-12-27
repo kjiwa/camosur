@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.24.0
+
+- Fixed: the nightly reflection keeps what camosur said about its own life again. Since 0.23.1 it returned the facts already on record and nothing new. Facts are now listed to it once, and one camosur says again comes back as `{"again": <number>}` with the line as evidence.
+- Fixed: a remark on someone else's life ("taking the ferry is smart") is no longer kept as a fact about camosur, and evidence quoted with the transcript's `<nick>` is accepted.
+- Fixed: when camosur's last line was said to one person and nobody else has spoken since, that person's next lines are for camosur however late they come. They were taken as said to the room after an hour, so an answer to its question could go unanswered.
+- Changed: camosur keeps the five newest passing facts it said and the five newest it imagined, where the two shared five places and an imagined one could only displace another imagined one.
+- Changed: the `bio list` header counts each: `6 facts, about 108 of 2000 characters, lately 4 of 5 said and 1 of 5 lived`.
+
 ## 0.23.1
 
 - Fixed: camosur no longer brings up something nobody has heard as though they knew it. A fact about its own life records the channels it was told in, and in any other channel or a private message it is offered as news.
