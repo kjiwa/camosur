@@ -66,7 +66,7 @@ flowchart TD
   WestMarches -->|"unclaimed"| Slap["3. SLAP (!slap, durable outbox pacing)"]
   Slap -->|"unclaimed"| Seen["4. SEEN (!seen, per-channel index)"]
   Seen -->|"unclaimed"| Weather["5. WEATHER (!weather, Open-Meteo)"]
-  Weather -->|"unclaimed"| Yomama["6. YOMAMA (!yomama, own guard cue)"]
+  Weather -->|"unclaimed"| Yomama["6. YOMAMA (!yomama, banter model as guard)"]
   Yomama -->|"unclaimed"| Plugins["7. Installed camosur.activities entry points"]
   Plugins -->|"unclaimed"| Chat["8. CHAT (catch-all, ignores ignore_prefixes)"]
 

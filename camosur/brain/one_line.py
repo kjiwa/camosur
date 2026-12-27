@@ -3,7 +3,7 @@
 import re
 from collections.abc import Callable
 
-from camosur.brain import LOG, budget, context, outbox
+from camosur.brain import LOG, budget, context, guard, outbox
 from camosur.brain.activity import CommandSpec, format_spec_help
 from camosur.brain.limits import LIMITS, screen
 from camosur.brain.lines import HUMAN_KINDS, epoch_of, nicks_in, sk_of
@@ -46,14 +46,16 @@ def generate_line(
     temperature: float,
     parse: Callable[[str, tuple[str, ...]], outbox.Line | None],
     guard_cue: str,
+    guard_route: str = guard.ROUTE,
     fallback: outbox.Line,
     extra_nicks: tuple[str, ...] = (),
     nick_case: bool = True,
 ) -> outbox.Line:
     """Calls the banter model and the guard for one line, falling back on failure.
 
-    `nick_case` off leaves a word that is also someone's nick as the model cased it,
-    for a line that names nobody."""
+    `guard_route` names the route whose model judges the line. `nick_case` off
+    leaves a word that is also someone's nick as the model cased it, for a line that
+    names nobody."""
     messages = [{"role": "user", "content": user}]
     try:
         result = budget.call(
@@ -84,7 +86,7 @@ def generate_line(
     if not screen(line.text):
         return fallback
     scene = Scene(session.target, heard.event, transcript, people)
-    kept = guarded(session, [line], scene, guard_cue)
+    kept = guarded(session, [line], scene, guard_cue, guard_route)
     return kept[0] if kept else fallback
 
 

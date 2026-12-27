@@ -1,5 +1,6 @@
 """Semantic outbound guard: one cheap call that keeps or drops a drafted reply."""
 
+import dataclasses
 import re
 from collections.abc import Callable, Sequence
 from datetime import datetime
@@ -7,7 +8,7 @@ from typing import NamedTuple
 
 from camosur.brain import budget, context, llm
 from camosur.brain.biography import Fact
-from camosur.brain.config import Config
+from camosur.brain.config import ROUTE_SHAPES, Config
 from camosur.brain.store import Store
 
 ROUTE = "guard"
@@ -66,10 +67,14 @@ def ask(
     spend_today: Callable[[float], None],
     system: str,
     messages: list[dict],
+    route: str = ROUTE,
 ) -> llm.Reply | None:
-    """The guard model's reply, budgeted; None means no budget."""
+    """The reply of `route`'s model as guard, budgeted; None means no budget."""
     meter = budget.Meter(store, now, config.budget, spend_today)
-    return budget.call(meter, config.routes[ROUTE], system, messages, TEMPERATURE)
+    judge = config.routes[route]
+    verdict_tokens = min(judge.max_output_tokens, ROUTE_SHAPES[ROUTE].max_output_tokens)
+    judge = dataclasses.replace(judge, max_output_tokens=verdict_tokens)
+    return budget.call(meter, judge, system, messages, TEMPERATURE)
 
 
 class Verdict(NamedTuple):

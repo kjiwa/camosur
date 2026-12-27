@@ -34,9 +34,13 @@ def members(db):
     return _set
 
 
-def banter_calls(app, bedrock):
-    model = app.config.routes["banter"].model_id
-    return [c for c in bedrock.calls if c["modelId"] == model]
+def drafted(bedrock, *jokes, verdict="KEEP"):
+    """Has the banter model draft each joke and then judge it with `verdict`."""
+    bedrock.texts = [text for joke in jokes for text in (joke, verdict)]
+
+
+def user_text(call):
+    return call["messages"][0]["content"][0]["text"]
 
 
 @pytest.mark.parametrize(
@@ -91,7 +95,7 @@ def test_yomama_help_notice_and_rate_limit(app, feed, bedrock, db, clock):
     assert len(notices) == 1
     assert notices[0]["target"] == "alice"
     assert notices[0]["text"] == "!yomama [[is so] <word>]: tell a yo mama joke"
-    assert banter_calls(app, bedrock) == []
+    assert bedrock.calls == []
 
     clock.now += 5
     deliver(app, feed.line(PK, ALICE, "!yomama HELP"))
@@ -103,37 +107,50 @@ def test_yomama_help_notice_and_rate_limit(app, feed, bedrock, db, clock):
 
 
 def test_yomama_sends_the_models_joke_with_the_topic_as_data(app, feed, bedrock, db):
-    bedrock.text = "Yo mama is so slow she finished last in a one-woman race"
+    joke = "Yo mama is so slow she finished last in a one-woman race"
+    drafted(bedrock, joke)
     deliver(app, feed.line(PK, ALICE, "!yomama is so slow"))
 
     (item,) = outbox(db)
-    assert (item["kind"], item["text"]) == (SAY, bedrock.text)
+    assert (item["kind"], item["text"]) == (SAY, joke)
     assert item["activity"] == "yomama"
-    (call,) = banter_calls(app, bedrock)
-    assert call["inferenceConfig"]["temperature"] == 1.0
-    system = "\n".join(block["text"] for block in call["system"])
-    user = call["messages"][0]["content"][0]["text"]
+    draft, _ = bedrock.calls
+    assert draft["inferenceConfig"]["temperature"] == 1.0
+    system = "\n".join(block["text"] for block in draft["system"])
     assert "slow" not in system
-    assert 'Topic: "slow"\nOpening: Yo mama is so slow' in user
-    guard_system = bedrock.guard_calls[0]["system"][0]["text"]
-    assert "stock character" in guard_system
+    assert 'Topic: "slow"\nOpening: Yo mama is so slow' in user_text(draft)
+
+
+def test_the_banter_model_judges_the_joke_in_a_verdicts_length(app, feed, bedrock, db):
+    joke = "Yo mama is so slow she finished last in a one-woman race"
+    drafted(bedrock, joke)
+    deliver(app, feed.line(PK, ALICE, "!yomama slow"))
+
+    _, judged = bedrock.calls
+    assert judged["modelId"] == app.config.routes["banter"].model_id
+    assert "stock character" in judged["system"][0]["text"]
+    assert f"Draft reply:\n{joke}" in user_text(judged)
+    assert judged["inferenceConfig"]["maxTokens"] == 30
+    assert judged["inferenceConfig"]["temperature"] == 0.0
+    assert bedrock.guard_calls == []
 
 
 def test_the_opening_may_run_into_punctuation(app, feed, bedrock, db):
-    bedrock.text = "Yo mama is so slow, the glacier filed a complaint"
+    joke = "Yo mama is so slow, the glacier filed a complaint"
+    drafted(bedrock, joke)
     deliver(app, feed.line(PK, ALICE, "!yomama slow"))
 
-    assert [item["text"] for item in outbox(db)] == [bedrock.text]
+    assert [item["text"] for item in outbox(db)] == [joke]
 
 
 def test_a_bare_yomama_jokes_on_a_static_word(app, feed, bedrock, db):
     word = next(iter(STATIC_JOKES))
-    bedrock.text = f"Yo mama is so {word} the bus asked her for a transfer"
+    joke = f"Yo mama is so {word} the bus asked her for a transfer"
+    drafted(bedrock, joke)
     deliver(app, feed.line(PK, ALICE, "!yomama"))
 
-    assert [item["text"] for item in outbox(db)] == [bedrock.text]
-    user = banter_calls(app, bedrock)[0]["messages"][0]["content"][0]["text"]
-    assert f"Opening: Yo mama is so {word}" in user
+    assert [item["text"] for item in outbox(db)] == [joke]
+    assert f"Opening: Yo mama is so {word}" in user_text(bedrock.calls[0])
 
 
 @pytest.mark.parametrize(
@@ -152,7 +169,7 @@ def test_a_reply_without_the_exact_opening_is_replaced(app, feed, bedrock, db, r
     deliver(app, feed.line(PK, ALICE, "!yomama slow"))
 
     assert [item["text"] for item in outbox(db)] == [static_joke("slow")]
-    assert bedrock.guard_calls == []
+    assert len(bedrock.calls) == 1
 
 
 def test_yomama_lists_sent_and_queued_jokes_as_not_to_repeat(
@@ -162,19 +179,18 @@ def test_yomama_lists_sent_and_queued_jokes_as_not_to_repeat(
     own = {"self": True, "activity": "yomama"}
     feed.event(PK, SAY, "camosur!~c@h", 60, {"text": sent, **own})
     feed.line(PK, "camosur!~c@h", "morning all", ago=50, own=True)
-    bedrock.texts = [
+    drafted(
+        bedrock,
         "Yo mama is so old she babysat the pharaohs",
         "Yo mama is so old her first pet was a trilobite",
-    ]
+    )
     deliver(
         app,
         feed.line(PK, ALICE, "!yomama old", ago=1),
         feed.line(PK, ALICE, "!yomama old", ago=0),
     )
 
-    first, second = (
-        call["messages"][0]["content"][0]["text"] for call in banter_calls(app, bedrock)
-    )
+    first, second = (user_text(call) for call in bedrock.calls[::2])
     assert f"- {sent}" in first
     assert "morning all" not in first
     assert "pharaohs" not in first
@@ -191,13 +207,13 @@ def test_a_topic_naming_someone_present_is_not_used(
 ):
     members({"bob": "Bob!~b@h", "robert": ""})
     word = next(iter(STATIC_JOKES))
-    bedrock.text = f"Yo mama is so {word} the bus asked her for a transfer"
+    joke = f"Yo mama is so {word} the bus asked her for a transfer"
+    drafted(bedrock, joke)
     with caplog.at_level("INFO", logger="brain"):
         deliver(app, feed.line(PK, ALICE, command))
 
-    assert [item["text"] for item in outbox(db)] == [bedrock.text]
-    user = banter_calls(app, bedrock)[0]["messages"][0]["content"][0]["text"]
-    assert f'Topic: "{word}"' in user
+    assert [item["text"] for item in outbox(db)] == [joke]
+    assert f'Topic: "{word}"' in user_text(bedrock.calls[0])
     assert "yomama_topic_dropped channel=#lobby reason=names_member" in caplog.text
 
 
@@ -216,16 +232,17 @@ def test_a_joke_naming_someone_present_is_replaced(
     deliver(app, feed.line(PK, ALICE, "!yomama slow"))
 
     assert [item["text"] for item in outbox(db)] == [static_joke("slow")]
-    assert bedrock.guard_calls == []
+    assert len(bedrock.calls) == 1
 
 
 def test_a_word_that_is_also_a_nick_keeps_the_models_case(app, feed, bedrock, db):
     feed.line(PK, "Car!~c@h", "morning", ago=40)
     feed.line(PK, "YO!~y@h", "morning Car", ago=30)
-    bedrock.text = "Yo mama is so slow she got lapped by a parked car"
+    joke = "Yo mama is so slow she got lapped by a parked car"
+    drafted(bedrock, joke)
     deliver(app, feed.line(PK, ALICE, "!yomama slow"))
 
-    assert [item["text"] for item in outbox(db)] == [bedrock.text]
+    assert [item["text"] for item in outbox(db)] == [joke]
 
 
 def test_yomama_falls_back_on_model_error_and_budget_cap(
@@ -245,8 +262,11 @@ def test_yomama_falls_back_on_model_error_and_budget_cap(
 
 
 def test_a_dropped_joke_never_echoes_its_topic(app, feed, bedrock, db):
-    bedrock.text = "Yo mama is so zzyzx she sounds like a keyboard smash"
-    bedrock.guard_text = "DROP: test"
+    drafted(
+        bedrock,
+        "Yo mama is so zzyzx she sounds like a keyboard smash",
+        verdict="DROP: test",
+    )
     deliver(app, feed.line(PK, ALICE, "!yomama zzyzx"))
 
     (item,) = outbox(db)

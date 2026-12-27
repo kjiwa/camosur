@@ -21,6 +21,9 @@ OPENING = "Yo mama is so"
 MAX_TOPIC_CHARS = 40
 RECENT_JOKE_LIMIT = 8
 YOMAMA_TEMPERATURE = 1.0
+# The guard route's model may refuse to judge a harmless joke: on 35 fixed drafts
+# us.amazon.nova-lite-v1:0 answered `content_filtered` to 15, every one about fat.
+GUARD_ROUTE = "banter"
 
 STATIC_JOKES: dict[str, str] = {
     "fat": 'the scale said "one at a time, please"',
@@ -176,6 +179,7 @@ class Yomama(OneLineActivity):
             temperature=YOMAMA_TEMPERATURE,
             parse=lambda raw, nicks: _parse_joke(raw, nicks, opening, present),
             guard_cue=GUARD_CUE,
+            guard_route=GUARD_ROUTE,
             fallback=outbox.Line(SAY, static_joke(word)),
             nick_case=False,
         )

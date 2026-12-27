@@ -235,9 +235,13 @@ def deliver(
 
 
 def check_guard(
-    session: Session, lines: list[outbox.Line], scene: Scene, cue: str
+    session: Session,
+    lines: list[outbox.Line],
+    scene: Scene,
+    cue: str,
+    route: str = guard.ROUTE,
 ) -> tuple[list[outbox.Line], str, str]:
-    """Guards `lines`, returning `(kept_lines, outcome, drop_reason)`.
+    """Guards `lines` with `route`'s model, returning `(kept_lines, outcome, drop_reason)`.
 
     A budget stop also queues the sign-off, as the pre-guard budget stop does.
     """
@@ -264,6 +268,7 @@ def check_guard(
                 app.spend_today,
                 system,
                 messages,
+                route,
             )
         )
     except Exception as error:  # noqa: BLE001 - any guard failure drops the reply
@@ -282,10 +287,14 @@ def check_guard(
 
 
 def guarded(
-    session: Session, lines: list[outbox.Line], scene: Scene, cue: str
+    session: Session,
+    lines: list[outbox.Line],
+    scene: Scene,
+    cue: str,
+    route: str = guard.ROUTE,
 ) -> list[outbox.Line]:
     """The lines to send: all of them on KEEP, none on DROP, an error or no budget."""
-    kept, _, _ = check_guard(session, lines, scene, cue)
+    kept, _, _ = check_guard(session, lines, scene, cue, route)
     return kept
 
 
