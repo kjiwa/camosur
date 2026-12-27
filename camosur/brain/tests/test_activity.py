@@ -287,6 +287,7 @@ def test_load_activities_orders_entry_points_before_chat_and_skips_broken(
     from camosur.brain.slap import SLAP
     from camosur.brain.weather import WEATHER
     from camosur.brain.west_marches.activity import WEST_MARCHES
+    from camosur.brain.yomama import YOMAMA
 
     class Extra:
         commands = (CommandSpec(("!extra",)), CommandSpec(("!secret",), hidden=True))
@@ -336,13 +337,14 @@ def test_load_activities_orders_entry_points_before_chat_and_skips_broken(
 
     with caplog.at_level("ERROR", logger="brain"):
         loaded = activities.load_activities()
-    assert loaded == (HELP, WEST_MARCHES, SLAP, SEEN, WEATHER, extra, CHAT)
+    assert loaded == (HELP, WEST_MARCHES, SLAP, SEEN, WEATHER, YOMAMA, extra, CHAT)
     assert activities.public_commands(loaded) == (
         "!help",
         "!dnd",
         "!slap",
         "!seen",
         "!weather",
+        "!yomama",
         "!extra",
     )
     assert "broken" in caplog.text

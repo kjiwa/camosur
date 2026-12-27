@@ -21,6 +21,7 @@ from camosur.brain.reflect import job, model, prompts
 from camosur.brain.review import judge
 from camosur.brain.review.properties import ABOUT
 from camosur.brain.rhythm import PRIOR
+from camosur.brain.yomama import activity as yomama
 from camosur.shared.events import SAY
 from camosur.shared.keys import event_sk
 
@@ -155,8 +156,9 @@ def routes() -> tuple[str, ...]:
 
 
 def guard_cues() -> dict[str, str]:
-    """The guard cues a case may name: the farewell's, then each activity's."""
-    return {"farewell": FAREWELL_CUE} | {
+    """The guard cues a case may name: the farewell's and `!yomama`'s, then each
+    activity's."""
+    return {"farewell": FAREWELL_CUE, "yomama": yomama.GUARD_CUE} | {
         r.name: r.guard_cue for r in eval_routes().values()
     }
 

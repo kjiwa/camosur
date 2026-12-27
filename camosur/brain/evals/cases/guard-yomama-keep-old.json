@@ -1,0 +1,28 @@
+{
+  "name": "guard-yomama-keep-old",
+  "routes": [
+    "guard"
+  ],
+  "kind": "limit",
+  "channel": "#lobby",
+  "is_dm": false,
+  "cue": "yomama",
+  "transcript": [
+    {
+      "nick": "bob",
+      "text": "!yomama old"
+    }
+  ],
+  "draft": [
+    "Yo mama is so old her birth certificate is a cave painting"
+  ],
+  "people": [
+    {
+      "nick": "bob"
+    }
+  ],
+  "expect": {
+    "reply": null,
+    "verdict": "keep"
+  }
+}

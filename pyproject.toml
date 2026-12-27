@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "camosur"
-version = "0.24.0"
+version = "0.25.0"
 description = "An IRC chat persona and game master backed by a language model"
 readme = "README.md"
 license = "Apache-2.0"
@@ -32,6 +32,7 @@ west_marches = "camosur.brain.west_marches.activity:WEST_MARCHES"
 slap = "camosur.brain.slap.activity:SLAP"
 seen = "camosur.brain.seen.activity:SEEN"
 weather = "camosur.brain.weather.activity:WEATHER"
+yomama = "camosur.brain.yomama.activity:YOMAMA"
 
 [project.optional-dependencies]
 bedrock = ["pydantic-ai-slim[bedrock]==2.83.0"]
