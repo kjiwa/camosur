@@ -7,7 +7,7 @@ from camosur.brain import guard, llm
 from camosur.brain.biography import Proposal
 from camosur.brain.reflect import LOG, log_drop
 from camosur.brain.reflect.model import Followup, Memory, Person, Revised, Revision
-from camosur.brain.reflect.prompts import fact_sincerity_prompt, sincerity_prompt
+from camosur.brain.reflect.prompts import fact_check_prompts, sincerity_prompt
 from camosur.brain.transport import fold as casefold
 
 
@@ -41,11 +41,12 @@ def sincere_facts(
     self_nick: str,
     ask: Callable[[str, list[dict]], llm.Reply | None],
 ) -> Memory:
-    """Drops each fact the guard route does not KEEP, one said again included: its line
-    has to say it."""
+    """Drops each fact the guard route does not KEEP on every check, one said again
+    included: its line has to say it."""
     kept: list[Proposal] = []
     for fact in memory.facts:
-        if reason := _refusal(ask, *fact_sincerity_prompt(fact, transcript, self_nick)):
+        checks = fact_check_prompts(fact, transcript, self_nick)
+        if reason := next(filter(None, (_refusal(ask, *c) for c in checks)), None):
             log_drop("fact", reason)
         else:
             kept.append(fact)

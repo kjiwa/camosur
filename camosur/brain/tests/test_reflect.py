@@ -1246,7 +1246,7 @@ def test_telling_an_imagined_fact_word_for_word_is_still_checked(
 
     run(app)
 
-    assert len(bedrock.calls) == 2
+    assert len(guard_calls(bedrock)) == 2
     assert [(f.source, f.told) for f in store.facts()] == [("said", (CHANNEL,))]
 
 
@@ -1359,10 +1359,29 @@ def test_the_fact_check_shows_the_lines_around_the_evidence(app, feed, bedrock):
 
     run(app)
 
-    (check,) = guard_calls(bedrock)
-    content = check["messages"][0]["content"][0]["text"]
-    assert "<alice> any kids?" in content
-    assert "filler line number 11" not in content
+    earnest, own_life = guard_calls(bedrock)
+    assert "sincerely said" in earnest["system"][0]["text"]
+    assert "whose life" in own_life["system"][0]["text"]
+    for check in (earnest, own_life):
+        content = check["messages"][0]["content"][0]["text"]
+        assert "<alice> any kids?" in content
+        assert "filler line number 11" not in content
+
+
+def test_the_earnest_check_reads_the_line_and_not_the_wording_of_the_fact(
+    app, feed, bedrock
+):
+    feed.line(OWN, TOLD, own=True)
+    proposing(bedrock, proposal())
+
+    run(app)
+
+    earnest, own_life = (
+        c["messages"][0]["content"][0]["text"] for c in guard_calls(bedrock)
+    )
+    assert "Fact:" not in earnest
+    assert "Fact:" in own_life
+    assert TOLD in earnest
 
 
 def test_a_passing_fact_said_again_is_renewed_only_when_its_line_says_it(
